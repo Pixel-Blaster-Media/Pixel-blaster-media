@@ -550,13 +550,9 @@ export function deliveryReadyEmail({
             ${coverUrl
               ? `<tr><td style="padding:0 26px 18px;"><img src="${escape(coverUrl)}" alt="Cover photo for ${escape(streetAddress)}" width="546" style="display:block;width:100%;max-width:546px;height:auto;border:0;border-radius:10px;" /></td></tr>`
               : ""}
-            <tr><td style="padding:0 26px 24px;">
-              <table role="presentation" cellspacing="0" cellpadding="0" border="0"><tr>
-                <td bgcolor="#126e73" style="border-radius:8px;">
-                  <a href="${escape(portalLink)}" style="display:inline-block;padding:13px 20px;border:1px solid #126e73;border-radius:8px;color:#ffffff;font-size:15px;line-height:20px;font-weight:bold;text-decoration:none;">Open your media →</a>
-                </td>
-              </tr></table>
-            </td></tr>
+            ${!groupedLinks ? `<tr><td style="padding:0 26px 20px;">
+              <a href="${escape(portalLink)}" style="color:#126e73;font-size:14px;text-decoration:underline;">Sign in to view your media →</a>
+            </td></tr>` : ""}
             ${groupedLinks ? `<tr><td style="padding:0 26px 20px;">
               <h2 style="margin:0 0 12px;color:#152c2d;font-size:18px;line-height:24px;">Included media</h2>
               ${groupedLinks}
