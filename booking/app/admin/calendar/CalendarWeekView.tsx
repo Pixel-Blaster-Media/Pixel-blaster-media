@@ -2235,6 +2235,9 @@ function CalendarAddressEditor({ bookingId, initial, version, onChanged }: {
   const [pending, start] = useTransition();
   const draftVersion = useRef(version);
   const request = useRef<string | null>(null);
+  const buildingKey = (a: Pick<typeof initial, "street_address" | "city" | "province">) =>
+    [a.street_address, a.city, a.province].map(v => v.trim().toLowerCase()).join("|");
+  const selectedBuilding = useRef(buildingKey(initial));
   const changed = (Object.keys(draft) as (keyof typeof draft)[]).some(k => draft[k].trim() !== initial[k].trim());
   const edit = (next: Partial<typeof draft>) => {
     request.current = null;
@@ -2243,7 +2246,7 @@ function CalendarAddressEditor({ bookingId, initial, version, onChanged }: {
   };
   if (!editing) return (
     <button type="button" className="min-h-10 text-xs font-semibold text-realtor-primary underline" onClick={() => {
-      setDraft(initial); draftVersion.current = version; request.current = null; setError(null); setEditing(true);
+      setDraft(initial); selectedBuilding.current = buildingKey(initial); draftVersion.current = version; request.current = null; setError(null); setEditing(true);
     }}>Edit address</button>
   );
   return (
@@ -2266,8 +2269,13 @@ function CalendarAddressEditor({ bookingId, initial, version, onChanged }: {
       <fieldset disabled={pending} className="space-y-2">
         <AddressAutocomplete name="street_address" label="Street address" required defaultValue={draft.street_address}
           onChange={street_address => edit({ street_address })}
-          onPlace={p => edit({ street_address: p.street_address, city: p.city, province: p.province || "ON",
-            postal_code: p.postal_code, ...(p.unit_number ? { unit_number: p.unit_number } : {}) })} />
+          onPlace={p => {
+            const building = { street_address: p.street_address, city: p.city, province: p.province || "ON" };
+            const next = buildingKey(building);
+            edit({ ...building, postal_code: p.postal_code,
+              unit_number: p.unit_number || (next === selectedBuilding.current ? draft.unit_number : "") });
+            selectedBuilding.current = next;
+          }} />
         <div className="grid grid-cols-2 gap-2">
           {([["unit_number", "Unit / suite", 60], ["city", "City", 150], ["province", "Province / state", 100],
             ["postal_code", "Postal code", 30]] as const).map(([key, label, limit]) =>

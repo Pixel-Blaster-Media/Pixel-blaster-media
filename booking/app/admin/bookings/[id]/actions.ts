@@ -624,6 +624,7 @@ export async function updateBookingAddressFromCalendar(
   });
   if (error || !data) return { ok: false, error: error?.code === "PB004"
     ? "This shoot changed. Refresh the calendar, reopen it, and try again."
+    : error?.code === "PB007" ? "This shoot already has linked media or a listing page. No address was changed. Review the links in Open job before moving it."
     : error?.code === "23503" ? "This address is linked to existing records and cannot be safely moved."
     : "Could not save the address. Check the fields and try again." };
   const synced = !data.changed || data.replayed || await syncGoogleCalendarEventBestEffort({

@@ -14576,6 +14576,19 @@ begin
   end if;
   changed := (b.property_id,b.unit_number) is distinct from (target,unit_no);
   if changed then
+    -- Some older provider identifiers are plain text or have only independent
+    -- booking/property FKs. Never carry a tour or media package to a different
+    -- street *or unit*; leave reconciliation to the full job workflow.
+    if nullif(btrim(b.iguide_id),'') is not null or nullif(btrim(b.iguide_portal_id),'') is not null
+       or nullif(btrim(b.fotello_listing_id),'') is not null
+       or exists(select 1 from public.iguide_jobs j where j.organization_id=p_organization_id and j.booking_id=b.id)
+       or exists(select 1 from public.deliverables d where d.organization_id=p_organization_id and d.booking_id=b.id)
+       or exists(select 1 from public.media_batches m where m.organization_id=p_organization_id and m.booking_id=b.id)
+       or exists(select 1 from public.autoenhance_batches a where a.organization_id=p_organization_id and a.booking_id=b.id)
+       or exists(select 1 from public.listing_websites w where w.organization_id=p_organization_id and
+            (w.booking_id=b.id or (w.booking_id is null and w.property_id=b.property_id))) then
+      raise exception 'Linked media needs review before changing the shoot address' using errcode='PB007';
+    end if;
     update public.bookings set property_id=target,unit_number=unit_no
       where id=b.id and organization_id=p_organization_id;
     perform public.refresh_booking_effects(p_organization_id,b.id);

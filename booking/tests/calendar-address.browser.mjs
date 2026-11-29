@@ -17,7 +17,7 @@ const bundle=await build({stdin:{resolveDir:root,loader:'tsx',contents:`
  const root=createRoot(document.getElementById('root'));
  window.repaint=()=>root.render(<Calendar days={window.days} items={[window.item]} catalogItems={[]} navigation={{search:'',previousHref:'#',nextHref:'#',todayHref:'#',weekValue:null,clearSearchHref:null}} calendarMenu={null}/>);
  window.repaint();`},bundle:true,write:false,jsx:'automatic',format:'iife',platform:'browser',
- define:{'process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY':'""'},tsconfig:root+'tsconfig.json',
+ define:{'process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY':JSON.stringify('AIza'+'0'.repeat(30))},tsconfig:root+'tsconfig.json',
  plugins:[{name:'in-memory-only',setup(b){
  b.onResolve({filter:/^next\/|\/actions$/},a=>({path:a.path,namespace:'fixture'}));
  b.onLoad({filter:/.*/,namespace:'fixture'},a=>({resolveDir:root,contents:a.path==='next/link'
@@ -36,6 +36,18 @@ try {for(const width of [1280,390]){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',r=>{
    const url=new URL(r.request().url());
+   // Intercept every synthetic Places request locally; do not send a real query.
+   if(url.origin==='https://places.googleapis.com'){
+     const route=url.pathname;
+     if(route.endsWith(':autocomplete')){
+       const input=r.request().postDataJSON().input;
+       const number=input.startsWith('71')?'71':'17';
+       return r.fulfill({json:{suggestions:[{placePrediction:{placeId:number,text:{text:number+' Fixture Road, Burlington'}}}]}});
+     }
+     return r.fulfill({json:{addressComponents:[['street_number',route.split('/').at(-1)],['route','Fixture Road'],
+       ['locality','Burlington'],['administrative_area_level_1','ON'],['postal_code','L7R 1A1']]
+       .map(([type,text])=>({types:[type],longText:text,shortText:text}))}});
+   }
    if(url.origin!=='http://localhost'||r.request().method()!=='GET'){errors.push('Unexpected request');return r.abort();}
    if(url.pathname==='/api/admin/calendar/week'){const w=url.searchParams.get('week');return r.fulfill({json:{weekStart:w,days:days(w),items:[]}});}
    return r.fulfill({contentType:'text/html',body:'<meta name="viewport" content="width=device-width"><div id="root"></div>'});
@@ -62,7 +74,14 @@ try {for(const width of [1280,390]){
  await form.getByLabel('Unit / suite').fill('999');
  await form.getByRole('button',{name:'Cancel'}).click();await edit.click();
  await expect(form.getByLabel('Unit / suite')).toHaveValue('403');
- await form.getByRole('combobox').fill('71 Fixture Road');await form.getByLabel('Unit / suite').fill('503');
+ const pick=async number=>{
+   await form.getByRole('combobox').fill(number+' Fixture');
+   await form.getByRole('button',{name:number+' Fixture Road, Burlington'}).click();
+   await expect(form.getByRole('combobox')).toHaveValue(number+' Fixture Road');
+ };
+ await pick('17');await expect(form.getByLabel('Unit / suite')).toHaveValue('403');
+ await pick('71');await expect(form.getByLabel('Unit / suite')).toHaveValue('');
+ await form.getByLabel('Unit / suite').fill('503');
  await form.getByRole('button',{name:'Save address'}).click();
  await expect(dialog).toHaveCount(0);await open('71 Fixture Road');
  const expected='71 Fixture Road, Unit 503, Burlington, ON, L7R 1A1';

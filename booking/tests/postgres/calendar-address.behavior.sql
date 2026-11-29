@@ -46,5 +46,22 @@ begin
  exception when sqlstate 'PB004' then null; end;
  saved:=public.save_admin_booking_address(org,actor,bid,gen_random_uuid(),(saved->>'lifecycle_version')::bigint,'20 Fixture Road','','Hamilton','ON','L8P4S8');
  if not exists(select 1 from public.bookings where id=bid and unit_number is null and property_id=(retry->>'property_id')::uuid) then raise exception 'Unit-only change moved property or failed'; end if;
+ -- A plain alias has no composite FK. Changing a unit is a different
+ -- property for delivery purposes even when the building row does not change.
+ update public.bookings set iguide_id='fixture_tour_alias' where id=bid returning lifecycle_version into ver;
+ begin
+   perform public.save_admin_booking_address(org,actor,bid,gen_random_uuid(),ver,'20 Fixture Road','77','Hamilton','ON','L8P4S8');
+   raise exception 'Alias-only iGUIDE silently moved to another unit';
+ exception when sqlstate 'PB007' then null; end;
+ update public.bookings set iguide_id=null where id=bid returning lifecycle_version into ver;
+ insert into public.deliverables(booking_id,property_id,type,source,url)
+   values(bid,(saved->>'property_id')::uuid,'photo_gallery','manual','https://fixture.invalid/gallery');
+ begin
+   perform public.save_admin_booking_address(org,actor,bid,gen_random_uuid(),ver,'99 Wrong Road','','Hamilton','ON','');
+   raise exception 'Linked gallery silently repointed';
+ exception when sqlstate 'PB007' then null; end;
+ if exists(select 1 from public.properties where owner_id=realtor and street_address='99 Wrong Road')
+   or not exists(select 1 from public.bookings where id=bid and property_id=(saved->>'property_id')::uuid and unit_number is null)
+   then raise exception 'Blocked save left partial changes'; end if;
 end $$;
 rollback;
