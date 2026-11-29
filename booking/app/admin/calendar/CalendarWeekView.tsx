@@ -30,7 +30,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import AddressAutocomplete, {
   type PlaceParts,
 } from "@/app/_components/AddressAutocomplete";
-import { updateBookingServicesFromCalendar } from "@/app/admin/bookings/[id]/actions";
+import { updateBookingAddressFromCalendar, updateBookingServicesFromCalendar } from "@/app/admin/bookings/[id]/actions";
 import {
   isAddonEligible,
   type CatalogRuleItem,
@@ -69,6 +69,7 @@ export interface CalendarItem {
   bookingDetails?: {
     lifecycleVersion: number;
     fullAddress: string;
+    address: Pick<PlaceParts, "street_address" | "unit_number" | "city" | "province" | "postal_code">;
     services: string[];
     addOns: string[];
     realtorName: string;
@@ -2222,6 +2223,71 @@ function AgendaItemRow({
   );
 }
 
+function CalendarAddressEditor({ bookingId, initial, version, onChanged }: {
+  bookingId: string;
+  initial: NonNullable<CalendarItem["bookingDetails"]>["address"];
+  version: number;
+  onChanged: (warning?: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const draftVersion = useRef(version);
+  const request = useRef<string | null>(null);
+  const changed = (Object.keys(draft) as (keyof typeof draft)[]).some(k => draft[k].trim() !== initial[k].trim());
+  const edit = (next: Partial<typeof draft>) => {
+    request.current = null;
+    setError(null);
+    setDraft(current => ({ ...current, ...next }));
+  };
+  if (!editing) return (
+    <button type="button" className="min-h-10 text-xs font-semibold text-realtor-primary underline" onClick={() => {
+      setDraft(initial); draftVersion.current = version; request.current = null; setError(null); setEditing(true);
+    }}>Edit address</button>
+  );
+  return (
+    <form className="mt-2 space-y-2" aria-label="Edit shoot address" onSubmit={event => {
+      event.preventDefault();
+      if (pending || !changed || !draft.street_address.trim()) return;
+      request.current ??= crypto.randomUUID();
+      const payload = new FormData();
+      payload.set("admin_request_id", request.current);
+      payload.set("lifecycle_version", String(draftVersion.current));
+      for (const [key, value] of Object.entries(draft)) payload.set(key, value);
+      start(async () => {
+        try {
+          const result = await updateBookingAddressFromCalendar(bookingId, payload);
+          if (!result.ok) { setError(result.error ?? "Could not update the address."); return; }
+          onChanged(result.warning);
+        } catch { setError("Could not confirm the save. Try again or refresh the calendar."); }
+      });
+    }}>
+      <fieldset disabled={pending} className="space-y-2">
+        <AddressAutocomplete name="street_address" label="Street address" required defaultValue={draft.street_address}
+          onChange={street_address => edit({ street_address })}
+          onPlace={p => edit({ street_address: p.street_address, city: p.city, province: p.province || "ON",
+            postal_code: p.postal_code, ...(p.unit_number ? { unit_number: p.unit_number } : {}) })} />
+        <div className="grid grid-cols-2 gap-2">
+          {([["unit_number", "Unit / suite", 60], ["city", "City", 150], ["province", "Province / state", 100],
+            ["postal_code", "Postal code", 30]] as const).map(([key, label, limit]) =>
+            <TextField key={key} label={label} name={key} value={draft[key]} maxLength={limit}
+              onChange={event => edit({ [key]: event.currentTarget.value })} />)}
+        </div>
+        <p className="text-xs text-realtor-muted">Check the unit before saving. This updates the calendar location; Google may notify invitees. No separate confirmation email is sent.</p>
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+        <div className="flex gap-3">
+          <button type="submit" disabled={pending || !changed || !draft.street_address.trim()}
+            className="min-h-10 rounded-full bg-realtor-primary px-4 text-xs font-semibold text-white disabled:opacity-50">
+            {pending ? "Saving…" : "Save address"}
+          </button>
+          <button type="button" onClick={() => setEditing(false)} className="min-h-10 text-xs text-realtor-muted">Cancel</button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
 function CalendarQuickView({
   item,
   calendarItems,
@@ -2548,6 +2614,9 @@ function CalendarQuickView({
                 </p>
               </div>
             ) : null}
+
+            {details.address && <CalendarAddressEditor key={item.id} bookingId={item.id} initial={details.address}
+              version={details.lifecycleVersion} onChanged={onChanged} />}
 
             <div className="grid grid-cols-2 gap-3 border-t border-realtor-primary/10 pt-3">
               <div className="min-w-0">

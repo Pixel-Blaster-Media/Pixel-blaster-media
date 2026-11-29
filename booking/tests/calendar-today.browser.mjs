@@ -80,7 +80,7 @@ const bundle = await build({
       ? 'import React from "react";export default function Link({children,...props}){return React.createElement("a",props,children)}'
       : `export const useRouter=()=>({refresh(){throw Error('Unexpected refresh')}});
         const denied=()=>{window.mutationAttempts++;throw Error('No calendar writes in this fixture')};
-        export const updateBookingServicesFromCalendar=denied,addCalendarBlock=denied,deleteCalendarBlock=denied,updateCalendarBlock=denied,createAdminShoot=denied,moveCalendarBlock=denied,rescheduleCalendarShoot=denied,searchRealtors=denied;`,
+        export const updateBookingAddressFromCalendar=denied,updateBookingServicesFromCalendar=denied,addCalendarBlock=denied,deleteCalendarBlock=denied,updateCalendarBlock=denied,createAdminShoot=denied,moveCalendarBlock=denied,rescheduleCalendarShoot=denied,searchRealtors=denied;`,
     }));
   } }],
 });

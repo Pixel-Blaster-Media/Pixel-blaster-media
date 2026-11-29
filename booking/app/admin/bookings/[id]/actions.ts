@@ -598,6 +598,45 @@ export async function updateBookingDetails(
   };
 }
 
+/** Address-only save; never reconstructs schedule, services, quote, or realtor details. */
+export async function updateBookingAddressFromCalendar(
+  bookingId: string, formData: FormData,
+): Promise<ActionResult> {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return { ok: false, error: "Booking not found." };
+  const fields = ["admin_request_id", "lifecycle_version", "street_address", "unit_number", "city", "province", "postal_code"];
+  if (fields.some(key => formData.getAll(key).length !== 1 || typeof formData.get(key) !== "string")) {
+    return { ok: false, error: "Address form is incomplete. Reopen the shoot and try again." };
+  }
+  const requestId = String(formData.get("admin_request_id"));
+  const version = String(formData.get("lifecycle_version"));
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId) ||
+      !/^[1-9][0-9]*$/.test(version) || !Number.isSafeInteger(Number(version))) {
+    return { ok: false, error: "Reopen this shoot to edit the current address." };
+  }
+  const street = str(formData, "street_address");
+  if (!street) return { ok: false, error: "Enter a street address." };
+  const { data, error } = await getServiceSupabase().rpc("save_admin_booking_address", {
+    p_organization_id: admin.organizationId, p_actor_id: admin.userId, p_booking_id: bookingId,
+    p_request_id: requestId, p_expected_version: Number(version), p_street: street,
+    p_unit: str(formData, "unit_number"), p_city: str(formData, "city"),
+    p_province: str(formData, "province"), p_postal: str(formData, "postal_code"),
+  });
+  if (error || !data) return { ok: false, error: error?.code === "PB004"
+    ? "This shoot changed. Refresh the calendar, reopen it, and try again."
+    : error?.code === "23503" ? "This address is linked to existing records and cannot be safely moved."
+    : "Could not save the address. Check the fields and try again." };
+  const synced = !data.changed || data.replayed || await syncGoogleCalendarEventBestEffort({
+    organizationId: admin.organizationId, bookingId,
+  });
+  revalidatePath("/admin/calendar");
+  revalidatePath("/admin/bookings");
+  revalidatePath(`/admin/bookings/${bookingId}`);
+  return { ok: true, lifecycleVersion: data.lifecycle_version,
+    warning: !synced || (data.changed && data.replayed)
+      ? "Address saved. Verify the updated location on the Google event before the shoot." : undefined };
+}
+
 /**
  * Focused package editor used by the calendar quick-view card. It deliberately
  * changes only the catalog selection and the derived end time; property,
