@@ -96,6 +96,7 @@ interface CalendarItem {
   bookingDetails?: {
     lifecycleVersion: number;
     fullAddress: string;
+    address: { street_address: string; city: string; unit_number: string; province: string; postal_code: string };
     services: string[];
     addOns: string[];
     realtorName: string;
@@ -324,6 +325,13 @@ export async function loadCalendarWeek(params: { week?: string; q?: string }) {
         : undefined,
       bookingDetails: {
         lifecycleVersion: booking.lifecycle_version,
+        address: {
+          street_address: booking.properties?.street_address ?? "",
+          unit_number: booking.unit_number ?? "",
+          city: booking.properties?.city ?? "",
+          province: booking.properties?.province ?? "ON",
+          postal_code: booking.properties?.postal_code ?? "",
+        },
         fullAddress,
         services,
         addOns,

@@ -96,6 +96,8 @@ jobs:
         run: npx --no-install playwright install --with-deps chromium
       - name: Probe calendar Today scrolling with read-only local fixtures
         run: node tests/calendar-today.browser.mjs
+      - name: Test calendar shoot address editing using local fixtures
+        run: node tests/calendar-address.browser.mjs
       - name: Probe catalog video completion recovery with local fixtures
         run: node tests/catalog-video-completion.browser.mjs
       - name: Probe gallery editor and booking overlays with local fixtures

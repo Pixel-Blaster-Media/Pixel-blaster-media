@@ -1419,6 +1419,12 @@ export interface Database {
         Args: { p_organization_id: string; p_query?: string; p_after?: Json | null };
         Returns: Json;
       };
+      save_admin_booking_address: {
+        Args: { p_organization_id: string; p_actor_id: string; p_booking_id: string;
+          p_request_id: string; p_expected_version: number; p_street: string;
+          p_unit: string; p_city: string; p_province: string; p_postal: string };
+        Returns: { property_id: string; lifecycle_version: number; replayed: boolean; changed: boolean };
+      };
       save_admin_booking_aggregate: {
         Args: { p_organization_id: string; p_actor_id: string; p_request_id: string; p_booking_id: string | null; p_expected_version: number | null; p_input: Json };
         Returns: { booking_id: string; property_id: string; lifecycle_version: number; replayed: boolean };
