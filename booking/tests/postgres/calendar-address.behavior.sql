@@ -29,7 +29,11 @@ begin
    perform public.save_admin_booking_address(org,realtor,bid,req,ver,'20 Fixture Road','9','Hamilton','ON','L8P4S8');
    raise exception 'Non-admin accepted';
  exception when sqlstate 'PB001' then null; end;
+ perform set_config('pixel_booking.quote_policy','fixture-before-address-edit',true);
  saved:=public.save_admin_booking_address(org,actor,bid,req,ver,'20 Fixture Road','9','Hamilton','ON','L8P4S8');
+ if current_setting('pixel_booking.quote_policy',true) is distinct from 'fixture-before-address-edit' then
+   raise exception 'Address save leaked its quote marker';
+ end if;
  if not (saved->>'changed')::boolean or saved->>'property_id'=a->>'property_id' then raise exception 'Property not corrected'; end if;
  if not exists(select 1 from public.bookings where id=bid and property_id=(saved->>'property_id')::uuid and unit_number='9') or
    not exists(select 1 from public.properties where id=(saved->>'property_id')::uuid and street_address='20 Fixture Road' and owner_id=realtor and organization_id=org) then raise exception 'Address/unit not saved'; end if;
@@ -64,4 +68,32 @@ begin
    or not exists(select 1 from public.bookings where id=bid and property_id=(saved->>'property_id')::uuid and unit_number is null)
    then raise exception 'Blocked save left partial changes'; end if;
 end $$;
+
+-- A released quote-policy pause must still refuse the new path and roll back
+-- the whole edit. This scratch test restores the old policy with ROLLBACK.
+reset role;
+create or replace function public.current_booking_quote_policy()
+returns text language sql stable security invoker set search_path='' as $$ select 'paused'::text $$;
+set local role service_role;
+do $pause$
+declare
+ org uuid := '00000000-0000-0000-0000-000000000001';
+ realtor uuid := 'bf000000-0000-4000-8000-000000000001';
+ actor uuid := 'bf000000-0000-4000-8000-000000000002';
+ original public.bookings%rowtype;
+ req uuid := gen_random_uuid();
+begin
+ select * into strict original from public.bookings where organization_id=org and owner_id=realtor and unit_number='B';
+ perform set_config('pixel_booking.quote_policy','fixture-before-paused-edit',true);
+ begin
+   perform public.save_admin_booking_address(org,actor,original.id,req,original.lifecycle_version,'77 Paused Road','2','Hamilton','ON','L8P4S8');
+   raise exception 'Address editor wrote during quote-policy pause';
+ exception when sqlstate 'PB005' then null; end;
+ if current_setting('pixel_booking.quote_policy',true) is distinct from 'fixture-before-paused-edit'
+    or exists(select 1 from public.properties where owner_id=realtor and street_address='77 Paused Road')
+    or exists(select 1 from public.admin_booking_requests where organization_id=org and request_id=req)
+    or not exists(select 1 from public.bookings where id=original.id and property_id=original.property_id
+      and unit_number=original.unit_number and lifecycle_version=original.lifecycle_version)
+ then raise exception 'Refused address edit left partial changes'; end if;
+end $pause$;
 rollback;

@@ -14524,9 +14524,7 @@ create function public.save_admin_booking_address(
   p_request_id uuid, p_expected_version bigint, p_street text, p_unit text,
   p_city text, p_province text, p_postal text
 ) returns jsonb language plpgsql security invoker set search_path=''
--- The existing idempotency ledger is guarded like the full editor's. Scope
--- this setting to this function only; a paused or upgraded policy fails closed.
-set pixel_booking.quote_policy = '2026-09-30-v1' as $$
+as $$
 declare
   b public.bookings%rowtype;
   prior public.admin_booking_requests%rowtype;
@@ -14536,6 +14534,7 @@ declare
   region text := coalesce(nullif(btrim(p_province),''),'ON');
   postal text := nullif(btrim(p_postal),'');
   target uuid; fingerprint jsonb; result jsonb; changed boolean;
+  previous_quote_policy text;
 begin
   if not exists (select 1 from public.profiles p join public.organization_members m
      on m.profile_id=p.id and m.organization_id=p.organization_id
@@ -14595,8 +14594,19 @@ begin
   end if;
   result := jsonb_build_object('changed',changed,'replayed',false,'property_id',target,
     'lifecycle_version',(select lifecycle_version from public.bookings where id=b.id and organization_id=p_organization_id));
-  insert into public.admin_booking_requests(organization_id,request_id,actor_id,input,booking_id,result)
-    values(p_organization_id,p_request_id,p_actor_id,fingerprint,b.id,result);
+  -- Match the existing admin writer's transaction-local quote marker. Set it
+  -- only at the guarded receipt, then restore it even if the trigger refuses
+  -- the write. A paused or upgraded policy still rolls the whole edit back.
+  previous_quote_policy := pg_catalog.current_setting('pixel_booking.quote_policy', true);
+  perform pg_catalog.set_config('pixel_booking.quote_policy', '2026-09-30-v1', true);
+  begin
+    insert into public.admin_booking_requests(organization_id,request_id,actor_id,input,booking_id,result)
+      values(p_organization_id,p_request_id,p_actor_id,fingerprint,b.id,result);
+  exception when others then
+    perform pg_catalog.set_config('pixel_booking.quote_policy', coalesce(previous_quote_policy, ''), true);
+    raise;
+  end;
+  perform pg_catalog.set_config('pixel_booking.quote_policy', coalesce(previous_quote_policy, ''), true);
   return result;
 end $$;
 revoke all on function public.save_admin_booking_address(uuid,uuid,uuid,uuid,bigint,text,text,text,text,text) from public,anon,authenticated;
