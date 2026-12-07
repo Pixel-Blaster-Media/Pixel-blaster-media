@@ -10,7 +10,7 @@ const seasonalMarks = {
 const activeSeason: keyof typeof seasonalMarks | null = "christmas";
 
 export function bookingLogoUrl(
-  organization: { id: string; logoUrl: string | null },
+  organization: { id?: string; logoUrl: string | null },
   season: keyof typeof seasonalMarks | null = activeSeason,
 ): string | null {
   return organization.id === DEFAULT_ORGANIZATION_ID && season
