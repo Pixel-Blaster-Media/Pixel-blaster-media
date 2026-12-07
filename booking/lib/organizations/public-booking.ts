@@ -1,6 +1,7 @@
 import "server-only";
 
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
+import { bookingLogoUrl } from "@/lib/organizations/booking-logo";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface PublicBookingOrganization {
@@ -60,7 +61,7 @@ export async function resolvePublicBookingOrganization(
     slug: data.slug,
     primaryColor: data.primary_color,
     accentColor: data.accent_color,
-    logoUrl: data.logo_url,
+    logoUrl: bookingLogoUrl({ id: data.id, logoUrl: data.logo_url }),
     bookingHeroImageUrl: data.booking_hero_image_url,
     bookingHeroSecondaryImageUrl: data.booking_hero_secondary_image_url,
   };

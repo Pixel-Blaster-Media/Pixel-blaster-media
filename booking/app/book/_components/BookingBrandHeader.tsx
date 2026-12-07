@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
-import { bookingLogoUrl } from "@/lib/organizations/booking-logo";
 
 import {
   initialsForOrganization,
@@ -30,7 +29,7 @@ export default function BookingBrandHeader({
   compact?: boolean;
 }) {
   const mainImageUrl = organization.bookingHeroImageUrl ?? organization.bookingHeroSecondaryImageUrl;
-  const logoUrl = bookingLogoUrl(organization);
+  const logoUrl = organization.logoUrl;
 
   return (
     <header className={compact ? "booking-refresh-header is-compact" : "booking-refresh-header"}>
