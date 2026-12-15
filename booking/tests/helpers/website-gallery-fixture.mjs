@@ -52,6 +52,8 @@ export async function startGalleryFixture() {
    createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
   `},bundle:true,write:false,platform:'browser',format:'iife',jsx:'automatic',loader:{'.css':'empty'},tsconfig:path.join(root,'tsconfig.json'),logLevel:'warning',
   plugins:[{name:'local-boundaries',setup(b){
+   b.onResolve({filter:/^next\/link$/},()=>({path:'link',namespace:'fixture-link'}));
+   b.onLoad({filter:/.*/,namespace:'fixture-link'},()=>({contents:'export default "a"'}));
    b.onResolve({filter:/^next\/navigation$/},()=>({path:'navigation',namespace:'fixture'}));
    b.onResolve({filter:/(?:^|\/)example-actions$/},()=>({path:'actions',namespace:'fixture'}));
    b.onLoad({filter:/.*/,namespace:'fixture'},({path:name})=>({resolveDir:root,contents:name==='navigation'?`

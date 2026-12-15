@@ -1,7 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef } from "react";
-import { bookingDurationMinutes, getCatalogItemPrice, type CatalogPricingItem } from "@/lib/booking/quote";
+import Link from "next/link";
+import { bookingDurationMinutes, overageSummary, getCatalogItemPrice, type CatalogPricingItem } from "@/lib/booking/quote";
 export interface BookingTotalItem extends CatalogPricingItem {
   slug: string;
   name: string;
@@ -24,6 +25,7 @@ export default function BookingTotalBar({
   ctaLabel = "Continue",
   disabled = false,
   note,
+  notice,
   sticky = true,
   selectionSummary = false,
 }: {
@@ -37,6 +39,7 @@ export default function BookingTotalBar({
   ctaLabel?: string;
   disabled?: boolean;
   note?: string;
+  notice?: string;
   sticky?: boolean;
   selectionSummary?: boolean;
 }) {
@@ -119,16 +122,16 @@ export default function BookingTotalBar({
             {selected.length ? (
               <p className="booking-refresh-total-price"><strong>${(totalCents / 100).toFixed(0)} <span>CAD</span></strong><span>~{formatMinutes(totalMinutes)} on-site</span></p>
             ) : <p>Select a package or build a custom order.</p>}
-            <p className="booking-refresh-total-note">{note ?? "Final total shown before confirmation."}</p>
+            <p className="booking-refresh-total-note">{notice || note || "Estimated total in CAD"}</p>
           </div>
           {selected.length > 0 && href && !disabled ? (
-            <a className="booking-refresh-continue" href={href}>{ctaLabel}<span aria-hidden="true">→</span></a>
+            <Link prefetch={false} className="booking-refresh-continue" href={href}>{ctaLabel}<span aria-hidden="true">→</span></Link>
           ) : <button className="booking-refresh-continue" type="button" disabled>{ctaLabel}<span aria-hidden="true">→</span></button>}
           {selected.length > 0 ? (
             <details className="booking-refresh-total-breakdown">
               <summary>Price details</summary>
               <ul>{rows.map((row) => <li key={row.item.slug}><span>{row.item.name}</span><span>${(row.price.totalPriceCents / 100).toFixed(0)}</span></li>)}</ul>
-              {overageRows.length > 0 ? <p>{squareFootage?.toLocaleString()} sqft home: {overageRows.map((row) => `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)}`).join(", ")}</p> : null}
+              {overageRows.length > 0 ? <p>{squareFootage?.toLocaleString()} sq ft · {overageRows.map((row) => `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)} (${overageSummary(row.price)})`).join(", ")}</p> : null}
               {includeBasement ? <p>Includes 15 minutes for the finished basement.</p> : null}
             </details>
           ) : null}
@@ -147,7 +150,7 @@ export default function BookingTotalBar({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs uppercase tracking-wider text-realtor-muted">
-            Running total
+            Estimated total in CAD
           </p>
           <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-1">
             <span className="text-xl font-semibold text-realtor-text">
@@ -160,11 +163,11 @@ export default function BookingTotalBar({
           {includeBasement ? <p className="mt-1 text-[11px] text-realtor-muted">Includes 15 minutes for the finished basement.</p> : null}
           {overageRows.length > 0 ? (
             <p className="mt-1 text-[11px] leading-relaxed text-realtor-primary">
-              {squareFootage?.toLocaleString()} sqft home:{" "}
+              {squareFootage?.toLocaleString()} sq ft ·{" "}
               {overageRows
                 .map(
                   (row) =>
-                    `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)}`,
+                    `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)} (${overageSummary(row.price)})`,
                 )
                 .join(", ")}
             </p>
@@ -184,7 +187,7 @@ export default function BookingTotalBar({
             {ctaLabel}
           </button>
         ) : href ? (
-          <a
+          <Link prefetch={false}
             href={href}
             aria-disabled={disabled}
             className={
@@ -195,7 +198,7 @@ export default function BookingTotalBar({
             }
           >
             {ctaLabel}
-          </a>
+          </Link>
         ) : (
           <button
             type="button"

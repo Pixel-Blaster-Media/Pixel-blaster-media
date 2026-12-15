@@ -42,34 +42,11 @@ export default function ConfirmUpsellPanel({
     .filter((item): item is CatalogLite => Boolean(item && item.kind !== "addon"));
   const selectedCapabilities = getSelectedServiceCapabilities(selectedItems);
 
-  const hasPhoto = hasAny(state.services, [
-    "residential_photography",
-    "blue_print",
-    "social_media_special",
-    "social_media_plus",
-    "ultimate",
-  ]);
-  const hasIGuide = hasAny(state.services, [
-    "iguide_measurements",
-    "blue_print",
-    "social_media_special",
-    "social_media_plus",
-    "ultimate",
-  ]);
-  const hasDrone = hasAny([...state.services, ...state.addOns], [
-    "aerial_add_on",
-    "aerial_photography",
-    "social_media_special",
-    "social_media_plus",
-    "ultimate",
-  ]);
-  const hasVideo = hasAny(state.services, [
-    "social_media_reel",
-    "video_tour",
-    "social_media_special",
-    "social_media_plus",
-    "ultimate",
-  ]);
+  const hasPhoto = state.services.includes("residential_photography") ||
+    selectedItems.some(item => item.kind === "bundle" && item.is_photo);
+  const hasIGuide = selectedCapabilities.hasIGuide;
+  const hasDrone = selectedCapabilities.hasAerial || state.addOns.includes("aerial_add_on");
+  const hasVideo = selectedCapabilities.hasVideo;
 
   const propertySignals = getPropertySignals(state);
   const upgrades: Array<{
@@ -173,7 +150,8 @@ export default function ConfirmUpsellPanel({
             Smart final check before booking
           </h3>
           <p className="mt-1 text-xs leading-relaxed text-realtor-muted">
-            Based on the address/details and what you selected, these may help market this listing better.
+            Adding an upgrade means choosing a time again. We keep contact details and notes in this tab.
+            Re-enter your password or email code if asked. Refreshing the page clears unsent fields.
           </p>
         </div>
         {propertySignals.shortLabel ? (
@@ -215,10 +193,6 @@ export default function ConfirmUpsellPanel({
       </div>
     </section>
   );
-}
-
-function hasAny(selected: string[], slugs: string[]) {
-  return selected.some((slug) => slugs.includes(slug));
 }
 
 function unique(value: string, index: number, array: string[]) {

@@ -82,3 +82,41 @@ export function isAddonEligible(
 ): boolean {
   return addon.kind === "addon" && addonEligibilityError(addon, selectedItems) === null;
 }
+
+// Match only equivalent standalone deliverables. Specialty photography and
+// different video formats can still complement the same package.
+type CatalogService = Pick<CatalogRuleItem, "kind" | "is_photo" | "is_aerial" | "is_iguide"> & { slug: string };
+
+export function coveredByPackage(item: CatalogService, bundle?: CatalogService): boolean {
+  if (item.kind !== "a_la_carte" || bundle?.kind !== "bundle") return false;
+  switch (item.slug) {
+    case "residential_photography": return bundle.is_photo;
+    case "iguide_measurements": return bundle.is_iguide;
+    case "aerial_photography": return bundle.is_aerial;
+    default: return false;
+  }
+}
+
+export function distinctServices<T extends CatalogService>(items: readonly T[]): T[] {
+  const bundle = items.find(item => item.kind === "bundle");
+  const seen = new Set<string>();
+  return items.filter(item => {
+    if (item.kind === "bundle" && item !== bundle) return false;
+    if (seen.has(item.slug) || coveredByPackage(item, bundle)) return false;
+    seen.add(item.slug);
+    return true;
+  });
+}
+
+/** Reject stale or overlapping carts even when a bookmarked URL skips the picker. */
+export function needsCartReview<T extends CatalogRuleItem & { slug: string }>(
+  catalog: { bundles: T[]; aLaCarte: T[]; addons: T[] },
+  state: { services: string[]; addOns: string[] },
+): boolean {
+  const services = [...catalog.bundles, ...catalog.aLaCarte].filter(item => state.services.includes(item.slug));
+  if (distinctServices(services).length !== state.services.length) return true;
+  return state.addOns.some(slug => {
+    const addon = catalog.addons.find(item => item.slug === slug);
+    return !addon || !isAddonEligible(addon, services);
+  });
+}

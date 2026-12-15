@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { auditCatalog, checkWizardEdits } from './verify-booking-edits.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, createDecipheriv } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -31,6 +32,8 @@ const b64 = object => Buffer.from(JSON.stringify(object)).toString('base64url');
 const expires = Math.floor(Date.now()/1000)+3600;
 const session = { access_token: `${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:actor,email:profile.email,aud:'authenticated',role:'authenticated',exp:expires,iat:expires-3600})}.synthetic-signature`, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_in: 3600, expires_at: expires, user };
 const committed = new Map();
+const forceSessionFailure = process.env.BOOKING_PROBE_SESSION_FAILURE === "1";
+let failSessionVerification = false;
 let atomicCalls = 0, durableEffects = 0, passwordCalls = 0;
 const unexpected = [], pageErrors = [];
 const json = (response,status,data) => { response.writeHead(status, {'content-type':'application/json'}); response.end(JSON.stringify(data)); };
@@ -40,11 +43,17 @@ const transport = http.createServer(async (request,response) => {
     if(process.env.BOOKING_PROBE_DEBUG==='1')console.log('fixture',request.method,url.pathname);
     const table = url.pathname.split('/').pop();
     if (request.method === 'POST' && url.pathname === '/auth/v1/token') { passwordCalls++; return json(response,200,session); }
-    if (request.method === 'GET' && url.pathname === '/auth/v1/user') return json(response,200,user);
+    if (request.method === 'GET' && url.pathname === '/auth/v1/user') {
+      if (failSessionVerification) {
+        failSessionVerification = false;
+        return json(response, 401, {msg:"Synthetic session unavailable"});
+      }
+      return json(response,200,user);
+    }
     if (request.method === 'GET' && table === 'organizations') return json(response,200,organization);
     if (request.method === 'GET' && table === 'profiles') return json(response,200,profile);
     if (request.method === 'GET' && table === 'organization_members') return json(response,200,url.searchParams.has('role') ? null : {organization_id:org,profile_id:actor,role:'member'});
-    if (request.method === 'GET' && table === 'catalog_items') return json(response,200,[item]);
+    if (request.method === 'GET' && table === 'catalog_items') return json(response,200,[item,...auditCatalog(item)]);
     if (request.method === 'GET' && table === 'business_hours') return json(response,200,Array.from({length:7},(_,day_of_week)=>({day_of_week,start_time:'09:00:00',end_time:'17:00:00',enabled:true})));
     if (request.method === 'GET' && ['catalog_item_examples','catalog_item_example_placements','calendar_blocks','google_calendar_connection'].includes(table)) return json(response,200,[]);
     if (request.method === 'GET' && table === 'properties') {
@@ -71,8 +80,12 @@ const transport = http.createServer(async (request,response) => {
       const args=JSON.parse(body);
       if (table === 'create_public_booking_with_jobs' || table === 'create_public_booking_with_jobs_v2') {
         assert.equal(args.p_organization_id,org); assert.equal(args.p_owner_id,actor);
+        assert.equal(args.p_square_footage,2501);
+        assert.equal(args.p_include_basement,true);
+        assert.match(args.p_client_notes, /PRIVATE-ACCESS-SENTINEL/);
         assert.equal(table,'create_public_booking_with_jobs_v2');assert.equal(args.p_quote_policy_version,'2026-09-30-v1');
         atomicCalls++;
+        failSessionVerification = forceSessionFailure;
         const prior=committed.get(args.p_request_id);
         if (prior) assert.deepEqual(args,prior,'duplicate POST must preserve request identity and payload');
         else {committed.set(args.p_request_id,args);durableEffects++;}
@@ -140,6 +153,9 @@ try {
   // Exercise an anonymous existing-account customer, including the session
   // cookie installation that causes Next to rerender after the commit.
   await context.clearCookies({name:'sb-127-auth-token'});
+  await checkWizardEdits(page, origin);
+  assert.equal(atomicCalls, 0);
+  assert.equal(passwordCalls, 0);
   await page.goto(`${origin}/book/property?org=pixelblastermedia&services=video_tour`);
   await page.locator('input[name="address"]').fill('123 Synthetic Receipt Street');
   await page.locator('input[name="city"]').fill('Hamilton');
@@ -206,6 +222,34 @@ try {
     assert.match(completed,/receipt/);
     await page.reload();await page.getByRole('heading',{name:'Booking confirmed',exact:true}).waitFor();
     assert.equal(await page.getByRole('button',{name:'Confirm booking',exact:true}).count(),0);
+    const destination = forceSessionFailure
+      ? `/book/success?org=pixelblastermedia&draft=${draftId}`
+      : `/portal/${propertyId}?booked=1`;
+    const link = page.getByRole("link", {name: "View booking", exact: true});
+    assert.equal(await link.getAttribute("href"), destination);
+    if (forceSessionFailure) {
+      await link.click();
+      await page.getByRole("heading", {name: "You are on the calendar."}).waitFor();
+      assert.equal(page.url(), origin + destination);
+      assert.match(await page.locator("body").innerText(), /123 Synthetic Receipt Street, Hamilton/);
+      const calendar = await page.getByRole("link", {name: /Outlook/}).getAttribute("href");
+      assert.doesNotMatch(calendar, /Synthetic|PRIVATE|manage=/);
+      const calendarFile = await page.evaluate(async path => {
+        const response = await fetch(path);
+        return { status: response.status, text: await response.text() };
+      }, calendar);
+      assert.equal(calendarFile.status, 200);
+      assert.match(calendarFile.text, /LOCATION:123 Synthetic Receipt Street/);
+      await page.reload();
+      await page.getByRole("heading", {name: "You are on the calendar."}).waitFor();
+      const other = await browser.newPage();
+      await other.goto(origin + destination);
+      await other.getByRole("heading", {name: "Check your booking status"}).waitFor();
+      assert.doesNotMatch(await other.locator("body").innerText(), /123 Synthetic|on the calendar/);
+      await other.close();
+      await page.goBack();
+      await page.getByRole("heading", {name:"Booking confirmed", exact:true}).waitFor();
+    }
     assert.ok(submitted?.body);
     await context.clearCookies({name:`pb_booking_draft_${draftId}`});
     const replay=await context.request.post(submitted.url,{headers:{'next-action':submitted.headers['next-action'],'next-router-state-tree':submitted.headers['next-router-state-tree'],'content-type':submitted.headers['content-type'],origin},data:submitted.body});
@@ -213,13 +257,14 @@ try {
     const replayResult=(await replay.text()).split('\n').flatMap(line=>{
       try{return [JSON.parse(line.slice(line.indexOf(':')+1))];}catch{return [];}
     }).find(record=>record?.ok===true);
-    assert.equal(replayResult?.redirectTo,`/portal/${propertyId}?booked=1`);
+    assert.equal(replayResult?.redirectTo, destination);
     assert.equal(replayResult?.receipt?.address,'123 Synthetic Receipt Street, Hamilton');
     await page.reload();await page.getByRole('heading',{name:'Booking confirmed',exact:true}).waitFor();
     assert.equal(atomicCalls,2);assert.equal(committed.size,1);assert.equal(durableEffects,1);
+    assert.doesNotMatch(serverLog, /PRIVATE-ACCESS-SENTINEL/);
     assert.deepEqual(pageErrors,[]);assert.deepEqual(unexpected,[]);
     if(evidenceDir)await page.screenshot({path:resolve(evidenceDir,'confirmed-after-reload.png'),fullPage:true});
-    console.log(JSON.stringify({passed:true,privatePortalRebooking:true,boundedRepeatedRebookCookies:true,expiredAnonymousRejectedBeforeEffects:true,anonymousSessionReceipt:true,expiredCommittedReplay:true,staleQuoteRejectedBeforeEffects:true,realPostRsc:true,confirmationSurvivesReload:true,privateDraftRemoved:true,replayAtomicCalls:atomicCalls,committedBookings:committed.size,durableEffects,pageErrors,unexpected}));
+    console.log(JSON.stringify({passed:true,forceSessionFailure,wizardEdits:true,privatePortalRebooking:true,boundedRepeatedRebookCookies:true,expiredAnonymousRejectedBeforeEffects:true,anonymousSessionReceipt:true,expiredCommittedReplay:true,staleQuoteRejectedBeforeEffects:true,realPostRsc:true,confirmationSurvivesReload:true,privateDraftRemoved:true,replayAtomicCalls:atomicCalls,committedBookings:committed.size,durableEffects,pageErrors,unexpected}));
   }
 } catch(error) { if(evidenceDir)writeFileSync(resolve(evidenceDir,'server.log'),serverLog);throw error; }
 finally {

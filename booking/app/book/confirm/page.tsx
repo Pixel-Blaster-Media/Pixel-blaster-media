@@ -1,4 +1,4 @@
-import { bookingDurationMinutes } from "@/lib/booking/quote";
+import { bookingDurationMinutes, overageSummary } from "@/lib/booking/quote";
 import { readPublicWizardState, loadPrivateWizardState, loadCompletedWizardReceipt } from "@/lib/booking/wizard-draft";
 import { randomUUID } from "node:crypto";
 import type { Metadata } from "next";
@@ -9,6 +9,7 @@ import {
   getSelectedServiceCapabilities,
   isCatalogAddonEligible,
 } from "@/lib/booking/catalog-eligibility";
+import { distinctServices } from "@/lib/booking/catalog-rules";
 import { formatSlotLabel } from "@/lib/booking/slot-display";
 import {
   parseWizardState,
@@ -75,12 +76,10 @@ export default async function BookStep4Page({
   for (const r of catalog.aLaCarte) bySlug.set(r.slug, r);
   for (const r of catalog.addons) bySlug.set(r.slug, r);
 
-  const selectedItems = scopedState.services
+  const selectedItems = distinctServices(scopedState.services
     .map((s) => bySlug.get(s))
     .filter((x): x is NonNullable<typeof x> => Boolean(x && x.kind !== "addon"))
-    .filter((item, index, items) =>
-      items.findIndex((candidate) => candidate.id === item.id) === index,
-    );
+  );
   const selectedCapabilities = getSelectedServiceCapabilities(selectedItems);
   const selectedAddons = scopedState.addOns
     .map((s) => bySlug.get(s))
@@ -102,6 +101,7 @@ export default async function BookStep4Page({
       services: normalizedServices,
       addOns: normalizedAddons,
     });
+    query.delete("slot");
     query.set("selection_notice", "addon_changed");
     redirect(`/book?${query.toString()}`);
   }
@@ -140,6 +140,7 @@ export default async function BookStep4Page({
   return (
     <BookingBrandFrame organization={organization}>
       <ConfirmForm
+        key={JSON.stringify([scopedState.draftId, organization.id, profile?.id, scopedState.slot])}
         requestId={randomUUID()}
         state={scopedState}
         profile={profile}
@@ -168,9 +169,9 @@ export default async function BookStep4Page({
         ) : null}
 
         <section>
-          <h2 className="text-lg font-semibold text-realtor-text md:text-xl">
+          <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
             Review + confirm
-          </h2>
+          </h1>
           {profile ? (
             <p className="mt-1 text-sm text-realtor-muted">
               Signed in as{" "}
@@ -182,7 +183,7 @@ export default async function BookStep4Page({
           ) : (
             <p className="mt-1 text-sm text-realtor-muted">
               Add your contact details and portal password, then confirm the
-              booking.
+              booking. New accounts also need a code from your email.
             </p>
           )}
         </section>
@@ -192,7 +193,7 @@ export default async function BookStep4Page({
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-realtor-primary/10 pb-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
-                Booking summary
+                Booking summary · Estimated total in CAD
               </p>
               <h3 className="mt-1 text-base font-semibold text-realtor-text">
                 {addressLine}
@@ -279,9 +280,7 @@ export default async function BookStep4Page({
                       .filter((row) => row.price.overageCents > 0)
                       .map((row) => (
                         <span key={row.item.id} className="block">
-                          {row.item.name}: +$
-                          {(row.price.overageCents / 100).toFixed(0)} for{" "}
-                          {scopedState.squareFootage?.toLocaleString()} sqft
+                          {row.item.name} · {overageSummary(row.price)}
                         </span>
                       ))}
                   </span>
@@ -290,10 +289,9 @@ export default async function BookStep4Page({
             ) : null}
           </dl>
           <p className="mt-3 border-t border-realtor-primary/10 pt-3 text-[11px] text-realtor-muted">
-            Payment happens after the shoot. We&apos;ll adjust if the sqft or
-            details need tweaking. Travel is included within roughly 30 km of
-            the core service area; outside that, any travel fee is reviewed
-            before invoicing.
+            Payment happens after the shoot. The invoice reflects the verified property size and services.
+            {!scopedState.squareFootage ? " This estimate excludes extra square footage until size is confirmed." : null}
+            {organization.slug === "pixelblastermedia" ? " Travel within about 30 km of our Hamilton service area is included. We review fees for longer trips before invoicing." : null}
           </p>
         </section>
 

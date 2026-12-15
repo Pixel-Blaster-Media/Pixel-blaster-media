@@ -70,6 +70,7 @@ test('server multiselect totals include independent line fees and basement only 
 
 test('actual running-total component shows the agreed fee and once-only basement time', () => {
   const Total = loadSource('app/book/_components/BookingTotalBar.tsx', {
+  'next/link': { default: ({ prefetch, ...props }) => React.createElement('a', props) },
     '@/lib/booking/quote': quote, 'react/jsx-runtime': jsxRuntime, react: React,
   }).default;
   const markup = renderToStaticMarkup(React.createElement(Total, { items:[item()], selectedSlugs:['social_media_special','social_media_special'], selectedAddOnSlugs:[], squareFootage:2501, includeBasement:true }));
@@ -103,14 +104,14 @@ test('changing a package keeps the private draft but invalidates the old time sl
     ...galleryDependencies,
     'react/jsx-runtime': jsxRuntime,
     react: { useMemo: fn=>fn(), useState: initial=>[initial===null?null:true,()=>{}], useEffect:()=>{}, useRef:()=>({current:null}) },
-    'next/navigation': {useRouter:()=>({replace:url=>{destination=url;}}),useSearchParams:()=>new URLSearchParams(`services=social_media_special&draft=${draft}&slot=2090-01-01T15:00:00Z&shoot_notes=private`)},
+    'next/navigation': {useSearchParams:()=>new URLSearchParams(`services=social_media_special&draft=${draft}&slot=2090-01-01T15:00:00Z&shoot_notes=private`)},
     '@/lib/booking/quote': quote, '@/lib/booking/wizard-state': wizard,
     '@/lib/booking/catalog-sample-groups': {getCatalogSampleGroups:()=>[]},
     '@/lib/booking/catalog-sample-viewer': loadSource('lib/booking/catalog-sample-viewer.ts'),
-    '@/lib/booking/catalog-rules': {isAddonEligible:()=>true},
+    '@/lib/booking/catalog-rules': loadSource('lib/booking/catalog-rules.ts'),
     './BookingTotalBar': {default:()=>null},
     './package-description': {findCommonPackageLines:()=>[],packageDescriptionLines:()=>[],withoutCommonPackageLines:()=>[]},
-  }).default;
+  }, { window: { history: { replaceState: (_state, _title, url) => { destination = url; } } } }).default;
   const tree = Picker({bundles:[item({description:''})],aLaCarte:[item({slug:'video_tour',name:'Video Tour',kind:'a_la_carte',description:''})],addons:[],selectedSlugs:['social_media_special'],selectedAddOnSlugs:[],squareFootage:2501,includeBasement:true});
   nodes(tree).find(node=>node.props?.['aria-label']==='Add service: Video Tour').props.onClick({stopPropagation(){}});
   const query = new URLSearchParams(destination.slice(1));

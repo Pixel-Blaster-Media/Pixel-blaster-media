@@ -8,6 +8,7 @@ export interface PublicBookingOrganization {
   id: string;
   name: string;
   slug: string;
+  contactEmail?: string | null;
   primaryColor: string | null;
   accentColor: string | null;
   logoUrl: string | null;
@@ -16,6 +17,7 @@ export interface PublicBookingOrganization {
 }
 
 interface OrganizationRow {
+  reply_to_email: string | null;
   id: string;
   name: string;
   slug: string;
@@ -41,7 +43,7 @@ export async function resolvePublicBookingOrganization(
   const query = supabase
     .from("organizations")
     .select(
-      "id, name, slug, primary_color, accent_color, logo_url, booking_hero_image_url, booking_hero_secondary_image_url",
+      "id, name, slug, reply_to_email, primary_color, accent_color, logo_url, booking_hero_image_url, booking_hero_secondary_image_url",
     )
     .eq("lifecycle_status", "active");
 
@@ -59,6 +61,9 @@ export async function resolvePublicBookingOrganization(
     id: data.id,
     name: data.name,
     slug: data.slug,
+    // Only publish the studio reply address. Admin alert recipients are private.
+    contactEmail: data.reply_to_email?.trim() ||
+      (data.slug === "pixelblastermedia" ? "info@pixelblastermedia.com" : null),
     primaryColor: data.primary_color,
     accentColor: data.accent_color,
     logoUrl: bookingLogoUrl({ id: data.id, logoUrl: data.logo_url }),

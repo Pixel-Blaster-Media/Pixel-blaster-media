@@ -12,6 +12,7 @@ test('confirmation exposes persistent associated errors and focuses summary; ver
     react: { ...React, useActionState: () => [result, () => {}] },
     'react-dom': { useFormStatus: () => ({ pending: false }) },
     'next/link': { default: 'a' },
+    '../_components/BookingContact': load(resolve(root, 'app/book/_components/BookingContact.tsx'), { react: React, 'next/navigation': {} }),
     '../actions': { createPublicBooking() {} },
     '../_components/BookingTotalBar': { default: () => null },
   }).default;

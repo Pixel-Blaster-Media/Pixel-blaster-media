@@ -1,23 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 
-/**
- * Downloadable .ics for the booking-success page so Apple Calendar /
- * Outlook users get one-tap "add to calendar" alongside the Google link.
- * Everything in the file comes from query params the success redirect
- * built server-side, but values are still validated and escaped here
- * since the URL is user-editable.
- */
-export function GET(request: NextRequest) {
-  const params = request.nextUrl.searchParams;
-  const start = parseDate(params.get("start"));
-  const end = parseDate(params.get("end"));
-  if (!start || !end || end <= start) {
-    return NextResponse.json({ error: "Invalid times" }, { status: 400 });
-  }
+import { verifiedReceipt } from "../receipt";
 
-  const address = clean(params.get("address"), 200);
-  const services = clean(params.get("services"), 300);
-  const org = clean(params.get("org"), 100) || "Pixel Blaster Media";
+export async function GET(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  // Older confirmation emails are opened on other devices. Their calendar
+  // export contains only the fields already supplied in the link. Never mix
+  // them with a browser receipt, or accept them as proof on the success page.
+  const fromDraft = params.has("draft");
+  const completed = fromDraft ? await verifiedReceipt(params.get("draft"), params.get("org")) : null;
+  if (fromDraft && (!completed?.start || !completed.end)) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+  const start = new Date(completed?.start ?? params.get("start") ?? "");
+  const end = new Date(completed?.end ?? params.get("end") ?? "");
+  if (!(end > start)) return NextResponse.json({ error: "Invalid times" }, { status: 400 });
+  const address = clean(completed?.receipt.address ?? params.get("address"), 200);
+  const services = clean(completed?.receipt.services.join(", ") ?? params.get("services"), 300);
+  const org = clean(completed?.receipt.organizationName ?? params.get("org"), 100) || "Pixel Blaster Media";
 
   const lines = [
     "BEGIN:VCALENDAR",
@@ -39,15 +39,9 @@ export function GET(request: NextRequest) {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
       "Content-Disposition": 'attachment; filename="shoot.ics"',
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store",
     },
   });
-}
-
-function parseDate(value: string | null): Date | null {
-  if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 /** Strip control chars (incl. CR/LF injection vectors) and cap length. */

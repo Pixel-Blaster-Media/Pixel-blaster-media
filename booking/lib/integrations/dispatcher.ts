@@ -415,7 +415,7 @@ async function dispatchAdminEmail(
     scheduledAt: payload.booking.scheduled_at,
     services: itemNames(payload, false),
     addOns: itemNames(payload, true),
-    notes: payload.booking.client_notes,
+    // Keep all free-form notes inside the signed-in booking workspace.
     squareFootage: payload.booking.square_footage,
     occupancy: payload.booking.is_vacant,
     includeBasement: payload.booking.include_basement,

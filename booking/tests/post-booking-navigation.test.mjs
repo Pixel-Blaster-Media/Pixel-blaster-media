@@ -62,6 +62,11 @@ test("password verification failure never returns a navigation destination", asy
 
 test("post-commit session failure returns a receipt destination, not a retryable booking error", async () => {
   const f = fixture();
+  const draft = "aaaa1111-2222-4333-8444-555555555555";
+  f.form.set("wizard_draft", draft);
+  let completion;
+  f.mocks["@/lib/booking/wizard-draft"].completePrivateWizardDraft =
+    async (id, org, data) => { completion = { id, org, ...data }; };
   await f.action(null, f.form);
   f.form.set("verification_code", f.inbox[0].text.match(/\b\d{8}\b/)[0]);
   f.mocks["@/lib/auth/set-session-cookie"].setSupabaseSessionCookie =
@@ -70,7 +75,11 @@ test("post-commit session failure returns a receipt destination, not a retryable
     };
   const result = await f.action(null, f.form);
   assert.equal(result.ok, true);
-  assert.match(result.redirectTo, /^\/book\/success\?/);
+  assert.equal(result.redirectTo, `/book/success?org=controlled&draft=${draft}`);
+  assert.equal(completion.id, draft);
+  assert.equal(completion.redirectTo, result.redirectTo);
+  assert.match(completion.receipt.address, /Fictional Street/);
+  assert.ok(Date.parse(completion.end) > Date.parse(completion.start));
   assert.equal(f.effects.filter((x) => x === "booking").length, 1);
   assert.equal(result.errors, undefined);
 });

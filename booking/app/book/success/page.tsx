@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { verifiedReceipt } from "./receipt";
 
 export const dynamic = "force-dynamic";
 
@@ -8,36 +9,30 @@ export default async function BookingSuccessPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const address = firstValue(params.address);
-  const when = firstValue(params.when);
-  const start = parseDate(firstValue(params.start));
-  const end = parseDate(firstValue(params.end));
-  const services = firstValue(params.services);
-  const orgName = firstValue(params.org);
-  const manageToken = firstValue(params.manage);
-
-  const hasTimes = start !== null && end !== null;
-  const googleCalendarHref = hasTimes
+  const completed = await verifiedReceipt(params.draft, params.org);
+  if (!completed) {
+    return (
+      <section className="realtor-elevated-panel space-y-4 rounded-3xl p-6">
+        <h1 className="text-2xl font-semibold">Check your booking status</h1>
+        <p>This page has no verified receipt. Check your portal or contact the studio before submitting another request.</p>
+        <Link className="font-semibold underline" href="/portal">Open client portal</Link>
+        {" · "}<a className="font-semibold underline" href="https://www.pixelblastermedia.com/#contact">Contact the studio</a>
+      </section>
+    );
+  }
+  const { address, when, services, organizationName } = completed.receipt;
+  const { start, end } = completed;
+  const googleCalendarHref = start && end
     ? googleCalendarTemplateUrl({
-        title: `${orgName || "Pixel Blaster Media"} — media shoot`,
-        start,
-        end,
-        location: address,
-        details: services ? `Services: ${services}` : "",
+        title: `${organizationName} — media shoot`,
+        start: new Date(start),
+        end: new Date(end),
       })
     : null;
-  const icsHref = hasTimes
-    ? `/book/success/ics?${new URLSearchParams({
-        start: start.toISOString(),
-        end: end.toISOString(),
-        address,
-        services,
-        org: orgName,
-      }).toString()}`
-    : null;
+  const icsHref = start && end ? `/book/success/ics?${completed.query}` : null;
 
   return (
-    <main className="realtor-elevated-panel rounded-3xl p-5 md:p-8">
+    <section className="realtor-elevated-panel rounded-3xl p-5 md:p-8">
       <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
         Booking confirmed
       </p>
@@ -45,8 +40,7 @@ export default async function BookingSuccessPage({
         You are on the calendar.
       </h1>
       <p className="mt-3 max-w-2xl text-sm leading-6 text-realtor-muted">
-        We recognized your realtor profile and confirmed the booking without
-        making you sign into the portal. A confirmation email is on the way.
+        {organizationName} · {services.join(", ")}
       </p>
 
       {address || when ? (
@@ -64,7 +58,7 @@ export default async function BookingSuccessPage({
               <dt className="text-xs uppercase tracking-wider text-realtor-muted">
                 When
               </dt>
-              <dd className="mt-1 font-medium text-realtor-text">{when}</dd>
+              <dd className="mt-1 font-medium text-realtor-text">{when} Eastern time</dd>
             </div>
           ) : null}
         </dl>
@@ -89,26 +83,9 @@ export default async function BookingSuccessPage({
         </div>
       ) : null}
 
-      <section className="mt-6 rounded-2xl border border-realtor-primary/15 bg-realtor-surface-muted/40 p-4">
-        <h2 className="text-sm font-semibold text-realtor-text">
-          What happens next
-        </h2>
-        <ol className="mt-3 space-y-2 text-sm text-realtor-muted">
-          <NextStep n={1}>
-            A confirmation email lands in your inbox right away with all the
-            details.
-          </NextStep>
-          <NextStep n={2}>
-            We&apos;ll reach out before the shoot if anything needs adjusting —
-            otherwise, just make sure the property is photo-ready.
-          </NextStep>
-          <NextStep n={3}>
-            Your media is delivered to your client portal, typically within 1–2
-            business days after the shoot.
-          </NextStep>
-        </ol>
-      </section>
-
+      <p className="mt-6 text-sm text-realtor-muted">
+        To reschedule or cancel, use the private link in your confirmation email or contact the studio.
+      </p>
       <div className="mt-6 flex flex-wrap gap-3">
         <Link
           href="/book"
@@ -124,49 +101,14 @@ export default async function BookingSuccessPage({
         </Link>
       </div>
 
-      {manageToken ? (
-        <p className="mt-5 text-sm text-realtor-muted">
-          Plans changed?{" "}
-          <Link
-            href={`/book/manage/${encodeURIComponent(manageToken)}`}
-            className="font-medium text-realtor-primary underline"
-          >
-            Reschedule or cancel this booking
-          </Link>{" "}
-          — the same link is in your confirmation email.
-        </p>
-      ) : null}
-    </main>
+    </section>
   );
-}
-
-function NextStep({ n, children }: { n: number; children: React.ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-realtor-primary/10 text-[11px] font-bold text-realtor-primary">
-        {n}
-      </span>
-      <span>{children}</span>
-    </li>
-  );
-}
-
-function firstValue(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-}
-
-function parseDate(value: string): Date | null {
-  if (!value) return null;
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? null : d;
 }
 
 function googleCalendarTemplateUrl(args: {
   title: string;
   start: Date;
   end: Date;
-  location: string;
-  details: string;
 }): string {
   const fmt = (d: Date) =>
     d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -174,8 +116,6 @@ function googleCalendarTemplateUrl(args: {
     action: "TEMPLATE",
     text: args.title,
     dates: `${fmt(args.start)}/${fmt(args.end)}`,
-    location: args.location,
-    details: args.details,
   });
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }

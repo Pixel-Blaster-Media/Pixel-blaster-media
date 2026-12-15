@@ -162,8 +162,9 @@ test('customer schedule explains enabled notice and removes a stale selected slo
       '@/lib/booking/quote': loadSource('lib/booking/quote.ts'),
       '@/lib/booking/wizard-draft': { readPublicWizardState: () => state, loadPrivateWizardState: async () => state },
       'next/navigation': { notFound() { assert.fail(); }, redirect() { assert.fail(); } },
+      '@/lib/booking/catalog-rules': loadSource('lib/booking/catalog-rules.ts'),
       '@/lib/booking/catalog': { getActiveCatalog: async () => ({ bundles: [item], aLaCarte: [], addons: [] }) },
-      '@/lib/booking/slot-display': { loadSlotsForNextDays: async () => [{ slots: offered ? [{ start: state.slot }] : [] }] },
+      '@/lib/booking/slot-display': { formatSlotLabel: () => '10 AM Eastern time', loadSlotsForNextDays: async () => [{ slots: offered ? [{ start: state.slot }] : [] }] },
       '@/lib/booking/notice-settings': { requiresCustomerBookingNotice: async () => true },
       '@/lib/booking/wizard-state': { stepCompleteness: () => ({ step1: true, step2: true }), serializeWizardState: () => new URLSearchParams('fixture=true') },
       '@/lib/organizations/public-booking': { resolvePublicBookingOrganization: async () => ({ id: 'org-a', slug: 'test' }) },
@@ -175,7 +176,7 @@ test('customer schedule explains enabled notice and removes a stale selected slo
     const html = renderToStaticMarkup(await Schedule({ searchParams: Promise.resolve({}) }));
     assert.match(html, /Please book at least 24 hours ahead/);
     assert.match(html, /Eastern Time/);
-    assert.equal(/>Continue<\/a>/.test(html), offered);
+    assert.equal(/>Keep selected time<\/a>/.test(html), offered);
     assert.equal(/disabled=""/.test(html), !offered);
   }
 });

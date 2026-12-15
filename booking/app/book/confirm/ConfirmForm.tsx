@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useBookingContact } from "../_components/BookingContact";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
@@ -49,15 +50,21 @@ export default function ConfirmForm({
   // scope for this mounted draft, just like its contact details and password.
   const [draftRequestId] = useState(requestId);
 
-  const [contactName, setContactName] = useState(profile?.fullName ?? "");
-  const [email, setEmail] = useState(profile?.email ?? "");
-  const [phone, setPhone] = useState(profile?.phone ?? "");
-  const [brokerage, setBrokerage] = useState(profile?.brokerage ?? "");
-
-  // Controlled values survive React's post-action form reset, but never leave
-  // browser memory for persistence (especially passwords and private notes).
+  const { fields, change } = useBookingContact(
+    state.draftId ?? null,
+    JSON.stringify([state.organizationSlug, profile?.id ?? null]),
+    Boolean(formState?.ok),
+    {
+      contactName: profile?.fullName ?? "",
+      email: profile?.email ?? "",
+      phone: profile?.phone ?? "",
+      brokerage: profile?.brokerage ?? "",
+      notes: "",
+    },
+  );
+  const { contactName, email, phone, brokerage, notes } = fields;
+  // Credentials belong to this mounted challenge only.
   const [password, setPassword] = useState("");
-  const [notes, setNotes] = useState("");
   const [code, setCode] = useState("");
   const summary = useRef<HTMLDivElement>(null);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
@@ -95,7 +102,7 @@ export default function ConfirmForm({
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-realtor-primary">
             {formState.receipt?.organizationName ?? "Pixel Blaster Media"}
           </p>
-          <h2
+          <h1
             id="booking-confirmed-heading"
             ref={receiptHeading}
             tabIndex={-1}
@@ -103,7 +110,7 @@ export default function ConfirmForm({
             aria-live="polite"
           >
             Booking confirmed
-          </h2>
+          </h1>
           <p className="mt-3 text-sm leading-6 text-realtor-muted">
             You’re on the calendar. We’ll take it from here.
           </p>
@@ -259,7 +266,7 @@ export default function ConfirmForm({
                 autoComplete="tel"
                 placeholder="(905) 555-0123"
                 value={phone}
-                onChange={(e) => setPhone(e.currentTarget.value)}
+                onChange={(e) => change("phone", e.currentTarget.value)}
                 error={formState?.errors?.contact_phone}
               />
               <Field
@@ -268,7 +275,7 @@ export default function ConfirmForm({
                 required
                 autoComplete="name"
                 value={contactName}
-                onChange={(e) => setContactName(e.currentTarget.value)}
+                onChange={(e) => change("contactName", e.currentTarget.value)}
                 error={formState?.errors?.contact_name}
               />
               <Field
@@ -277,7 +284,7 @@ export default function ConfirmForm({
                 placeholder="Royal LePage, Re/Max, etc."
                 autoComplete="organization"
                 value={brokerage}
-                onChange={(e) => setBrokerage(e.currentTarget.value)}
+                onChange={(e) => change("brokerage", e.currentTarget.value)}
               />
               <Field
                 label="Email"
@@ -286,7 +293,7 @@ export default function ConfirmForm({
                 required
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.currentTarget.value)}
+                onChange={(e) => change("email", e.currentTarget.value)}
                 error={formState?.errors?.contact_email}
               />
               <div className="md:col-span-2">
@@ -360,12 +367,16 @@ export default function ConfirmForm({
           <span className="text-xs font-medium uppercase tracking-wider text-realtor-muted">
             Anything we should know? (optional)
           </span>
+          <span id="booking-notes-privacy" className="mt-1 block text-sm text-realtor-muted">
+            Leave out entry codes and lockbox details. Share them directly with the studio.
+          </span>
           <textarea
+            aria-describedby="booking-notes-privacy"
             name="notes"
             value={notes}
-            onChange={(e) => setNotes(e.currentTarget.value)}
+            onChange={(e) => change("notes", e.currentTarget.value)}
             rows={3}
-            placeholder="Pets, gate code, lockbox, etc."
+            placeholder="Pets, parking or special requests"
             className="realtor-field mt-1 w-full rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-realtor-primary/35"
           />
         </label>

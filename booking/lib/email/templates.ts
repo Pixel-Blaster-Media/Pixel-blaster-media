@@ -178,7 +178,6 @@ export function newBookingStaffEmail({
   scheduledAt,
   services,
   addOns,
-  notes,
   squareFootage,
   occupancy,
   includeBasement,
@@ -196,7 +195,6 @@ export function newBookingStaffEmail({
   scheduledAt: string;
   services: string[];
   addOns: string[];
-  notes?: string | null;
   squareFootage?: number | null;
   occupancy?: string | null;
   includeBasement?: boolean | null;
@@ -245,7 +243,7 @@ export function newBookingStaffEmail({
       <div class="summary">
         <p class="label">Package</p><p class="value">${services.map(escape).join(", ") || "—"}${addOns.length ? `<br>Add-ons: ${addOns.map(escape).join(", ")}` : ""}</p>
         ${propertyDetails.length ? `<p class="label">Property</p><p class="value">${propertyDetails.map(escape).join(" · ")}</p>` : ""}
-        ${notes ? `<p class="label">Realtor notes</p><p class="value">${escape(notes)}</p>` : ""}
+        ${bookingLink ? `<p class="value">Open the booking to review shot requests and realtor notes.</p>` : ""}
       </div>
       <div class="section contact">
         <p class="label">Realtor</p><p class="value"><strong>${escape(realtorName)}</strong>${brokerage ? ` · ${escape(brokerage)}` : ""}<br><a href="mailto:${escape(realtorEmail)}">${escape(realtorEmail)}</a>${realtorPhone ? ` · <a href="tel:${escape(realtorPhone)}">${escape(realtorPhone)}</a>` : ""}</p>

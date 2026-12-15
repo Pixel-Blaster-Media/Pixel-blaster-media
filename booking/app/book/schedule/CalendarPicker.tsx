@@ -24,12 +24,13 @@ import { BUSINESS_TZ } from "@/lib/booking/timezone";
 interface Props {
   daysOfSlots: SlotsByDay[];
   selectedSlot: string | null;
+  contactEmail?: string | null;
   onPickSlot?: (iso: string) => void;
 }
 
 type SlotsByDayKey = Record<string, { timeLabel: string; start: string }[]>;
 
-export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
+export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail }: Props) {
   const router = useRouter();
   const params = useSearchParams();
 
@@ -76,6 +77,11 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
   }, [daysOfSlots, selectedSlot]);
   const [openDayKey, setOpenDayKey] = useState<string | null>(selectedDayKey);
 
+  function changeMonth(offset: number) {
+    setOpenDayKey(null);
+    setCursor((previous) => addMonths(previous, offset));
+  }
+
   const grid = useMemo(() => buildMonthGrid(cursor), [cursor]);
 
   // Min / max months = clamp to the 28-day window we actually loaded.
@@ -111,7 +117,7 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
     return (
       <div className="rounded-3xl border border-dashed border-realtor-primary/20 bg-realtor-surface-muted/70 p-6 text-sm text-realtor-muted">
         No openings in the next 4 weeks. Try a different service combo or
-        contact the photographer for a custom time.
+        {contactEmail ? <a className="font-semibold underline" href={`mailto:${contactEmail}`}>contact the studio</a> : "contact the studio"} for a custom time.
       </div>
     );
   }
@@ -123,7 +129,7 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
       <div className="flex items-center justify-between">
         <button
           type="button"
-          onClick={() => setCursor(addMonths(cursor, -1))}
+          onClick={() => changeMonth(-1)}
           disabled={!canGoPrev}
           className="rounded-full border border-realtor-primary/15 px-3 py-1.5 text-sm text-realtor-muted transition hover:border-realtor-primary/35 hover:bg-realtor-surface disabled:cursor-not-allowed disabled:opacity-30"
           aria-label="Previous month"
@@ -138,7 +144,7 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
         </p>
         <button
           type="button"
-          onClick={() => setCursor(addMonths(cursor, 1))}
+          onClick={() => changeMonth(1)}
           disabled={!canGoNext}
           className="rounded-full border border-realtor-primary/15 px-3 py-1.5 text-sm text-realtor-muted transition hover:border-realtor-primary/35 hover:bg-realtor-surface disabled:cursor-not-allowed disabled:opacity-30"
           aria-label="Next month"
@@ -172,7 +178,11 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {
               disabled={!hasSlots}
               aria-label={`${formatDayLabel(dayKey ?? "")} — ${hasSlots ? `${slots.length} available ${slots.length === 1 ? "time" : "times"}` : "No available times"}`}
               aria-pressed={isSelected}
-              onClick={() => hasSlots && dayKey && setOpenDayKey(dayKey)}
+              onClick={() => {
+                if (!hasSlots || !dayKey || !cell.date) return;
+                if (!inMonth) setCursor(firstOfMonth(cell.date));
+                setOpenDayKey(dayKey);
+              }}
               className={
                 "relative aspect-square rounded-2xl border text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-realtor-primary/35 " +
                 (!inMonth

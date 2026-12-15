@@ -1,3 +1,4 @@
+import { heroSrcSet } from "@/lib/booking/hero";
 import type { ReactNode } from "react";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 
@@ -55,7 +56,16 @@ export default function BookingBrandHeader({
           </div>
           {mainImageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img className="booking-refresh-hero-photo" src={mainImageUrl} alt="" fetchPriority="high" />
+            <img
+              className="booking-refresh-hero-photo"
+              src={mainImageUrl}
+              srcSet={organization.id ? heroSrcSet(organization.id, mainImageUrl) : undefined}
+              sizes="(max-width: 767px) calc(100vw - 32px), (max-width: 1200px) 48vw, 550px"
+              width={550}
+              height={210}
+              alt=""
+              fetchPriority="high"
+            />
           ) : null}
         </div>
       ) : null}

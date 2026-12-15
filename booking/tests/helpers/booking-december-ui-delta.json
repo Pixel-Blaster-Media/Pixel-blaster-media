@@ -1,0 +1,382 @@
+{
+  "app/book/_components/BookingBrandHeader.tsx": [
+    [
+      "import { heroSrcSet } from \"@/lib/booking/hero\";\nimport type { ReactNode } from \"react\";\n",
+      "import type { ReactNode } from \"react\";\n"
+    ],
+    [
+      "            // eslint-disable-next-line @next/next/no-img-element\n            <img\n              className=\"booking-refresh-hero-photo\"\n              src={mainImageUrl}\n              srcSet={organization.id ? heroSrcSet(organization.id, mainImageUrl) : undefined}\n              sizes=\"(max-width: 767px) calc(100vw - 32px), (max-width: 1200px) 48vw, 550px\"\n              width={550}\n              height={210}\n              alt=\"\"\n              fetchPriority=\"high\"\n            />\n          ) : null}\n",
+      "            // eslint-disable-next-line @next/next/no-img-element\n            <img className=\"booking-refresh-hero-photo\" src={mainImageUrl} alt=\"\" fetchPriority=\"high\" />\n          ) : null}\n"
+    ]
+  ],
+  "app/book/_components/BookingTotalBar.tsx": [
+    [
+      "import { useLayoutEffect, useRef } from \"react\";\nimport Link from \"next/link\";\nimport { bookingDurationMinutes, overageSummary, getCatalogItemPrice, type CatalogPricingItem } from \"@/lib/booking/quote\";\nexport interface BookingTotalItem extends CatalogPricingItem {\n",
+      "import { useLayoutEffect, useRef } from \"react\";\nimport { bookingDurationMinutes, getCatalogItemPrice, type CatalogPricingItem } from \"@/lib/booking/quote\";\nexport interface BookingTotalItem extends CatalogPricingItem {\n"
+    ],
+    [
+      "  note,\n  notice,\n  sticky = true,\n",
+      "  note,\n  sticky = true,\n"
+    ],
+    [
+      "  note?: string;\n  notice?: string;\n  sticky?: boolean;\n",
+      "  note?: string;\n  sticky?: boolean;\n"
+    ],
+    [
+      "            ) : <p>Select a package or build a custom order.</p>}\n            <p className=\"booking-refresh-total-note\">{notice || note || \"Estimated total in CAD\"}</p>\n          </div>\n          {selected.length > 0 && href && !disabled ? (\n            <Link prefetch={false} className=\"booking-refresh-continue\" href={href}>{ctaLabel}<span aria-hidden=\"true\">→</span></Link>\n          ) : <button className=\"booking-refresh-continue\" type=\"button\" disabled>{ctaLabel}<span aria-hidden=\"true\">→</span></button>}\n",
+      "            ) : <p>Select a package or build a custom order.</p>}\n            <p className=\"booking-refresh-total-note\">{note ?? \"Final total shown before confirmation.\"}</p>\n          </div>\n          {selected.length > 0 && href && !disabled ? (\n            <a className=\"booking-refresh-continue\" href={href}>{ctaLabel}<span aria-hidden=\"true\">→</span></a>\n          ) : <button className=\"booking-refresh-continue\" type=\"button\" disabled>{ctaLabel}<span aria-hidden=\"true\">→</span></button>}\n"
+    ],
+    [
+      "              <ul>{rows.map((row) => <li key={row.item.slug}><span>{row.item.name}</span><span>${(row.price.totalPriceCents / 100).toFixed(0)}</span></li>)}</ul>\n              {overageRows.length > 0 ? <p>{squareFootage?.toLocaleString()} sq ft · {overageRows.map((row) => `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)} (${overageSummary(row.price)})`).join(\", \")}</p> : null}\n              {includeBasement ? <p>Includes 15 minutes for the finished basement.</p> : null}\n",
+      "              <ul>{rows.map((row) => <li key={row.item.slug}><span>{row.item.name}</span><span>${(row.price.totalPriceCents / 100).toFixed(0)}</span></li>)}</ul>\n              {overageRows.length > 0 ? <p>{squareFootage?.toLocaleString()} sqft home: {overageRows.map((row) => `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)}`).join(\", \")}</p> : null}\n              {includeBasement ? <p>Includes 15 minutes for the finished basement.</p> : null}\n"
+    ],
+    [
+      "          <p className=\"text-xs uppercase tracking-wider text-realtor-muted\">\n            Estimated total in CAD\n          </p>\n",
+      "          <p className=\"text-xs uppercase tracking-wider text-realtor-muted\">\n            Running total\n          </p>\n"
+    ],
+    [
+      "            <p className=\"mt-1 text-[11px] leading-relaxed text-realtor-primary\">\n              {squareFootage?.toLocaleString()} sq ft ·{\" \"}\n              {overageRows\n",
+      "            <p className=\"mt-1 text-[11px] leading-relaxed text-realtor-primary\">\n              {squareFootage?.toLocaleString()} sqft home:{\" \"}\n              {overageRows\n"
+    ],
+    [
+      "                  (row) =>\n                    `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)} (${overageSummary(row.price)})`,\n                )\n",
+      "                  (row) =>\n                    `${row.item.name} +$${(row.price.overageCents / 100).toFixed(0)}`,\n                )\n"
+    ],
+    [
+      "        ) : href ? (\n          <Link prefetch={false}\n            href={href}\n",
+      "        ) : href ? (\n          <a\n            href={href}\n"
+    ],
+    [
+      "            {ctaLabel}\n          </Link>\n        ) : (\n",
+      "            {ctaLabel}\n          </a>\n        ) : (\n"
+    ]
+  ],
+  "app/book/_components/PackageAccordion.tsx": [
+    [
+      "import { getCatalogItemPrice } from \"@/lib/booking/quote\";\nimport { parseWizardState, publicWizardQuery } from \"@/lib/booking/wizard-state\";\n\nimport { useSearchParams } from \"next/navigation\";\nimport { useId, useMemo, useRef, useState } from \"react\";\n",
+      "import { getCatalogItemPrice } from \"@/lib/booking/quote\";\nimport { publicWizardQuery } from \"@/lib/booking/wizard-state\";\n\nimport { useRouter, useSearchParams } from \"next/navigation\";\nimport { useId, useMemo, useRef, useState } from \"react\";\n"
+    ],
+    [
+      "import { getCatalogSampleGroups } from \"@/lib/booking/catalog-sample-groups\";\nimport { coveredByPackage, distinctServices, isAddonEligible } from \"@/lib/booking/catalog-rules\";\nimport BookingTotalBar from \"./BookingTotalBar\";\n",
+      "import { getCatalogSampleGroups } from \"@/lib/booking/catalog-sample-groups\";\nimport { isAddonEligible } from \"@/lib/booking/catalog-rules\";\nimport BookingTotalBar from \"./BookingTotalBar\";\n"
+    ],
+    [
+      "  addons,\n  squareFootage,\n",
+      "  addons,\n  selectedSlugs,\n  selectedAddOnSlugs,\n  squareFootage,\n"
+    ],
+    [
+      "  addons: CatalogItemDTO[];\n  squareFootage: number | null;\n",
+      "  addons: CatalogItemDTO[];\n  selectedSlugs: string[];\n  selectedAddOnSlugs: string[];\n  squareFootage: number | null;\n"
+    ],
+    [
+      "}) {\n  const params = useSearchParams();\n  const [selection, setSelection] = useState<{\n    services: string[]; addons: string[]; notice: string;\n  } | null>(null);\n  // History traversal can restore a cached server tree from before the last\n  // replaceState. The current URL, not that tree, owns the restored selection.\n  const restored = parseWizardState(Object.fromEntries(params));\n  const bySlug = useMemo(() => {\n",
+      "}) {\n  const router = useRouter();\n  const params = useSearchParams();\n\n  // Open-by-default based on what's already picked so a deep-linked\n  // user sees their selection without having to click open the section.\n  const hasBundle = useMemo(\n    () => selectedSlugs.some((s) => bundles.some((b) => b.slug === s)),\n    [selectedSlugs, bundles],\n  );\n  const hasALaCarte = useMemo(\n    () => selectedSlugs.some((s) => aLaCarte.some((a) => a.slug === s)),\n    [selectedSlugs, aLaCarte],\n  );\n  const [aLaCarteOpen, setALaCarteOpen] = useState(hasALaCarte);\n  const bySlug = useMemo(() => {\n"
+    ],
+    [
+      "\n  function cart(requestedServices: string[], requestedExtras: string[]) {\n    const items = distinctServices(requestedServices.map(slug => bySlug.get(slug))\n      .filter((item): item is CatalogItemDTO => Boolean(item && item.kind !== \"addon\")));\n    const extras = requestedExtras.filter(slug => {\n      const addon = bySlug.get(slug);\n      return addon && isAddonEligible(addon, items);\n    });\n    return { items, services: items.map(item => item.slug), extras };\n  }\n  const { items: selectedServices, services: selectedSlugs, extras: selectedAddOnSlugs } = cart(\n    selection?.services ?? restored.services, selection?.addons ?? restored.addOns,\n  );\n  const selectedBundle = selectedServices.find(item => item.kind === \"bundle\");\n  const hasBundle = Boolean(selectedBundle);\n  const individualCount = selectedServices.filter(item => item.kind === \"a_la_carte\").length;\n  const hasALaCarte = individualCount > 0;\n  const [aLaCarteOpen, setALaCarteOpen] = useState(hasALaCarte);\n  // isCatalogAddonEligible is the server-side name for this same shared rule.\n",
+      "\n  const selectedServices = selectedSlugs\n    .map((slug) => bySlug.get(slug))\n    .filter((item): item is CatalogItemDTO => Boolean(item));\n  // isCatalogAddonEligible is the server-side name for this same shared rule.\n"
+    ],
+    [
+      "  );\n  function selectionQuery(services: string[], extras: string[]) {\n    const next = publicWizardQuery(new URLSearchParams(params.toString()));\n    if (services.length) next.set(\"services\", services.join(\",\"));\n    else next.delete(\"services\");\n    if (extras.length) next.set(\"add_ons\", extras.join(\",\"));\n    else next.delete(\"add_ons\");\n    if (selection || services.join(\",\") !== (params.get(\"services\") ?? \"\") ||\n        extras.join(\",\") !== (params.get(\"add_ons\") ?? \"\")) next.delete(\"slot\");\n    return next;\n  }\n\n  function updateUrl(nextServices: string[], nextAddons: string[]) {\n    const { services, extras } = cart(nextServices, nextAddons);\n    const removed = nextServices.filter(slug => !services.includes(slug));\n    const ineligible = nextAddons.filter(slug => !extras.includes(slug));\n    const names = (slugs: string[]) => slugs.map(slug => bySlug.get(slug)?.name).join(\", \");\n    const notice = [\n      removed.length ? `Already included in your package and removed from extras — ${names(removed)}.` : \"\",\n      ineligible.length ? `No longer available with this selection — ${names(ineligible)}.` : \"\",\n    ].filter(Boolean).join(\" \");\n    // Update the cart and URL without waiting for a server render. No earlier\n    // request can overwrite a later tap or the Continue destination.\n    const next = selectionQuery(services, extras);\n    next.delete(\"slot\");\n    window.history.replaceState(null, \"\", next.size ? \"?\" + next.toString() : \"/book\");\n    setSelection({ services, addons: extras, notice });\n  }\n",
+      "  );\n  function updateUrl(nextServices: string[], nextAddons: string[]) {\n    const next = publicWizardQuery(new URLSearchParams(params.toString()));\n    // Prune addons that no longer qualify after the service change.\n    const nextSelectedServices = nextServices\n      .map((slug) => bySlug.get(slug))\n      .filter((item): item is CatalogItemDTO => Boolean(item));\n    const cleanedAddons = nextAddons.filter((s) => {\n      const a = bySlug.get(s);\n      return a && isAddonEligible(a, nextSelectedServices);\n    });\n    if (nextServices.length) next.set(\"services\", nextServices.join(\",\"));\n    else next.delete(\"services\");\n    if (cleanedAddons.length) next.set(\"add_ons\", cleanedAddons.join(\",\"));\n    else next.delete(\"add_ons\");\n    // A changed selection can require a longer slot; keep the private draft\n    // while making the customer choose availability for the new duration.\n    next.delete(\"slot\");\n    router.replace(`?${next.toString()}`, { scroll: false });\n  }\n"
+    ],
+    [
+      "    // Bundle is mutually exclusive — drop any existing bundle + keep\n    // a-la-carte items unless the new package covers them.\n    const withoutBundles = selectedSlugs.filter(\n",
+      "    // Bundle is mutually exclusive — drop any existing bundle + keep\n    // a-la-carte items.\n    const withoutBundles = selectedSlugs.filter(\n"
+    ],
+    [
+      "\n  const continueQuery = selectionQuery(selectedSlugs, selectedAddOnSlugs).toString();\n  const continueHref = continueQuery\n",
+      "\n  const continueQuery = publicWizardQuery(new URLSearchParams(params.toString())).toString();\n  const continueHref = continueQuery\n"
+    ],
+    [
+      "              {hasALaCarte\n                ? `${individualCount} ${individualCount === 1 ? \"service\" : \"services\"} selected`\n                : \"Choose individual services, or add them to your package.\"}\n",
+      "              {hasALaCarte\n                ? `${selectedSlugs.filter((s) => aLaCarte.some((a) => a.slug === s)).length} services selected`\n                : \"Choose individual services, or add them to your package.\"}\n"
+    ],
+    [
+      "              const selected = selectedSlugs.includes(a.slug);\n              const included = coveredByPackage(a, selectedBundle);\n              return (\n",
+      "              const selected = selectedSlugs.includes(a.slug);\n              return (\n"
+    ],
+    [
+      "                        <span>{formatMinutes(a.duration_minutes)} on-site</span>\n                        {a.duration_minutes < 60 ? <span>One-hour minimum visit</span> : null}\n                      </div>\n",
+      "                        <span>{formatMinutes(a.duration_minutes)} on-site</span>\n                      </div>\n"
+    ],
+    [
+      "                      aria-pressed={selected}\n                      disabled={included}\n                      aria-label={included ? a.name + \" included in package\" : selected ? `Added: ${a.name} (remove service)` : `Add service: ${a.name}`}\n                      onClick={() => toggleALaCarte(a.slug)}\n                      className=\"booking-refresh-select\"\n                    >{included ? \"Included in package\" : selected ? <><span aria-hidden=\"true\">✓</span> Added</> : \"Add service\"}</button>\n                    <PackageDetails item={a} label=\"Service details\" />\n",
+      "                      aria-pressed={selected}\n                      aria-label={selected ? `Added: ${a.name} (remove service)` : `Add service: ${a.name}`}\n                      onClick={() => toggleALaCarte(a.slug)}\n                      className=\"booking-refresh-select\"\n                    >{selected ? <><span aria-hidden=\"true\">✓</span> Added</> : \"Add service\"}</button>\n                    <PackageDetails item={a} label=\"Service details\" />\n"
+    ],
+    [
+      "      <BookingTotalBar\n        notice={selection?.notice}\n        items={[...bundles, ...aLaCarte, ...addons]}\n",
+      "      <BookingTotalBar\n        items={[...bundles, ...aLaCarte, ...addons]}\n"
+    ],
+    [
+      "        selectionSummary\n        note={squareFootage ? undefined : \"Estimate in CAD · Size may change the price.\"}\n      />\n",
+      "        selectionSummary\n        note={squareFootage ? undefined : \"Final total shown before confirmation.\"}\n      />\n"
+    ]
+  ],
+  "app/book/_components/Stepper.tsx": [
+    [
+      "/**\n * Forward actions from Property must validate and save the edited form.\n * On the service picker only the live cart owns the Continue destination.\n *\n",
+      "/**\n * Horizontal 4-step progress bar for the /book wizard. Each step is a\n * Link when reachable (prior steps are complete) and a muted span when\n * not. The current step is highlighted.\n *\n"
+    ],
+    [
+      "          <li key={step.id} data-current={isCurrent} data-done={isDone}>\n            {current === 2 && isReachable && step.id > current ? (\n              <button type=\"submit\" form=\"booking-property\" title=\"Save property and check availability\">\n                {content}\n              </button>\n            ) : current !== 1 && isReachable && !isCurrent ? (\n              <Link href={step.path + urlSuffix}>{content}</Link>\n",
+      "          <li key={step.id} data-current={isCurrent} data-done={isDone}>\n            {isReachable && !isCurrent ? (\n              <Link href={step.path + urlSuffix}>{content}</Link>\n"
+    ]
+  ],
+  "app/book/booking-refresh.css": [
+    [
+      ".booking-refresh-steps li:not(:last-child)::after { content: \"\"; height: 1px; flex: 1; background: #d0d3d4; }\n.booking-refresh-steps li > :is(a, button, span) { display: flex; align-items: center; gap: .55rem; min-height: 44px; font-size: .95rem; border-radius: 4px; }\n.booking-refresh-steps li > a { color: inherit; }\n",
+      ".booking-refresh-steps li:not(:last-child)::after { content: \"\"; height: 1px; flex: 1; background: #d0d3d4; }\n.booking-refresh-steps li > :is(a, span) { display: flex; align-items: center; gap: .55rem; min-height: 44px; font-size: .95rem; border-radius: 4px; }\n.booking-refresh-steps li > a { color: inherit; }\n"
+    ],
+    [
+      "  .booking-refresh-steps li:not(:last-child)::after { margin-top: 14px; }\n  .booking-refresh-steps li > :is(a, button, span) { flex-direction: column; gap: .25rem; font-size: .72rem; min-height: 50px; }\n  .booking-refresh-section-heading { display: block; }\n",
+      "  .booking-refresh-steps li:not(:last-child)::after { margin-top: 14px; }\n  .booking-refresh-steps li > :is(a, span) { flex-direction: column; gap: .25rem; font-size: .72rem; min-height: 50px; }\n  .booking-refresh-section-heading { display: block; }\n"
+    ],
+    [
+      ".booking-refresh-sample-fallback a { display: inline-block; min-height: 44px; padding: .6rem 0; color: #075d6a; text-decoration: underline; }\n\n.booking-refresh-steps li > button { color: inherit; cursor: pointer; }\n.booking-refresh-select:disabled { cursor: default; color: var(--realtor-primary-dark); background: var(--realtor-surface-muted); }\n/* Keep the portal footer below the fold while the catalog streams in. */\n.booking-shell > div:has([aria-busy=\"true\"][aria-label=\"Loading\"]) { display: flow-root; }\n.booking-shell [aria-busy=\"true\"][aria-label=\"Loading\"] { min-height: 100vh; margin-top: 0 !important; }\n",
+      ".booking-refresh-sample-fallback a { display: inline-block; min-height: 44px; padding: .6rem 0; color: #075d6a; text-decoration: underline; }\n"
+    ]
+  ],
+  "app/book/confirm/ConfirmForm.tsx": [
+    [
+      "import Link from \"next/link\";\nimport { useBookingContact } from \"../_components/BookingContact\";\nimport { useActionState, useEffect, useRef, useState } from \"react\";\n",
+      "import Link from \"next/link\";\nimport { useActionState, useEffect, useRef, useState } from \"react\";\n"
+    ],
+    [
+      "\n  const { fields, change } = useBookingContact(\n    state.draftId ?? null,\n    JSON.stringify([state.organizationSlug, profile?.id ?? null]),\n    Boolean(formState?.ok),\n    {\n      contactName: profile?.fullName ?? \"\",\n      email: profile?.email ?? \"\",\n      phone: profile?.phone ?? \"\",\n      brokerage: profile?.brokerage ?? \"\",\n      notes: \"\",\n    },\n  );\n  const { contactName, email, phone, brokerage, notes } = fields;\n  // Credentials belong to this mounted challenge only.\n  const [password, setPassword] = useState(\"\");\n  const [code, setCode] = useState(\"\");\n",
+      "\n  const [contactName, setContactName] = useState(profile?.fullName ?? \"\");\n  const [email, setEmail] = useState(profile?.email ?? \"\");\n  const [phone, setPhone] = useState(profile?.phone ?? \"\");\n  const [brokerage, setBrokerage] = useState(profile?.brokerage ?? \"\");\n\n  // Controlled values survive React's post-action form reset, but never leave\n  // browser memory for persistence (especially passwords and private notes).\n  const [password, setPassword] = useState(\"\");\n  const [notes, setNotes] = useState(\"\");\n  const [code, setCode] = useState(\"\");\n"
+    ],
+    [
+      "          </p>\n          <h1\n            id=\"booking-confirmed-heading\"\n",
+      "          </p>\n          <h2\n            id=\"booking-confirmed-heading\"\n"
+    ],
+    [
+      "            Booking confirmed\n          </h1>\n          <p className=\"mt-3 text-sm leading-6 text-realtor-muted\">\n",
+      "            Booking confirmed\n          </h2>\n          <p className=\"mt-3 text-sm leading-6 text-realtor-muted\">\n"
+    ],
+    [
+      "                value={phone}\n                onChange={(e) => change(\"phone\", e.currentTarget.value)}\n                error={formState?.errors?.contact_phone}\n",
+      "                value={phone}\n                onChange={(e) => setPhone(e.currentTarget.value)}\n                error={formState?.errors?.contact_phone}\n"
+    ],
+    [
+      "                value={contactName}\n                onChange={(e) => change(\"contactName\", e.currentTarget.value)}\n                error={formState?.errors?.contact_name}\n",
+      "                value={contactName}\n                onChange={(e) => setContactName(e.currentTarget.value)}\n                error={formState?.errors?.contact_name}\n"
+    ],
+    [
+      "                value={brokerage}\n                onChange={(e) => change(\"brokerage\", e.currentTarget.value)}\n              />\n",
+      "                value={brokerage}\n                onChange={(e) => setBrokerage(e.currentTarget.value)}\n              />\n"
+    ],
+    [
+      "                value={email}\n                onChange={(e) => change(\"email\", e.currentTarget.value)}\n                error={formState?.errors?.contact_email}\n",
+      "                value={email}\n                onChange={(e) => setEmail(e.currentTarget.value)}\n                error={formState?.errors?.contact_email}\n"
+    ],
+    [
+      "          </span>\n          <span id=\"booking-notes-privacy\" className=\"mt-1 block text-sm text-realtor-muted\">\n            Leave out entry codes and lockbox details. Share them directly with the studio.\n          </span>\n          <textarea\n            aria-describedby=\"booking-notes-privacy\"\n            name=\"notes\"\n            value={notes}\n            onChange={(e) => change(\"notes\", e.currentTarget.value)}\n            rows={3}\n            placeholder=\"Pets, parking or special requests\"\n            className=\"realtor-field mt-1 w-full rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-realtor-primary/35\"\n",
+      "          </span>\n          <textarea\n            name=\"notes\"\n            value={notes}\n            onChange={(e) => setNotes(e.currentTarget.value)}\n            rows={3}\n            placeholder=\"Pets, gate code, lockbox, etc.\"\n            className=\"realtor-field mt-1 w-full rounded-xl px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-realtor-primary/35\"\n"
+    ]
+  ],
+  "app/book/confirm/ConfirmUpsellPanel.tsx": [
+    [
+      "\n  const hasPhoto = state.services.includes(\"residential_photography\") ||\n    selectedItems.some(item => item.kind === \"bundle\" && item.is_photo);\n  const hasIGuide = selectedCapabilities.hasIGuide;\n  const hasDrone = selectedCapabilities.hasAerial || state.addOns.includes(\"aerial_add_on\");\n  const hasVideo = selectedCapabilities.hasVideo;\n\n",
+      "\n  const hasPhoto = hasAny(state.services, [\n    \"residential_photography\",\n    \"blue_print\",\n    \"social_media_special\",\n    \"social_media_plus\",\n    \"ultimate\",\n  ]);\n  const hasIGuide = hasAny(state.services, [\n    \"iguide_measurements\",\n    \"blue_print\",\n    \"social_media_special\",\n    \"social_media_plus\",\n    \"ultimate\",\n  ]);\n  const hasDrone = hasAny([...state.services, ...state.addOns], [\n    \"aerial_add_on\",\n    \"aerial_photography\",\n    \"social_media_special\",\n    \"social_media_plus\",\n    \"ultimate\",\n  ]);\n  const hasVideo = hasAny(state.services, [\n    \"social_media_reel\",\n    \"video_tour\",\n    \"social_media_special\",\n    \"social_media_plus\",\n    \"ultimate\",\n  ]);\n\n"
+    ],
+    [
+      "          <p className=\"mt-1 text-xs leading-relaxed text-realtor-muted\">\n            Adding an upgrade means choosing a time again. We keep contact details and notes in this tab.\n            Re-enter your password or email code if asked. Refreshing the page clears unsent fields.\n          </p>\n",
+      "          <p className=\"mt-1 text-xs leading-relaxed text-realtor-muted\">\n            Based on the address/details and what you selected, these may help market this listing better.\n          </p>\n"
+    ],
+    [
+      "  );\n}\n",
+      "  );\n}\n\nfunction hasAny(selected: string[], slugs: string[]) {\n  return selected.some((slug) => slugs.includes(slug));\n}\n"
+    ]
+  ],
+  "app/book/confirm/page.tsx": [
+    [
+      "import { bookingDurationMinutes, overageSummary } from \"@/lib/booking/quote\";\nimport { readPublicWizardState, loadPrivateWizardState, loadCompletedWizardReceipt } from \"@/lib/booking/wizard-draft\";\n",
+      "import { bookingDurationMinutes } from \"@/lib/booking/quote\";\nimport { readPublicWizardState, loadPrivateWizardState, loadCompletedWizardReceipt } from \"@/lib/booking/wizard-draft\";\n"
+    ],
+    [
+      "} from \"@/lib/booking/catalog-eligibility\";\nimport { distinctServices } from \"@/lib/booking/catalog-rules\";\nimport { formatSlotLabel } from \"@/lib/booking/slot-display\";\n",
+      "} from \"@/lib/booking/catalog-eligibility\";\nimport { formatSlotLabel } from \"@/lib/booking/slot-display\";\n"
+    ],
+    [
+      "\n  const selectedItems = distinctServices(scopedState.services\n    .map((s) => bySlug.get(s))\n    .filter((x): x is NonNullable<typeof x> => Boolean(x && x.kind !== \"addon\"))\n  );\n  const selectedCapabilities = getSelectedServiceCapabilities(selectedItems);\n",
+      "\n  const selectedItems = scopedState.services\n    .map((s) => bySlug.get(s))\n    .filter((x): x is NonNullable<typeof x> => Boolean(x && x.kind !== \"addon\"))\n    .filter((item, index, items) =>\n      items.findIndex((candidate) => candidate.id === item.id) === index,\n    );\n  const selectedCapabilities = getSelectedServiceCapabilities(selectedItems);\n"
+    ],
+    [
+      "    });\n    query.delete(\"slot\");\n    query.set(\"selection_notice\", \"addon_changed\");\n",
+      "    });\n    query.set(\"selection_notice\", \"addon_changed\");\n"
+    ],
+    [
+      "      <ConfirmForm\n        key={JSON.stringify([scopedState.draftId, organization.id, profile?.id, scopedState.slot])}\n        requestId={randomUUID()}\n",
+      "      <ConfirmForm\n        requestId={randomUUID()}\n"
+    ],
+    [
+      "        <section>\n          <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n            Review + confirm\n          </h1>\n          {profile ? (\n",
+      "        <section>\n          <h2 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n            Review + confirm\n          </h2>\n          {profile ? (\n"
+    ],
+    [
+      "              Add your contact details and portal password, then confirm the\n              booking. New accounts also need a code from your email.\n            </p>\n",
+      "              Add your contact details and portal password, then confirm the\n              booking.\n            </p>\n"
+    ],
+    [
+      "              <p className=\"text-xs font-semibold uppercase tracking-wider text-realtor-primary\">\n                Booking summary · Estimated total in CAD\n              </p>\n",
+      "              <p className=\"text-xs font-semibold uppercase tracking-wider text-realtor-primary\">\n                Booking summary\n              </p>\n"
+    ],
+    [
+      "                        <span key={row.item.id} className=\"block\">\n                          {row.item.name} · {overageSummary(row.price)}\n                        </span>\n",
+      "                        <span key={row.item.id} className=\"block\">\n                          {row.item.name}: +$\n                          {(row.price.overageCents / 100).toFixed(0)} for{\" \"}\n                          {scopedState.squareFootage?.toLocaleString()} sqft\n                        </span>\n"
+    ],
+    [
+      "          <p className=\"mt-3 border-t border-realtor-primary/10 pt-3 text-[11px] text-realtor-muted\">\n            Payment happens after the shoot. The invoice reflects the verified property size and services.\n            {!scopedState.squareFootage ? \" This estimate excludes extra square footage until size is confirmed.\" : null}\n            {organization.slug === \"pixelblastermedia\" ? \" Travel within about 30 km of our Hamilton service area is included. We review fees for longer trips before invoicing.\" : null}\n          </p>\n",
+      "          <p className=\"mt-3 border-t border-realtor-primary/10 pt-3 text-[11px] text-realtor-muted\">\n            Payment happens after the shoot. We&apos;ll adjust if the sqft or\n            details need tweaking. Travel is included within roughly 30 km of\n            the core service area; outside that, any travel fee is reviewed\n            before invoicing.\n          </p>\n"
+    ]
+  ],
+  "app/book/layout.tsx": [
+    [
+      "import type { ReactNode } from \"react\";\nimport BookingContactProvider from \"./_components/BookingContact\";\nimport \"./booking-refresh.css\";\n",
+      "import type { ReactNode } from \"react\";\nimport \"./booking-refresh.css\";\n"
+    ],
+    [
+      "    \"Book real estate photography, video, iGuide virtual tours, and floor plans online with Pixel Blaster Media — serving Hamilton and the Greater Toronto Area.\",\n  // Only the service picker opts into search indexing.\n  robots: { index: false, follow: false },\n};\n",
+      "    \"Book real estate photography, video, iGuide virtual tours, and floor plans online with Pixel Blaster Media — serving Hamilton and the Greater Toronto Area.\",\n  // The booking flow is public and reaches this app through the marketing\n  // project's Vercel rewrites. Keep search engines and user-facing links on\n  // the configured apex application origin instead of an internal Vercel host.\n  // Admin/portal/auth remain noindex via the root layout.\n  robots: { index: true, follow: true },\n  alternates: { canonical: \"https://pixelblastermedia.com/book\" },\n};\n"
+    ],
+    [
+      "      <div className=\"mx-auto max-w-6xl space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-0\">\n        <BookingContactProvider>{children}</BookingContactProvider>\n        <footer className=\"flex items-center justify-center border-t border-realtor-primary/10 pt-5 text-xs text-realtor-muted\">\n",
+      "      <div className=\"mx-auto max-w-6xl space-y-6 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-0\">\n        {children}\n        <footer className=\"flex items-center justify-center border-t border-realtor-primary/10 pt-5 text-xs text-realtor-muted\">\n"
+    ],
+    [
+      "          <Link\n            prefetch={false}\n            href=\"/auth/sign-in?audience=realtor&next=/portal\"\n",
+      "          <Link\n            href=\"/auth/sign-in?audience=realtor&next=/portal\"\n"
+    ]
+  ],
+  "app/book/manage/[token]/page.tsx": [
+    [
+      "  scheduled_ends_at: string | null;\n  google_calendar_event_id: string | null;\n  unit_number: string | null;\n",
+      "  scheduled_ends_at: string | null;\n  unit_number: string | null;\n"
+    ],
+    [
+      "    .select(\n      \"id, organization_id, status, scheduled_at, scheduled_ends_at, google_calendar_event_id, unit_number, square_footage, properties(street_address, city, postal_code), profiles(email, full_name)\",\n    )\n",
+      "    .select(\n      \"id, organization_id, status, scheduled_at, scheduled_ends_at, unit_number, square_footage, properties(street_address, city, postal_code), profiles(email, full_name)\",\n    )\n"
+    ],
+    [
+      "    SLOT_WINDOW_DAYS,\n    {\n      organizationId: booking.organization_id,\n      excludeBookingId: booking.id,\n      excludeGoogleEventId: booking.google_calendar_event_id ?? undefined,\n    },\n  );\n",
+      "    SLOT_WINDOW_DAYS,\n    { organizationId: booking.organization_id },\n  );\n"
+    ]
+  ],
+  "app/book/page.tsx": [
+    [
+      "import { readPublicWizardState, loadPrivateWizardState } from \"@/lib/booking/wizard-draft\";\nimport { distinctServices } from \"@/lib/booking/catalog-rules\";\nimport type { Metadata } from \"next\";\n",
+      "import { readPublicWizardState, loadPrivateWizardState } from \"@/lib/booking/wizard-draft\";\nimport type { Metadata } from \"next\";\n"
+    ],
+    [
+      "export const metadata: Metadata = {\n  robots: { index: true, follow: true },\n  alternates: { canonical: \"https://pixelblastermedia.com/book\" },\n  title: \"Book a shoot · pick your services\",\n",
+      "export const metadata: Metadata = {\n  title: \"Book a shoot · pick your services\",\n"
+    ],
+    [
+      "  // doesn't show a phantom selection.\n  const bySlug = new Map([...bundles, ...aLaCarte].map(item => [item.slug, item]));\n  const validAddonSlugs = new Set(addons.map((a) => a.slug));\n  const selected = distinctServices(state.services.map(slug => bySlug.get(slug))\n    .filter((item): item is CatalogItemDTO => Boolean(item)));\n  const selectedSlugs = selected.map(item => item.slug);\n  const selectedCapabilities = getSelectedServiceCapabilities(selected);\n  const selectedAddOnSlugs = state.addOns.filter((slug) => {\n",
+      "  // doesn't show a phantom selection.\n  const validBundleSlugs = new Set(bundles.map((b) => b.slug));\n  const validALaCarteSlugs = new Set(aLaCarte.map((a) => a.slug));\n  const validAddonSlugs = new Set(addons.map((a) => a.slug));\n\n  const selectedSlugs = state.services.filter(\n    (s) => validBundleSlugs.has(s) || validALaCarteSlugs.has(s),\n  );\n  const selectedCapabilities = getSelectedServiceCapabilities(\n    [...bundles, ...aLaCarte].filter((item) =>\n      selectedSlugs.includes(item.slug),\n    ),\n  );\n  const selectedAddOnSlugs = state.addOns.filter((slug) => {\n"
+    ],
+    [
+      "    selectedAddOnSlugs.length !== state.addOns.length\n      ? \"We removed duplicate or unavailable items. Check your package and price before continuing.\"\n      : null;\n",
+      "    selectedAddOnSlugs.length !== state.addOns.length\n      ? \"An add-on or service was removed because it is no longer available with the selected services.\"\n      : null;\n"
+    ],
+    [
+      "\n      <div className=\"space-y-1 text-sm text-realtor-muted\">\n        <p>Pay after the shoot. Have your portal password ready or create one and verify your email by code.</p>\n        <details>\n          <summary className=\"cursor-pointer font-semibold text-realtor-text underline underline-offset-2\">How size and travel affect your estimate</summary>\n          <p className=\"mt-1\">\n            We verify property size and services before invoicing.{\" \"}\n            {organization.slug === \"pixelblastermedia\" ? \"Travel within about 30 km of our Hamilton service area is included. We review fees for longer trips before invoicing.\" : null}\n          </p>\n        </details>\n      </div>\n\n      <PackageAccordion\n        key={JSON.stringify([organization.id, state.draftId, selectedSlugs, selectedAddOnSlugs])}\n        bundles={bundles}\n",
+      "\n      <PackageAccordion\n        bundles={bundles}\n"
+    ],
+    [
+      "        addons={addons}\n        squareFootage={scopedState.squareFootage}\n",
+      "        addons={addons}\n        selectedSlugs={selectedSlugs}\n        selectedAddOnSlugs={selectedAddOnSlugs}\n        squareFootage={scopedState.squareFootage}\n"
+    ]
+  ],
+  "app/book/property/PropertyForm.tsx": [
+    [
+      "  return (\n    <form id=\"booking-property\" method=\"post\" ref={formRef} onSubmit={onSubmit} noValidate className=\"space-y-5\">\n      {Object.keys(errors).length > 0 ? (\n",
+      "  return (\n    <form ref={formRef} onSubmit={onSubmit} noValidate className=\"space-y-5\">\n      {Object.keys(errors).length > 0 ? (\n"
+    ],
+    [
+      "            <span className=\"mt-1 block text-sm text-realtor-muted\">\n              Add must-have angles, features or special requests. Share access codes separately with the studio.\n            </span>\n",
+      "            <span className=\"mt-1 block text-sm text-realtor-muted\">\n              Add must-have angles, features, access notes, or special requests.\n            </span>\n"
+    ]
+  ],
+  "app/book/property/page.tsx": [
+    [
+      "\nimport { needsCartReview } from \"@/lib/booking/catalog-rules\";\nimport { getActiveCatalog } from \"@/lib/booking/catalog\";\n",
+      "\nimport { getActiveCatalog } from \"@/lib/booking/catalog\";\n"
+    ],
+    [
+      "  const catalog = await getActiveCatalog({ organizationId: organization.id });\n  if (needsCartReview(catalog, scopedState)) {\n    const review = serializeWizardState({ ...scopedState, slot: null });\n    review.set(\"selection_notice\", \"addon_changed\");\n    redirect(`/book?${review.toString()}`);\n  }\n\n",
+      "  const catalog = await getActiveCatalog({ organizationId: organization.id });\n\n"
+    ],
+    [
+      "      <section>\n        <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          Tell us about the property\n        </h1>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n",
+      "      <section>\n        <h2 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          Tell us about the property\n        </h2>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n"
+    ],
+    [
+      "          square footage and a couple of on-site details so we show up\n          prepared. Saving changes takes you to the calendar to check availability.\n        </p>\n",
+      "          square footage and a couple of on-site details so we show up\n          prepared.\n        </p>\n"
+    ]
+  ],
+  "app/book/schedule/CalendarPicker.tsx": [
+    [
+      "  selectedSlot: string | null;\n  contactEmail?: string | null;\n  onPickSlot?: (iso: string) => void;\n",
+      "  selectedSlot: string | null;\n  onPickSlot?: (iso: string) => void;\n"
+    ],
+    [
+      "\nexport default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail }: Props) {\n  const router = useRouter();\n",
+      "\nexport default function CalendarPicker({ daysOfSlots, selectedSlot }: Props) {\n  const router = useRouter();\n"
+    ],
+    [
+      "\n  function changeMonth(offset: number) {\n    setOpenDayKey(null);\n    setCursor((previous) => addMonths(previous, offset));\n  }\n\n  const grid = useMemo(() => buildMonthGrid(cursor), [cursor]);\n",
+      "\n  const grid = useMemo(() => buildMonthGrid(cursor), [cursor]);\n"
+    ],
+    [
+      "        No openings in the next 4 weeks. Try a different service combo or\n        {contactEmail ? <a className=\"font-semibold underline\" href={`mailto:${contactEmail}`}>contact the studio</a> : \"contact the studio\"} for a custom time.\n      </div>\n",
+      "        No openings in the next 4 weeks. Try a different service combo or\n        contact the photographer for a custom time.\n      </div>\n"
+    ],
+    [
+      "          type=\"button\"\n          onClick={() => changeMonth(-1)}\n          disabled={!canGoPrev}\n",
+      "          type=\"button\"\n          onClick={() => setCursor(addMonths(cursor, -1))}\n          disabled={!canGoPrev}\n"
+    ],
+    [
+      "          type=\"button\"\n          onClick={() => changeMonth(1)}\n          disabled={!canGoNext}\n",
+      "          type=\"button\"\n          onClick={() => setCursor(addMonths(cursor, 1))}\n          disabled={!canGoNext}\n"
+    ],
+    [
+      "              aria-pressed={isSelected}\n              onClick={() => {\n                if (!hasSlots || !dayKey || !cell.date) return;\n                if (!inMonth) setCursor(firstOfMonth(cell.date));\n                setOpenDayKey(dayKey);\n              }}\n              className={\n",
+      "              aria-pressed={isSelected}\n              onClick={() => hasSlots && dayKey && setOpenDayKey(dayKey)}\n              className={\n"
+    ]
+  ],
+  "app/book/schedule/page.tsx": [
+    [
+      "\nimport { needsCartReview } from \"@/lib/booking/catalog-rules\";\nimport { getActiveCatalog } from \"@/lib/booking/catalog\";\nimport { formatSlotLabel, loadSlotsForNextDays } from \"@/lib/booking/slot-display\";\nimport { requiresCustomerBookingNotice } from \"@/lib/booking/notice-settings\";\n",
+      "\nimport { getActiveCatalog } from \"@/lib/booking/catalog\";\nimport { loadSlotsForNextDays } from \"@/lib/booking/slot-display\";\nimport { requiresCustomerBookingNotice } from \"@/lib/booking/notice-settings\";\n"
+    ],
+    [
+      "  const catalog = await getActiveCatalog({ organizationId: organization.id });\n  if (needsCartReview(catalog, scopedState)) {\n    const review = serializeWizardState({ ...scopedState, slot: null });\n    review.set(\"selection_notice\", \"addon_changed\");\n    redirect(`/book?${review.toString()}`);\n  }\n  const bySlug = new Map<string, (typeof catalog.bundles)[number]>();\n",
+      "  const catalog = await getActiveCatalog({ organizationId: organization.id });\n  const bySlug = new Map<string, (typeof catalog.bundles)[number]>();\n"
+    ],
+    [
+      "      <BookingBrandHeader organization={organization} compact />\n      <Stepper current={3} state={{ ...scopedState, slot: selectedSlot }} />\n\n      <section>\n        <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          When works for you?\n        </h1>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n",
+      "      <BookingBrandHeader organization={organization} compact />\n      <Stepper current={3} state={scopedState} />\n\n      <section>\n        <h2 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          When works for you?\n        </h2>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n"
+    ],
+    [
+      "          Please book at least 24 hours ahead. Times are shown in Eastern Time.\n          {\" \"}{organization.contactEmail ? <a className=\"font-semibold underline\" href={`mailto:${organization.contactEmail}`}>Contact the studio</a> : \"Contact the studio\"} if you need an earlier appointment.\n        </p> : null}\n",
+      "          Please book at least 24 hours ahead. Times are shown in Eastern Time.\n          Contact the studio if you need an earlier appointment.\n        </p> : null}\n"
+    ],
+    [
+      "        selectedSlot={selectedSlot}\n        contactEmail={organization.contactEmail}\n      />\n\n      {selectedSlot ? (\n        <p className=\"text-sm text-realtor-text\">\n          Previously selected time — {formatSlotLabel(new Date(selectedSlot))}.\n          Choose another time above or continue with this one.\n        </p>\n      ) : null}\n      <BookingTotalBar\n",
+      "        selectedSlot={selectedSlot}\n      />\n\n      <BookingTotalBar\n"
+    ],
+    [
+      "        disabled={!selectedSlot}\n        ctaLabel={selectedSlot ? \"Keep selected time\" : \"Pick a time\"}\n      />\n",
+      "        disabled={!selectedSlot}\n        ctaLabel={selectedSlot ? \"Continue\" : \"Pick a time\"}\n      />\n"
+    ]
+  ],
+  "app/globals.css": [
+    [
+      "}\n\n/* The account footer sits outside the light sign-in theme wrapper. */\nbody:has(.auth-earth) .site-footer .text-ink-muted,\nbody:has(.auth-earth) .site-footer .text-ink-muted\\/70 {\n  color: #425650;\n}\n",
+      "}\n"
+    ]
+  ]
+}
