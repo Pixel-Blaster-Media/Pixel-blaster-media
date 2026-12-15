@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { safePostAuthPath } from "@/lib/auth/account-destination";
+import { beginEmailReturn } from "@/lib/auth/email-return";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export interface SignInState {
@@ -45,6 +46,7 @@ export async function sendMagicLink(
   const callback = new URL("/auth/callback", origin);
   callback.searchParams.set("next", next);
 
+  const remember = await beginEmailReturn();
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
@@ -56,6 +58,7 @@ export async function sendMagicLink(
     },
   });
 
+  remember({ kind: "login", next });
   if (error) {
     // Don't leak whether the email exists — we get the same UX either way.
     console.warn("[auth] signInWithOtp returned error", error.message);

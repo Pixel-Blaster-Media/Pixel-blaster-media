@@ -8,7 +8,7 @@ import {beforeBookingAuditUi,bookingAuditUiPaths} from './helpers/booking-audit-
 import {beforeStudioWorkspace,studioWorkspacePaths} from './helpers/studio-workspace-boundary.mjs';
 import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './helpers/customer-booking-notice-ui-boundary.mjs';
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
-import { beforeDecemberBookingUi } from './helpers/booking-december-ui-boundary.mjs';
+import { accessChanges, beforeAccessUi, beforeDecemberBookingUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
 const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'))));
 const changes = {
@@ -43,12 +43,22 @@ test('logout form lifecycle markers preserve the exact previous presentation',()
  for(const file of ['app/_components/SiteHeaderMobileMenu.tsx','app/auth/no-workspace/page.tsx'])assert.equal(read(file).replace(' data-pixel-logout',''),execFileSync('git',['show',`ee376dac2e4cfe6eb23a52aa1f61611d3c083442:booking/${file}`],{cwd:new URL('..',import.meta.url),encoding:'utf8'}));
 });
 for (const file of ['app/layout.tsx', 'app/admin/layout.tsx', 'app/portal/layout.tsx', 'app/book/_components/BookingBrandHeader.tsx']) changes[file].push([identityImport, '']);
+test('booking access changes preserve every other byte from the published release', () => {
+  const cwd = new URL('..', import.meta.url);
+  for (const file of Object.keys(accessChanges)) {
+    assert.equal(beforeAccessUi(file,readFileSync(new URL(file,cwd),'utf8')),
+      execFileSync('git',['show',`ee62ee5c5f8da0359f3956476a21ee2bb791ab91:booking/${file}`],{cwd,encoding:'utf8'}),file);
+  }
+});
 test('historical skin changes remain exact after bounded finals UI and OTP lifecycle slices', () => {
   const cwd = new URL('..', import.meta.url);
   const files = execFileSync('git', ['diff', '--name-only', base, '--', '*.tsx'], { cwd, encoding: 'utf8' }).trim().split('\n');
   // Finals UI and ConfirmForm's separately tested OTP lifecycle fix are not
   // part of the earlier presentation-only release.
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
+    // New sign-in controls and the exact auth changes checked above.
+    .filter(f => !['app/book/confirm/ReturningClient.tsx', 'app/auth/password-updated/BookingNotice.tsx'].includes(f))
+    .filter(f => !f.startsWith('app/auth/') || !Object.hasOwn(accessChanges, f))
     // Verified fallback and in-memory contact provider have independent behavior coverage.
     .filter(f => !['app/book/success/page.tsx', 'app/book/_components/BookingContact.tsx'].includes(f))
     // New functional gallery viewer has dedicated URL, validation and browser coverage.

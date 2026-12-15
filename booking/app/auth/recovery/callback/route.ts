@@ -5,6 +5,8 @@ import {
   RECOVERY_GRANT_COOKIE,
   verifyRecoveryFlowToken,
 } from "@/lib/auth/recovery-flow";
+import { clearEmailReturn, readEmailReturn } from "@/lib/auth/email-return";
+import { safePostAuthPath } from "@/lib/auth/account-destination";
 import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 
 type ServerSupabase = Awaited<ReturnType<typeof getServerSupabase>>;
@@ -12,8 +14,23 @@ type ServerSupabase = Awaited<ReturnType<typeof getServerSupabase>>;
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const flow = verifyRecoveryFlowToken(url.searchParams.get("flow"));
-  if (!code || !flow) return resetFailure(null, request, url, "expired");
+  const fromSite = url.searchParams.get("from") === "site";
+  const pending = await readEmailReturn();
+  if (fromSite && pending?.kind === "login") {
+    const callback = new URL("/auth/callback", url.origin);
+    callback.searchParams.set("next", safePostAuthPath(pending.next));
+    if (code) callback.searchParams.set("code", code);
+    return NextResponse.redirect(callback);
+  }
+  const signed = fromSite && pending?.kind === "reset"
+    ? pending.flow
+    : url.searchParams.get("flow");
+  const flow = verifyRecoveryFlowToken(signed);
+  if (!code || !flow || (fromSite && pending?.kind !== "reset") ||
+      (pending && (pending.kind !== "reset" || pending.flow !== signed)) ||
+      url.searchParams.has("error") || url.searchParams.has("error_code")) {
+    return NextResponse.redirect(new URL("/auth/reset?error=expired", url.origin));
+  }
 
   let supabase: ServerSupabase | null = null;
   try {
@@ -23,6 +40,8 @@ export async function GET(request: NextRequest) {
     if (
       exchanged.error ||
       !user ||
+      !("redirectType" in exchanged.data) ||
+      exchanged.data.redirectType !== "PASSWORD_RECOVERY" ||
       user.email?.trim().toLowerCase() !== flow.email
     ) {
       if (exchanged.error) {
@@ -31,6 +50,7 @@ export async function GET(request: NextRequest) {
       return resetFailure(supabase, request, url, "expired");
     }
 
+    await clearEmailReturn();
     const grant = createRecoveryGrant(user.id);
     const persisted = await getServiceSupabase()
       .from("auth_recovery_grants")
@@ -72,7 +92,7 @@ async function resetFailure(
 ): Promise<NextResponse> {
   if (supabase) {
     try {
-      const signedOut = await supabase.auth.signOut();
+      const signedOut = await supabase.auth.signOut({ scope: "local" });
       if (signedOut.error) {
         console.error(
           "[auth/recovery] remote session cleanup failed",

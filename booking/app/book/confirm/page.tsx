@@ -182,8 +182,8 @@ export default async function BookStep4Page({
             </p>
           ) : (
             <p className="mt-1 text-sm text-realtor-muted">
-              Add your contact details and portal password, then confirm the
-              booking. New accounts also need a code from your email.
+              Sign in to use your saved details or fill in the form below.
+              We’ll verify new accounts by email before booking.
             </p>
           )}
         </section>

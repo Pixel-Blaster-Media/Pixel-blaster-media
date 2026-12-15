@@ -132,6 +132,13 @@ async function runAssertions() {
   expectStatus("alias_get_redirect", response, 307);
   assert.equal(response.headers.location, `${CANONICAL_URL}/book?step=1`);
 
+  response = await request("GET", "/?code=test-return&next=/admin&flow=ignored", PRODUCTION_PROXY_HOST);
+  expectStatus("email_site_return", response, 307);
+  assert.equal(response.headers.location, `${CANONICAL_URL}/auth/recovery/callback?from=site&code=test-return`);
+  assert.equal(response.headers["referrer-policy"], "no-referrer");
+  response = await request("GET", "/?error=access_denied&error_code=otp_expired", PRODUCTION_PROXY_HOST);
+  expectStatus("expired_email_site_return", response, 307);
+  assert.equal(response.headers.location, `${CANONICAL_URL}/auth/recovery/callback?from=site`);
   response = await request("GET", "/icon.png", DIRECT_HOST);
   expectStatus("alias_static_redirect", response, 307);
   assert.equal(response.headers.location, `${CANONICAL_URL}/icon.png`);

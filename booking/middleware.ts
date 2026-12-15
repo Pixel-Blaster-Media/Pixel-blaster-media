@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { emailReturnUrl } from "@/lib/auth/email-return-url";
 import { shouldHandoffAuthCode } from "@/lib/auth/auth-code-handoff";
 import { supabaseSessionExpiryState } from "@/lib/auth/session-cookie-expiry";
 import {
@@ -62,12 +63,13 @@ export async function middleware(request: NextRequest) {
     vercelEnvironment: process.env.VERCEL_ENV,
   });
   if (hostAction === "redirect") {
-    const canonicalUrl = new URL(
+    const canonicalUrl = emailReturnUrl(request.nextUrl, canonicalOrigin) ?? new URL(
       `${request.nextUrl.pathname}${request.nextUrl.search}`,
       canonicalOrigin,
     );
     const redirectResponse = NextResponse.redirect(canonicalUrl, 307);
     redirectResponse.headers.set("Cache-Control", "no-store");
+    redirectResponse.headers.set("Referrer-Policy", "no-referrer");
     return redirectResponse;
   }
   if (hostAction === "reject") {

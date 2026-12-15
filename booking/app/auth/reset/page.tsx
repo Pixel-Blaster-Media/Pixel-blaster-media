@@ -22,12 +22,15 @@ export default async function ResetPage({
         <h1 className="mt-2 text-2xl font-bold text-realtor-text">
           Send yourself a reset link
         </h1>
+        {!sent && <p className="mt-2 text-sm text-realtor-muted">
+          Use your booking email. Open the link on this device in the same browser.
+        </p>}
       </header>
 
       {params.error ? (
         <p className="rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900">
           {params.error === "expired"
-            ? "That password-reset link is invalid or expired. Request a fresh link below."
+            ? "This link may be expired, already used or open in another browser. Open your newest email in the browser where you requested it, or request a new link below."
             : "We couldn't verify that password-reset link right now. Request a fresh link below."}
         </p>
       ) : null}
@@ -35,9 +38,9 @@ export default async function ResetPage({
       {sent ? (
         <div className="space-y-4">
           <p className="rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-800">
-            If an account exists for {params.email ?? "that email"}, a
-            reset link is on its way. Check your inbox (and spam) — the link
-            is good for about an hour.
+            If that email matches an account, a reset link is on its way.
+            Open the newest link on this device in this same browser within an hour.
+            If your email app opens its own browser, copy the link into this one.
           </p>
           <p className="text-xs text-realtor-muted">
             Didn&apos;t receive it? Double-check the address for typos and{" "}
