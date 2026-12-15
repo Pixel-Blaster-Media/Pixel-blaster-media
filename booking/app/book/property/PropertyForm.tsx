@@ -147,7 +147,7 @@ export default function PropertyForm({
   }
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-5">
+    <form id="booking-property" method="post" ref={formRef} onSubmit={onSubmit} noValidate className="space-y-5">
       {Object.keys(errors).length > 0 ? (
         <div
           role="alert"
@@ -287,7 +287,7 @@ export default function PropertyForm({
               Optional shot requests
             </span>
             <span className="mt-1 block text-sm text-realtor-muted">
-              Add must-have angles, features, access notes, or special requests.
+              Add must-have angles, features or special requests. Share access codes separately with the studio.
             </span>
           </span>
           <span aria-hidden="true" className="text-realtor-primary">＋</span>

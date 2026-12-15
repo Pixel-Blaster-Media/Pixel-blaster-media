@@ -57,8 +57,6 @@ function fixture() {
     '@/lib/booking/notice-settings': { customerBookingNoticeError: async () => null },
     '@/lib/booking/availability': { BUSINESS_TZ: 'America/Toronto', isSlotAvailable: async () => true },
     '@/lib/booking/catalog': { getActiveCatalog: async () => ({ bundles: [{ id: 'catalog-1', slug: 'blue-print', name: 'Blue Print', kind: 'bundle', duration_minutes: 60 }], addons: [], aLaCarte: [] }) },
-    '@/lib/booking/catalog-rules': { isAddonEligible: () => true },
-    '@/lib/booking/manage-token': { createManageToken: () => 'fake-manage' },
     // Private cookie storage has separate real-module behavior coverage. Keep
     // inbox proof tests isolated from Next's request-bound cookie adapter.
     '@/lib/booking/wizard-draft': { completePrivateWizardDraft: async () => {}, hasActivePrivateWizardDraft: async () => true },
@@ -66,7 +64,7 @@ function fixture() {
     '@/lib/email/resend': { sendEmail: async (message) => { inbox.push(message); return { ok: true, id: 'fake-email' }; } },
     '@/lib/integrations/dispatcher': { dispatchBookingIntegrationJobs: async () => { effects.push('dispatch'); } },
     '@/lib/integrations/dispatcher-core': { buildIntegrationWorkerId: () => 'worker' },
-    '@/lib/organizations/public-booking': { resolvePublicBookingOrganization: async () => ({ id: org, name: 'Controlled company' }) },
+    '@/lib/organizations/public-booking': { resolvePublicBookingOrganization: async () => ({ id: org, slug: 'controlled', name: 'Controlled company' }) },
     '@/lib/supabase/server': { getServiceSupabase: () => service, getServerSupabase: async () => ({ auth: { getUser: async (token) => token ? { data: { user: profile }, error: null } : { data: { user: null }, error: { name: 'AuthSessionMissingError' } } } }) },
   };
   const action = load(resolve(root, 'app/book/actions.ts'), mocks).createPublicBooking;
@@ -243,6 +241,21 @@ test('an unavailable settings/calendar read returns a retryable explanation with
   f.mocks['@/lib/booking/availability'].isSlotAvailable = async () => { throw Error('offline'); };
   const result = await f.action(null, f.form);
   assert.match(result.errors._form, /temporarily unavailable/);
+  assert.deepEqual(f.effects, []);
+  assert.deepEqual(f.inbox, []);
+});
+
+test("public submission rejects services already covered by a bundle before customer effects", async () => {
+  const f = fixture();
+  f.mocks["@/lib/booking/catalog"].getActiveCatalog = async () => ({
+    bundles: [{slug: "blue-print", kind: "bundle", is_photo: true}],
+    aLaCarte: [{slug: "residential_photography", kind: "a_la_carte", is_photo: true}],
+    addons: [],
+  });
+  f.form.append("services", "residential_photography");
+  const result = await f.action(null, f.form);
+  assert.equal(result.ok, false);
+  assert.match(result.errors._form, /already includes/);
   assert.deepEqual(f.effects, []);
   assert.deepEqual(f.inbox, []);
 });

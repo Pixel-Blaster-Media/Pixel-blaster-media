@@ -56,3 +56,10 @@ export function getCatalogItemPrice(item: CatalogPricingItem, squareFootage: num
     ruleLabel: [measurementRule, videoRule].filter(Boolean).join(" ") || null,
   };
 }
+
+export function overageSummary(price: PriceBreakdown): string {
+  return [
+    price.measurementOverageCents ? `Measurement +$${(price.measurementOverageCents / 100).toFixed(2)}` : "",
+    price.videoOverageCents ? `Video +$${(price.videoOverageCents / 100).toFixed(2)} once` : "",
+  ].filter(Boolean).join(" · ");
+}

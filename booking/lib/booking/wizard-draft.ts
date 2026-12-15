@@ -35,7 +35,15 @@ export async function loadPrivateWizardState(state: WizardState, organizationId:
 export async function loadCompletedWizardReceipt(draftId: string | null | undefined, organizationId: string): Promise<CompletedWizardReceipt | null> {
   if (!draftId) return null;
   const value = (await cookies()).get(WIZARD_DRAFT_COOKIE_PREFIX + draftId)?.value;
-  return value ? openWizardReceipt(value, wizardDraftSecret(), `${organizationId}:${draftId}`) : null;
+  const result = value ? openWizardReceipt(value, wizardDraftSecret(), `${organizationId}:${draftId}`) : null;
+  // Old receipts may contain a data-bearing success URL. Never expose it again.
+  if (result?.redirectTo.startsWith("/book/success?")) {
+    const query = new URL(result.redirectTo, "https://booking.invalid").searchParams;
+    if (query.get("draft") !== draftId || [...query.keys()].some(key => !["draft", "org"].includes(key))) {
+      return { ...result, redirectTo: "/portal" };
+    }
+  }
+  return result;
 }
 
 export async function hasActivePrivateWizardDraft(draftId: string, organizationId: string): Promise<boolean> {

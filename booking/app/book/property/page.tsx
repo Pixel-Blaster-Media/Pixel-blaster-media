@@ -2,6 +2,7 @@ import { readPublicWizardState, loadPrivateWizardState } from "@/lib/booking/wiz
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
+import { needsCartReview } from "@/lib/booking/catalog-rules";
 import { getActiveCatalog } from "@/lib/booking/catalog";
 import {
   serializeWizardState,
@@ -33,6 +34,11 @@ export default async function BookStep2Page({
   if (!organization) notFound();
   const scopedState = await loadPrivateWizardState({ ...state, organizationSlug: organization.slug }, organization.id);
   const catalog = await getActiveCatalog({ organizationId: organization.id });
+  if (needsCartReview(catalog, scopedState)) {
+    const review = serializeWizardState({ ...scopedState, slot: null });
+    review.set("selection_notice", "addon_changed");
+    redirect(`/book?${review.toString()}`);
+  }
 
   // Guard — can't be here without step 1 done.
   if (!stepCompleteness(scopedState).step1) {
@@ -48,13 +54,13 @@ export default async function BookStep2Page({
       <Stepper current={2} state={scopedState} />
 
       <section>
-        <h2 className="text-lg font-semibold text-realtor-text md:text-xl">
+        <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
           Tell us about the property
-        </h2>
+        </h1>
         <p className="mt-1 text-sm text-realtor-muted">
           Start typing — we&apos;ll suggest full addresses. Add unit /
           square footage and a couple of on-site details so we show up
-          prepared.
+          prepared. Saving changes takes you to the calendar to check availability.
         </p>
       </section>
 

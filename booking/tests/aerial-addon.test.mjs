@@ -104,5 +104,5 @@ test("public picker uses the shared add-on eligibility rule", async () => {
     "utf8",
   );
   assert.match(source, /isAddonEligible\(addon, selectedServices\)/);
-  assert.match(source, /isAddonEligible\(a, nextSelectedServices\)/);
+  assert.match(source, /isAddonEligible\(addon, items\)/);
 });

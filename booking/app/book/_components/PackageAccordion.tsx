@@ -1,9 +1,9 @@
 "use client";
 
 import { getCatalogItemPrice } from "@/lib/booking/quote";
-import { publicWizardQuery } from "@/lib/booking/wizard-state";
+import { parseWizardState, publicWizardQuery } from "@/lib/booking/wizard-state";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useId, useMemo, useRef, useState } from "react";
 
 import type { CatalogItemDTO } from "@/lib/booking/catalog-dto";
@@ -11,7 +11,7 @@ import { sampleHref, photoSampleHref, iGuideSampleHref, streamSampleHref } from 
 import { websiteGallery, type WebsiteGallery } from "@/lib/booking/website-galleries";
 import WebsiteGalleryDialog from "@/components/WebsiteGalleryDialog";
 import { getCatalogSampleGroups } from "@/lib/booking/catalog-sample-groups";
-import { isAddonEligible } from "@/lib/booking/catalog-rules";
+import { coveredByPackage, distinctServices, isAddonEligible } from "@/lib/booking/catalog-rules";
 import BookingTotalBar from "./BookingTotalBar";
 import { packageDescriptionLines } from "./package-description";
 
@@ -20,69 +20,80 @@ export default function PackageAccordion({
   bundles,
   aLaCarte,
   addons,
-  selectedSlugs,
-  selectedAddOnSlugs,
   squareFootage,
   includeBasement,
 }: {
   bundles: CatalogItemDTO[];
   aLaCarte: CatalogItemDTO[];
   addons: CatalogItemDTO[];
-  selectedSlugs: string[];
-  selectedAddOnSlugs: string[];
   squareFootage: number | null;
   includeBasement?: boolean | null;
 }) {
-  const router = useRouter();
   const params = useSearchParams();
-
-  // Open-by-default based on what's already picked so a deep-linked
-  // user sees their selection without having to click open the section.
-  const hasBundle = useMemo(
-    () => selectedSlugs.some((s) => bundles.some((b) => b.slug === s)),
-    [selectedSlugs, bundles],
-  );
-  const hasALaCarte = useMemo(
-    () => selectedSlugs.some((s) => aLaCarte.some((a) => a.slug === s)),
-    [selectedSlugs, aLaCarte],
-  );
-  const [aLaCarteOpen, setALaCarteOpen] = useState(hasALaCarte);
+  const [selection, setSelection] = useState<{
+    services: string[]; addons: string[]; notice: string;
+  } | null>(null);
+  // History traversal can restore a cached server tree from before the last
+  // replaceState. The current URL, not that tree, owns the restored selection.
+  const restored = parseWizardState(Object.fromEntries(params));
   const bySlug = useMemo(() => {
     const m = new Map<string, CatalogItemDTO>();
     for (const r of [...bundles, ...aLaCarte, ...addons]) m.set(r.slug, r);
     return m;
   }, [bundles, aLaCarte, addons]);
 
-  const selectedServices = selectedSlugs
-    .map((slug) => bySlug.get(slug))
-    .filter((item): item is CatalogItemDTO => Boolean(item));
+  function cart(requestedServices: string[], requestedExtras: string[]) {
+    const items = distinctServices(requestedServices.map(slug => bySlug.get(slug))
+      .filter((item): item is CatalogItemDTO => Boolean(item && item.kind !== "addon")));
+    const extras = requestedExtras.filter(slug => {
+      const addon = bySlug.get(slug);
+      return addon && isAddonEligible(addon, items);
+    });
+    return { items, services: items.map(item => item.slug), extras };
+  }
+  const { items: selectedServices, services: selectedSlugs, extras: selectedAddOnSlugs } = cart(
+    selection?.services ?? restored.services, selection?.addons ?? restored.addOns,
+  );
+  const selectedBundle = selectedServices.find(item => item.kind === "bundle");
+  const hasBundle = Boolean(selectedBundle);
+  const individualCount = selectedServices.filter(item => item.kind === "a_la_carte").length;
+  const hasALaCarte = individualCount > 0;
+  const [aLaCarteOpen, setALaCarteOpen] = useState(hasALaCarte);
   // isCatalogAddonEligible is the server-side name for this same shared rule.
   const visibleAddons = addons.filter((addon) =>
     isAddonEligible(addon, selectedServices),
   );
-  function updateUrl(nextServices: string[], nextAddons: string[]) {
+  function selectionQuery(services: string[], extras: string[]) {
     const next = publicWizardQuery(new URLSearchParams(params.toString()));
-    // Prune addons that no longer qualify after the service change.
-    const nextSelectedServices = nextServices
-      .map((slug) => bySlug.get(slug))
-      .filter((item): item is CatalogItemDTO => Boolean(item));
-    const cleanedAddons = nextAddons.filter((s) => {
-      const a = bySlug.get(s);
-      return a && isAddonEligible(a, nextSelectedServices);
-    });
-    if (nextServices.length) next.set("services", nextServices.join(","));
+    if (services.length) next.set("services", services.join(","));
     else next.delete("services");
-    if (cleanedAddons.length) next.set("add_ons", cleanedAddons.join(","));
+    if (extras.length) next.set("add_ons", extras.join(","));
     else next.delete("add_ons");
-    // A changed selection can require a longer slot; keep the private draft
-    // while making the customer choose availability for the new duration.
+    if (selection || services.join(",") !== (params.get("services") ?? "") ||
+        extras.join(",") !== (params.get("add_ons") ?? "")) next.delete("slot");
+    return next;
+  }
+
+  function updateUrl(nextServices: string[], nextAddons: string[]) {
+    const { services, extras } = cart(nextServices, nextAddons);
+    const removed = nextServices.filter(slug => !services.includes(slug));
+    const ineligible = nextAddons.filter(slug => !extras.includes(slug));
+    const names = (slugs: string[]) => slugs.map(slug => bySlug.get(slug)?.name).join(", ");
+    const notice = [
+      removed.length ? `Already included in your package and removed from extras — ${names(removed)}.` : "",
+      ineligible.length ? `No longer available with this selection — ${names(ineligible)}.` : "",
+    ].filter(Boolean).join(" ");
+    // Update the cart and URL without waiting for a server render. No earlier
+    // request can overwrite a later tap or the Continue destination.
+    const next = selectionQuery(services, extras);
     next.delete("slot");
-    router.replace(`?${next.toString()}`, { scroll: false });
+    window.history.replaceState(null, "", next.size ? "?" + next.toString() : "/book");
+    setSelection({ services, addons: extras, notice });
   }
 
   function selectBundle(slug: string) {
     // Bundle is mutually exclusive — drop any existing bundle + keep
-    // a-la-carte items.
+    // a-la-carte items unless the new package covers them.
     const withoutBundles = selectedSlugs.filter(
       (s) => !bundles.some((b) => b.slug === s),
     );
@@ -107,7 +118,7 @@ export default function PackageAccordion({
     updateUrl(selectedSlugs, next);
   }
 
-  const continueQuery = publicWizardQuery(new URLSearchParams(params.toString())).toString();
+  const continueQuery = selectionQuery(selectedSlugs, selectedAddOnSlugs).toString();
   const continueHref = continueQuery
     ? `/book/property?${continueQuery}`
     : "/book/property";
@@ -176,7 +187,7 @@ export default function PackageAccordion({
           >
             <span>Build a custom order<span className="booking-refresh-custom-subtitle">
               {hasALaCarte
-                ? `${selectedSlugs.filter((s) => aLaCarte.some((a) => a.slug === s)).length} services selected`
+                ? `${individualCount} ${individualCount === 1 ? "service" : "services"} selected`
                 : "Choose individual services, or add them to your package."}
             </span></span>
             <Chevron open={aLaCarteOpen} />
@@ -186,6 +197,7 @@ export default function PackageAccordion({
           <ul className="booking-refresh-grid booking-refresh-service-grid">
             {aLaCarte.map((a) => {
               const selected = selectedSlugs.includes(a.slug);
+              const included = coveredByPackage(a, selectedBundle);
               return (
                 <li key={a.id}>
                   <article className="booking-refresh-card booking-refresh-service" data-selected={selected} aria-labelledby={`service-${a.slug}`}>
@@ -194,15 +206,17 @@ export default function PackageAccordion({
                       <div className="booking-refresh-price">
                         <strong>${(priceForSqft(a, squareFootage) / 100).toFixed(0)}</strong>
                         <span>{formatMinutes(a.duration_minutes)} on-site</span>
+                        {a.duration_minutes < 60 ? <span>One-hour minimum visit</span> : null}
                       </div>
                     </div>
                     <button
                       type="button"
                       aria-pressed={selected}
-                      aria-label={selected ? `Added: ${a.name} (remove service)` : `Add service: ${a.name}`}
+                      disabled={included}
+                      aria-label={included ? a.name + " included in package" : selected ? `Added: ${a.name} (remove service)` : `Add service: ${a.name}`}
                       onClick={() => toggleALaCarte(a.slug)}
                       className="booking-refresh-select"
-                    >{selected ? <><span aria-hidden="true">✓</span> Added</> : "Add service"}</button>
+                    >{included ? "Included in package" : selected ? <><span aria-hidden="true">✓</span> Added</> : "Add service"}</button>
                     <PackageDetails item={a} label="Service details" />
                   </article>
                 </li>
@@ -244,6 +258,7 @@ export default function PackageAccordion({
       ) : null}
 
       <BookingTotalBar
+        notice={selection?.notice}
         items={[...bundles, ...aLaCarte, ...addons]}
         selectedSlugs={selectedSlugs}
         selectedAddOnSlugs={selectedAddOnSlugs}
@@ -252,7 +267,7 @@ export default function PackageAccordion({
         href={continueHref}
         ctaLabel="Continue"
         selectionSummary
-        note={squareFootage ? undefined : "Final total shown before confirmation."}
+        note={squareFootage ? undefined : "Estimate in CAD · Size may change the price."}
       />
     </div>
   );

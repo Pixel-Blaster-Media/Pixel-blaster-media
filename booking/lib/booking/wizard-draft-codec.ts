@@ -5,6 +5,8 @@ export type PrivateWizardProperty = Pick<WizardState, "streetAddress" | "unitNum
 export const DRAFT_TTL_SECONDS = 2 * 60 * 60;
 export interface CompletedWizardReceipt {
   redirectTo: string;
+  start?: string;
+  end?: string;
   receipt: { address: string; when: string; services: string[]; organizationName: string };
 }
 // AES-GCM/base64 expansion keeps each cookie below 3.2 KB, including its name.
@@ -75,7 +77,10 @@ function normalizeReceipt(value: unknown): CompletedWizardReceipt {
       typeof receipt.organizationName !== "string" || !Array.isArray(receipt.services) ||
       !receipt.services.every((service) => typeof service === "string")) throw new Error("Invalid receipt");
   // Copy only receipt fields. Never retain access notes, occupancy or other draft data.
-  return { redirectTo: completed.redirectTo, receipt: { address: receipt.address,
+  const { start, end } = completed;
+  const times = typeof start === "string" && typeof end === "string" && Date.parse(end) > Date.parse(start)
+    ? { start, end } : {};
+  return { redirectTo: completed.redirectTo, ...times, receipt: { address: receipt.address,
     when: receipt.when, organizationName: receipt.organizationName, services: [...receipt.services] } };
 }
 

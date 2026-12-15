@@ -44,8 +44,10 @@ test("marketing proxy keeps every booking-owned browser namespace same-origin", 
 
 test("booking metadata uses the configured apex public origin as canonical", () => {
   assert.match(
-    bookingLayout,
+    readFileSync(new URL("../app/book/page.tsx", import.meta.url), "utf8"),
     /alternates:\s*\{\s*canonical:\s*"https:\/\/pixelblastermedia\.com\/book"\s*\}/,
   );
+  assert.match(bookingLayout, /robots: \{ index: false, follow: false \}/);
+  assert.doesNotMatch(bookingLayout, /canonical:/);
   assert.doesNotMatch(bookingLayout, /https:\/\/www\.pixelblastermedia\.com\/book/);
 });

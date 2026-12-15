@@ -4,6 +4,8 @@ import { BUSINESS_TZ, listAvailableSlots } from "@/lib/booking/availability";
 
 interface OrganizationScope {
   organizationId: string;
+  excludeBookingId?: string;
+  excludeGoogleEventId?: string;
 }
 
 interface DisplaySlot {
@@ -44,6 +46,8 @@ export async function loadSlotsForNextDays(
     to,
     durationMinutes,
     organizationId: scope?.organizationId,
+    excludeBookingId: scope?.excludeBookingId,
+    excludeGoogleEventId: scope?.excludeGoogleEventId,
   });
 
   const dayFmt = new Intl.DateTimeFormat("en-US", {
@@ -90,5 +94,5 @@ export function formatSlotLabel(d: Date): string {
     timeZone: BUSINESS_TZ,
     dateStyle: "full",
     timeStyle: "short",
-  }).format(d);
+  }).format(d) + " Eastern time";
 }

@@ -27,6 +27,7 @@ interface ManagePageBookingRow {
   status: BookingStatus;
   scheduled_at: string | null;
   scheduled_ends_at: string | null;
+  google_calendar_event_id: string | null;
   unit_number: string | null;
   square_footage: number | null;
   properties: {
@@ -54,7 +55,7 @@ export default async function ManageBookingPage({
   const { data: booking, error } = await service
     .from("bookings")
     .select(
-      "id, organization_id, status, scheduled_at, scheduled_ends_at, unit_number, square_footage, properties(street_address, city, postal_code), profiles(email, full_name)",
+      "id, organization_id, status, scheduled_at, scheduled_ends_at, google_calendar_event_id, unit_number, square_footage, properties(street_address, city, postal_code), profiles(email, full_name)",
     )
     .eq("id", bookingId)
     .maybeSingle<ManagePageBookingRow>();
@@ -145,7 +146,11 @@ export default async function ManageBookingPage({
   const daysOfSlots = await loadSlotsForNextDays(
     durationMinutes,
     SLOT_WINDOW_DAYS,
-    { organizationId: booking.organization_id },
+    {
+      organizationId: booking.organization_id,
+      excludeBookingId: booking.id,
+      excludeGoogleEventId: booking.google_calendar_event_id ?? undefined,
+    },
   );
   const noticeRequired = await requiresCustomerBookingNotice(booking.organization_id);
 

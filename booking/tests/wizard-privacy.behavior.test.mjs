@@ -189,3 +189,42 @@ test("authorized completion restores only a minimal receipt after expiry or evic
   assert.equal(await h.draft.loadCompletedWizardReceipt(expiredId, "org-b"), null);
   assert.equal(await h.draft.hasActivePrivateWizardDraft("invalid", "org-a"), false);
 });
+
+test("fallback receipt and calendar need a completed cookie bound to this company and draft", async () => {
+  const h = harness();
+  const saved = await h.actions.saveBookingWizardDraft({ query: "services=photos", property });
+  const id = new URLSearchParams(saved.query).get("draft");
+  const receiptModule = loadSource("app/book/success/receipt.ts", {
+    "@/lib/booking/wizard-draft": h.draft,
+    "@/lib/organizations/public-booking": {
+      resolvePublicBookingOrganization: async slug => ({ id: slug === "studio" ? "org-a" : "org-b", slug }),
+    },
+  });
+  const { verifiedReceipt } = receiptModule;
+  const calendar = loadSource("app/book/success/ics/route.ts", {
+    "next/server": { NextResponse: Response }, "../receipt": receiptModule,
+  });
+  const get = query => calendar.GET({nextUrl:new URL("https://example.invalid/book/success/ics?" + query)});
+  const query = `org=studio&draft=${id}`;
+  assert.equal(await verifiedReceipt(id, "studio"), null);
+  assert.equal((await get(query)).status, 404);
+  const completed = {
+    redirectTo: "/book/success?" + query,
+    start: "2027-01-08T15:00:00Z", end: "2027-01-08T16:00:00Z",
+    receipt: { address: "Verified Street", when: "10 AM", services:["Photos"], organizationName:"Studio" },
+  };
+  await h.draft.completePrivateWizardDraft(id, "org-a", completed);
+  assert.equal((await verifiedReceipt(id, "studio")).receipt.address, "Verified Street");
+  assert.equal(await verifiedReceipt(id, "other"), null);
+  assert.equal(await verifiedReceipt(null, "studio"), null);
+  const download = await get(query + "&address=unverified");
+  assert.match(download.headers.get("cache-control"), /no-store/);
+  const file = await download.text();
+  assert.match(file, /LOCATION:Verified Street/);
+  assert.doesNotMatch(file, /unverified/);
+  h.jar.set(prefix + id, codec.sealWizardReceipt(completed, secret, `org-a:${id}`, Date.now() - 9_000_000));
+  assert.equal(await verifiedReceipt(id, "studio"), null);
+  assert.equal((await get(query)).status, 404);
+  const existingEmail = await get("start=2027-01-08T15:00:00Z&end=2027-01-08T16:00:00Z&address=Earlier");
+  assert.match(await existingEmail.text(), /LOCATION:Earlier/);
+});

@@ -11,6 +11,7 @@ const wizard = loadSource('lib/booking/wizard-state.ts');
 const groups = loadSource('lib/booking/catalog-sample-groups.ts');
 const description = loadSource('app/book/_components/package-description.ts');
 const Total = loadSource('app/book/_components/BookingTotalBar.tsx', {
+  'next/link': { default: ({ prefetch, ...props }) => React.createElement('a', props) },
   '@/lib/booking/quote': quote, 'react/jsx-runtime': jsxRuntime, react: React,
 }).default;
 const item = (extra = {}) => ({
@@ -25,19 +26,24 @@ const sample = (extra = {}) => ({
   sample_group_label: null, external_url: null,
   embed_url: 'https://player.example.invalid/existing-video', ...extra,
 });
+const Query = React.createContext(null);
 const Picker = loadSource('app/book/_components/PackageAccordion.tsx', {
   ...galleryDependencies,
   react: React, 'react/jsx-runtime': jsxRuntime,
-  'next/navigation': {useRouter: () => ({replace() { throw Error('render must not change selection'); }}), useSearchParams: () => new URLSearchParams('services=bundle')},
+  'next/navigation': {useRouter: () => ({replace() { throw Error('render must not change selection'); }}), useSearchParams: () => React.useContext(Query)},
   '@/lib/booking/quote': quote, '@/lib/booking/wizard-state': wizard,
   '@/lib/booking/catalog-sample-groups': groups,
   '@/lib/booking/catalog-sample-viewer': loadSource('lib/booking/catalog-sample-viewer.ts'),
-  '@/lib/booking/catalog-rules': {isAddonEligible: () => true},
+  '@/lib/booking/catalog-rules': loadSource('lib/booking/catalog-rules.ts'),
   './BookingTotalBar': {default: Total}, './package-description': description,
 }).default;
-const render = (bundles, extra = {}) => renderToStaticMarkup(React.createElement(Picker, {
-  bundles, aLaCarte: [], addons: [], selectedSlugs: ['bundle'], selectedAddOnSlugs: [], squareFootage: null, ...extra,
-}));
+const render = (bundles, extra = {}) => {
+  const {selectedSlugs = ["bundle"], selectedAddOnSlugs = [], ...props} = extra;
+  const value = new URLSearchParams({services: selectedSlugs.join(","), add_ons: selectedAddOnSlugs.join(",")});
+  return renderToStaticMarkup(React.createElement(Query.Provider, {value}, React.createElement(Picker, {
+    bundles, aLaCarte: [], addons: [], squareFootage: null, ...props,
+  })));
+};
 
 test('details keep every catalog inclusion, including lines beyond the former eight-line limit', () => {
   const lines = Array.from({length: 12}, (_, i) => `Inclusion ${i + 1}`);
@@ -129,7 +135,7 @@ test('selection footer waits for a service and uses the shared multiselect quote
   assert.match(selected, /3h 15min/);
   assert.equal((selected.match(/Includes 15 minutes for the finished basement/g)??[]).length,1);
   assert.match(selected, /aria-live="polite" aria-atomic="true"/);
-  assert.match(selected, /Test package \+\$50, Video \+\$50/);
+  assert.match(selected, /Test package \+\$50 \(Video \+\$50\.00 once\), Video \+\$50 \(Video \+\$50\.00 once\)/);
   assert.match(selected, /href="\/book\/property\?services=bundle,video"/);
 });
 

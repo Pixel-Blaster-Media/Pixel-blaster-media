@@ -1045,3 +1045,9 @@ body:has(.admin-earth) .site-footer {
     align-items: center;
   }
 }
+
+/* The account footer sits outside the light sign-in theme wrapper. */
+body:has(.auth-earth) .site-footer .text-ink-muted,
+body:has(.auth-earth) .site-footer .text-ink-muted\/70 {
+  color: #425650;
+}

@@ -20,8 +20,7 @@ import {
   isSlotAvailable,
 } from "@/lib/booking/availability";
 import { getActiveCatalog } from "@/lib/booking/catalog";
-import { isAddonEligible } from "@/lib/booking/catalog-rules";
-import { createManageToken } from "@/lib/booking/manage-token";
+import { distinctServices, isAddonEligible } from "@/lib/booking/catalog-rules";
 import { customerBookingNoticeError } from "@/lib/booking/notice-settings";
 import { BOOKING_AVAILABILITY_ERROR, CUSTOMER_BOOKING_NOTICE_MESSAGE } from "@/lib/booking/notice-policy";
 
@@ -299,6 +298,13 @@ export async function createPublicBooking(
       validServices.push(item);
     }
 
+    if (distinctServices(validServices).length !== validServices.length) {
+      return {
+        ok: false,
+        errors: { _form: "Choose one package and remove any services it already includes. Review your estimate before booking." },
+      };
+    }
+
     for (const slug of addOnSlugs) {
       const item = bySlug.get(slug);
       if (!item || item.kind !== "addon") continue;
@@ -400,7 +406,7 @@ export async function createPublicBooking(
   const atomic = atomicData as AtomicBookingResult | null;
 
   if (bookErr || !atomic?.booking_id || !atomic.property_id) {
-    console.error("[book] atomic booking commit failed", bookErr);
+    console.error("[book] atomic booking commit failed", { code: bookErr?.code ?? "missing_result" });
     if (authResult.newlyCreated) {
       const rollback = await rollbackProvisionedRealtor({
         userId,
@@ -461,8 +467,8 @@ export async function createPublicBooking(
   if (authResult.sessionTokens) {
     try {
       await setSupabaseSessionCookie(authResult.sessionTokens, authResult.email);
-    } catch (error) {
-      console.error("[book] post-commit session installation failed", error);
+    } catch {
+      console.error("[book] post-commit session installation failed");
       signedInToPortal = false;
     }
   }
@@ -484,7 +490,6 @@ export async function createPublicBooking(
     dateStyle: "full",
     timeStyle: "short",
   }).format(slotStart);
-  const serviceLabels = validServices.map((service) => service.name).join(", ");
   const emailAddressLine = unitNumber
     ? `${streetAddress}, Unit ${unitNumber}`
     : streetAddress;
@@ -494,25 +499,19 @@ export async function createPublicBooking(
     services: [...validServices, ...validAddons].map((item) => item.name),
     organizationName: organization.name,
   };
-  let manageToken: string | null = null;
-  try {
-    manageToken = createManageToken(booking.id);
-  } catch (error) {
-    console.warn("[book] manage token creation failed", error);
-  }
-
+  const submittedDraft = str(formData, "wizard_draft");
+  // A replay can arrive after the private draft expires. Never echo arbitrary
+  // form values into a navigation destination.
+  const draftId = /^[0-9a-f-]{36}$/.test(submittedDraft) ? submittedDraft : randomUUID();
   if (!signedInToPortal) {
     const params = new URLSearchParams({
-      address: emailAddressLine,
-      when: whenLabel,
-      start: slotStart.toISOString(),
-      end: scheduledEndAt.toISOString(),
-      services: serviceLabels,
-      org: organization.name,
-      ...(manageToken ? { manage: manageToken } : {}),
+      org: organization.slug,
+      draft: draftId,
     });
     const redirectTo = `/book/success?${params.toString()}`;
-    await completePrivateWizardDraft(String(formData.get("wizard_draft") ?? ""), organizationId, { redirectTo, receipt });
+    await completePrivateWizardDraft(draftId, organizationId, {
+      redirectTo, receipt, start: slotStart.toISOString(), end: scheduledEndAt.toISOString(),
+    });
     return { ok: true, redirectTo, receipt };
   }
 
@@ -520,7 +519,7 @@ export async function createPublicBooking(
   // Its internal cross-host fetch can lose cookies at the canonical proxy
   // redirect even though this action successfully installed browser cookies.
   const redirectTo = `/portal/${propertyId}?booked=1`;
-  await completePrivateWizardDraft(String(formData.get("wizard_draft") ?? ""), organizationId, { redirectTo, receipt });
+  await completePrivateWizardDraft(draftId, organizationId, { redirectTo, receipt });
   return { ok: true, redirectTo, receipt };
 }
 

@@ -1,4 +1,5 @@
 import { readPublicWizardState, loadPrivateWizardState } from "@/lib/booking/wizard-draft";
+import { distinctServices } from "@/lib/booking/catalog-rules";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -23,6 +24,8 @@ import PackageAccordion from "./_components/PackageAccordion";
 import Stepper from "./_components/Stepper";
 
 export const metadata: Metadata = {
+  robots: { index: true, follow: true },
+  alternates: { canonical: "https://pixelblastermedia.com/book" },
   title: "Book a shoot · pick your services",
 };
 export const dynamic = "force-dynamic";
@@ -58,18 +61,12 @@ export default async function BookStep1Page({
 
   // Only keep slugs that exist in the live catalog so a stale URL
   // doesn't show a phantom selection.
-  const validBundleSlugs = new Set(bundles.map((b) => b.slug));
-  const validALaCarteSlugs = new Set(aLaCarte.map((a) => a.slug));
+  const bySlug = new Map([...bundles, ...aLaCarte].map(item => [item.slug, item]));
   const validAddonSlugs = new Set(addons.map((a) => a.slug));
-
-  const selectedSlugs = state.services.filter(
-    (s) => validBundleSlugs.has(s) || validALaCarteSlugs.has(s),
-  );
-  const selectedCapabilities = getSelectedServiceCapabilities(
-    [...bundles, ...aLaCarte].filter((item) =>
-      selectedSlugs.includes(item.slug),
-    ),
-  );
+  const selected = distinctServices(state.services.map(slug => bySlug.get(slug))
+    .filter((item): item is CatalogItemDTO => Boolean(item)));
+  const selectedSlugs = selected.map(item => item.slug);
+  const selectedCapabilities = getSelectedServiceCapabilities(selected);
   const selectedAddOnSlugs = state.addOns.filter((slug) => {
     if (!validAddonSlugs.has(slug)) return false;
     const addon = addons.find((item) => item.slug === slug);
@@ -81,7 +78,7 @@ export default async function BookStep1Page({
     selectionNoticeRequested ||
     selectedSlugs.length !== state.services.length ||
     selectedAddOnSlugs.length !== state.addOns.length
-      ? "An add-on or service was removed because it is no longer available with the selected services."
+      ? "We removed duplicate or unavailable items. Check your package and price before continuing."
       : null;
 
   return (
@@ -105,12 +102,22 @@ export default async function BookStep1Page({
         />
       ) : null}
 
+      <div className="space-y-1 text-sm text-realtor-muted">
+        <p>Pay after the shoot. Have your portal password ready or create one and verify your email by code.</p>
+        <details>
+          <summary className="cursor-pointer font-semibold text-realtor-text underline underline-offset-2">How size and travel affect your estimate</summary>
+          <p className="mt-1">
+            We verify property size and services before invoicing.{" "}
+            {organization.slug === "pixelblastermedia" ? "Travel within about 30 km of our Hamilton service area is included. We review fees for longer trips before invoicing." : null}
+          </p>
+        </details>
+      </div>
+
       <PackageAccordion
+        key={JSON.stringify([organization.id, state.draftId, selectedSlugs, selectedAddOnSlugs])}
         bundles={bundles}
         aLaCarte={aLaCarte}
         addons={addons}
-        selectedSlugs={selectedSlugs}
-        selectedAddOnSlugs={selectedAddOnSlugs}
         squareFootage={scopedState.squareFootage}
         includeBasement={scopedState.includeBasement}
       />

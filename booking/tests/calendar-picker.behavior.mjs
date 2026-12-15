@@ -11,9 +11,9 @@ const daysOfSlots = [
  {dateKey:'2026-09-30',dateLabel:'Wednesday, Sep 30',slots:[{start:'2026-09-30T13:00:00Z',timeLabel:'9:00 AM'}]},
  {dateKey:'2026-10-01',dateLabel:'Thursday, Oct 1',slots:[{start:'2026-10-01T14:00:00Z',timeLabel:'10:00 AM'}]},
 ];
-async function mount(selectedSlot=null) {
+async function mount(selectedSlot=null, days=daysOfSlots) {
  const pushed=[]; let renderer;
- await act(async()=> {renderer=TestRenderer.create(React.createElement(AppRouterContext.Provider,{value:{push:url=>pushed.push(url)}},React.createElement(SearchParamsContext.Provider,{value:new URLSearchParams('services=photo&draft=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&shoot_notes=private-legacy-note')},React.createElement(CalendarPicker,{daysOfSlots,selectedSlot}))));});
+ await act(async()=> {renderer=TestRenderer.create(React.createElement(AppRouterContext.Provider,{value:{push:url=>pushed.push(url)}},React.createElement(SearchParamsContext.Provider,{value:new URLSearchParams('services=photo&draft=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&shoot_notes=private-legacy-note')},React.createElement(CalendarPicker,{daysOfSlots:days,selectedSlot,contactEmail:"team@example.invalid"}))));});
  return {renderer,pushed};
 }
 function button(r,label) { const b=r.root.findAllByType('button').find(b=>b.props['aria-label']===label);assert.ok(b,`missing accessible button: ${label}`);return b; }
@@ -43,4 +43,31 @@ test('revisited selected slot exposes full date, time, timezone and pressed stat
  assert.equal(url.searchParams.get('draft'),'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
  assert.equal(url.searchParams.has('shoot_notes'),false);
  } finally {await act(async()=>r.unmount());}
+});
+
+test("month navigation clears old times across years and spillover days switch the month", async () => {
+  const days = [
+    {dateKey: "2026-12-31", slots: [{start: "2026-12-31T14:00:00Z", timeLabel:"9:00 AM"}]},
+    {dateKey: "2027-01-01", slots: [{start: "2027-01-01T15:00:00Z", timeLabel:"10:00 AM"}]},
+  ];
+  const { renderer: r } = await mount(days[0].slots[0].start, days);
+  const times = () => r.root.findAllByType("button").filter(n => n.props["aria-label"]?.includes(" at "));
+  try {
+    assert.equal(times().length, 1);
+    await act(async () => button(r, "Next month").props.onClick());
+    assert.equal(times().length, 0);
+    await act(async () => button(r, "Friday, January 1, 2027 — 1 available time").props.onClick());
+    assert.match(times()[0].props["aria-label"], /January 1, 2027 at 10:00 AM/);
+    await act(async () => button(r, "Previous month").props.onClick());
+    assert.equal(times().length, 0);
+    await act(async () => button(r, "Friday, January 1, 2027 — 1 available time").props.onClick());
+    assert.equal(button(r, "Next month").props.disabled, true);
+    assert.equal(times().length, 1);
+  } finally { await act(async () => r.unmount()); }
+});
+
+test("no openings offer the studio contact", async () => {
+  const { renderer: r } = await mount(null, [{dateKey:"2026-12-31", slots:[]}]);
+  try { assert.equal(r.root.findByType("a").props.href, "mailto:team@example.invalid"); }
+  finally { await act(async () => r.unmount()); }
 });

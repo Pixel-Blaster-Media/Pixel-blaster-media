@@ -9,9 +9,8 @@ import {
 } from "@/lib/booking/wizard-state";
 
 /**
- * Horizontal 4-step progress bar for the /book wizard. Each step is a
- * Link when reachable (prior steps are complete) and a muted span when
- * not. The current step is highlighted.
+ * Forward actions from Property must validate and save the edited form.
+ * On the service picker only the live cart owns the Continue destination.
  *
  * Labels remain visible and accessible at every viewport size.
  */
@@ -41,7 +40,11 @@ export default function Stepper({
         );
         return (
           <li key={step.id} data-current={isCurrent} data-done={isDone}>
-            {isReachable && !isCurrent ? (
+            {current === 2 && isReachable && step.id > current ? (
+              <button type="submit" form="booking-property" title="Save property and check availability">
+                {content}
+              </button>
+            ) : current !== 1 && isReachable && !isCurrent ? (
               <Link href={step.path + urlSuffix}>{content}</Link>
             ) : (
               <span aria-current={isCurrent ? "step" : undefined}>{content}</span>

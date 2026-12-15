@@ -3,8 +3,9 @@ import { readPublicWizardState, loadPrivateWizardState } from "@/lib/booking/wiz
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
+import { needsCartReview } from "@/lib/booking/catalog-rules";
 import { getActiveCatalog } from "@/lib/booking/catalog";
-import { loadSlotsForNextDays } from "@/lib/booking/slot-display";
+import { formatSlotLabel, loadSlotsForNextDays } from "@/lib/booking/slot-display";
 import { requiresCustomerBookingNotice } from "@/lib/booking/notice-settings";
 import {
   parseWizardState,
@@ -43,6 +44,11 @@ export default async function BookStep3Page({
   // Compute slot duration from selected items (same logic as the
   // unified action) so the grid only shows times that fit.
   const catalog = await getActiveCatalog({ organizationId: organization.id });
+  if (needsCartReview(catalog, scopedState)) {
+    const review = serializeWizardState({ ...scopedState, slot: null });
+    review.set("selection_notice", "addon_changed");
+    redirect(`/book?${review.toString()}`);
+  }
   const bySlug = new Map<string, (typeof catalog.bundles)[number]>();
   for (const r of catalog.bundles) bySlug.set(r.slug, r);
   for (const r of catalog.aLaCarte) bySlug.set(r.slug, r);
@@ -70,27 +76,34 @@ export default async function BookStep3Page({
   return (
     <BookingBrandFrame organization={organization}>
       <BookingBrandHeader organization={organization} compact />
-      <Stepper current={3} state={scopedState} />
+      <Stepper current={3} state={{ ...scopedState, slot: selectedSlot }} />
 
       <section>
-        <h2 className="text-lg font-semibold text-realtor-text md:text-xl">
+        <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
           When works for you?
-        </h2>
+        </h1>
         <p className="mt-1 text-sm text-realtor-muted">
           Days with a green dot have openings. Pick a day to see its open
           times, then pick a time to move on.
         </p>
         {noticeRequired ? <p className="mt-2 text-sm text-realtor-muted">
           Please book at least 24 hours ahead. Times are shown in Eastern Time.
-          Contact the studio if you need an earlier appointment.
+          {" "}{organization.contactEmail ? <a className="font-semibold underline" href={`mailto:${organization.contactEmail}`}>Contact the studio</a> : "Contact the studio"} if you need an earlier appointment.
         </p> : null}
       </section>
 
       <CalendarPicker
         daysOfSlots={daysOfSlots}
         selectedSlot={selectedSlot}
+        contactEmail={organization.contactEmail}
       />
 
+      {selectedSlot ? (
+        <p className="text-sm text-realtor-text">
+          Previously selected time — {formatSlotLabel(new Date(selectedSlot))}.
+          Choose another time above or continue with this one.
+        </p>
+      ) : null}
       <BookingTotalBar
         items={[...catalog.bundles, ...catalog.aLaCarte, ...catalog.addons].map(
           (item) => ({
@@ -116,7 +129,7 @@ export default async function BookStep3Page({
             : undefined
         }
         disabled={!selectedSlot}
-        ctaLabel={selectedSlot ? "Continue" : "Pick a time"}
+        ctaLabel={selectedSlot ? "Keep selected time" : "Pick a time"}
       />
     </BookingBrandFrame>
   );
