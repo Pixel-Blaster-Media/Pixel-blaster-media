@@ -5,6 +5,7 @@ import { useBookingContact } from "../_components/BookingContact";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 
+import ReturningClient from "./ReturningClient";
 import { createPublicBooking, type BookResult } from "../actions";
 import { BOOKING_QUOTE_POLICY_VERSION } from "@/lib/booking/quote";
 import {
@@ -171,6 +172,9 @@ export default function ConfirmForm({
   return (
     <>
       {children}
+      {!profile && state.draftId && !formState?.verificationRequired && (
+        <ReturningClient draft={state.draftId} org={state.organizationSlug ?? ""} initialLogin={email || phone} />
+      )}
       <form action={formAction} noValidate className="space-y-5">
         {formState?.errors || formState?.verificationRequired ? (
           <div
@@ -253,8 +257,8 @@ export default function ConfirmForm({
                 Your details
               </p>
               <p className="mt-1 text-xs text-realtor-muted">
-                Use your existing portal password, or choose one now if this is
-                your first booking.
+                New here? Enter your details and choose a password. If you’ve
+                booked before, sign in above to skip these fields.
               </p>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
@@ -304,6 +308,9 @@ export default function ConfirmForm({
                     </span>
                     <Link
                       href="/auth/reset"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label="Forgot password? Opens in a new tab"
                       className="text-[11px] normal-case tracking-normal text-realtor-primary hover:underline"
                     >
                       Forgot password?

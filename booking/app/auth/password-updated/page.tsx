@@ -1,3 +1,4 @@
+import BookingNotice from "./BookingNotice";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -20,6 +21,7 @@ export default function PasswordUpdatedPage() {
           verified account.
         </p>
       </header>
+      <BookingNotice />
 
       <Link
         href="/auth/continue"

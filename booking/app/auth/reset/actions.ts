@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 
+import { beginEmailReturn } from "@/lib/auth/email-return";
 import { createRecoveryFlowToken } from "@/lib/auth/recovery-flow";
 import { getServerSupabase } from "@/lib/supabase/server";
 
@@ -12,7 +13,7 @@ export interface ResetRequestState {
 /**
  * "Forgot password" — send a Supabase recovery email.
  *
- * The email contains a one-time link that lands back on `/auth/callback`,
+ * The email contains a one-time link that lands back on `/auth/recovery/callback`,
  * which exchanges the code for a session and forwards to
  * `/auth/reset/confirm` where they pick a new password.
  *
@@ -43,7 +44,9 @@ export async function requestPasswordReset(
 
   try {
     const recoveryCallback = new URL("/auth/recovery/callback", appUrl);
-    recoveryCallback.searchParams.set("flow", createRecoveryFlowToken(email));
+    const flow = createRecoveryFlowToken(email);
+    recoveryCallback.searchParams.set("flow", flow);
+    const remember = await beginEmailReturn();
     const redirectTo = recoveryCallback.toString();
 
     const supabase = await getServerSupabase();
@@ -51,6 +54,7 @@ export async function requestPasswordReset(
       redirectTo,
     });
 
+    if (!error) remember({ kind: "reset", flow });
     if (error) {
       console.warn("[auth/reset] resetPasswordForEmail failed", error.message);
       return {
@@ -69,7 +73,5 @@ export async function requestPasswordReset(
     };
   }
 
-  redirect(
-    `/auth/reset?sent=1&email=${encodeURIComponent(email)}`,
-  );
+  redirect("/auth/reset?sent=1");
 }

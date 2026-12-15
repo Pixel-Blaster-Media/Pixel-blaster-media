@@ -21,7 +21,7 @@ export default async function CheckEmailPage({
         <span className="text-realtor-text">
           {params.email ?? "that email"}
         </span>
-        , we sent a sign-in link. It expires in about an hour.
+        , we sent a sign-in link. Open the newest link in this same browser on this device within an hour.
       </p>
       <p className="text-sm text-realtor-muted">
         Don't see it? Check spam, or email{" "}

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { clearEmailReturn } from "@/lib/auth/email-return";
 import { safePostAuthPath } from "@/lib/auth/account-destination";
 import { getServerSupabase } from "@/lib/supabase/server";
 
@@ -38,6 +39,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(failed);
   }
 
+  await clearEmailReturn();
   return NextResponse.redirect(new URL(next, url.origin));
 }
 

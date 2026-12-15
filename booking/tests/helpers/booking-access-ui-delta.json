@@ -1,0 +1,56 @@
+{
+  "app/book/confirm/ConfirmForm.tsx": [
+    [
+      "import { useFormStatus } from \"react-dom\";\n\nimport ReturningClient from \"./ReturningClient\";\nimport { createPublicBooking, type BookResult } from \"../actions\";\nimport { BOOKING_QUOTE_POLICY_VERSION } from \"@/lib/booking/quote\";\n",
+      "import { useFormStatus } from \"react-dom\";\n\nimport { createPublicBooking, type BookResult } from \"../actions\";\nimport { BOOKING_QUOTE_POLICY_VERSION } from \"@/lib/booking/quote\";\n"
+    ],
+    [
+      "    <>\n      {children}\n      {!profile && state.draftId && !formState?.verificationRequired && (\n        <ReturningClient draft={state.draftId} org={state.organizationSlug ?? \"\"} initialLogin={email || phone} />\n      )}\n      <form action={formAction} noValidate className=\"space-y-5\">\n        {formState?.errors || formState?.verificationRequired ? (\n",
+      "    <>\n      {children}\n      <form action={formAction} noValidate className=\"space-y-5\">\n        {formState?.errors || formState?.verificationRequired ? (\n"
+    ],
+    [
+      "              </p>\n              <p className=\"mt-1 text-xs text-realtor-muted\">\n                New here? Enter your details and choose a password. If you’ve\n                booked before, sign in above to skip these fields.\n              </p>\n            </div>\n",
+      "              </p>\n              <p className=\"mt-1 text-xs text-realtor-muted\">\n                Use your existing portal password, or choose one now if this is\n                your first booking.\n              </p>\n            </div>\n"
+    ],
+    [
+      "                    <Link\n                      href=\"/auth/reset\"\n                      target=\"_blank\"\n                      rel=\"noopener noreferrer\"\n                      aria-label=\"Forgot password? Opens in a new tab\"\n                      className=\"text-[11px] normal-case tracking-normal text-realtor-primary hover:underline\"\n                    >\n",
+      "                    <Link\n                      href=\"/auth/reset\"\n                      className=\"text-[11px] normal-case tracking-normal text-realtor-primary hover:underline\"\n                    >\n"
+    ]
+  ],
+  "app/book/confirm/page.tsx": [
+    [
+      "          ) : (\n            <p className=\"mt-1 text-sm text-realtor-muted\">\n              Sign in to use your saved details or fill in the form below.\n              We’ll verify new accounts by email before booking.\n            </p>\n          )}\n",
+      "          ) : (\n            <p className=\"mt-1 text-sm text-realtor-muted\">\n              Add your contact details and portal password, then confirm the\n              booking. New accounts also need a code from your email.\n            </p>\n          )}\n"
+    ]
+  ],
+  "app/auth/check-email/page.tsx": [
+    [
+      "          {params.email ?? \"that email\"}\n        </span>\n        , we sent a sign-in link. Open the newest link in this same browser on this device within an hour.\n      </p>\n      <p className=\"text-sm text-realtor-muted\">\n",
+      "          {params.email ?? \"that email\"}\n        </span>\n        , we sent a sign-in link. It expires in about an hour.\n      </p>\n      <p className=\"text-sm text-realtor-muted\">\n"
+    ]
+  ],
+  "app/auth/reset/page.tsx": [
+    [
+      "          Send yourself a reset link\n        </h1>\n        {!sent && <p className=\"mt-2 text-sm text-realtor-muted\">\n          Use your booking email. Open the link on this device in the same browser.\n        </p>}\n      </header>\n\n",
+      "          Send yourself a reset link\n        </h1>\n      </header>\n\n"
+    ],
+    [
+      "        <p className=\"rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900\">\n          {params.error === \"expired\"\n            ? \"This link may be expired, already used or open in another browser. Open your newest email in the browser where you requested it, or request a new link below.\"\n            : \"We couldn't verify that password-reset link right now. Request a fresh link below.\"}\n        </p>\n",
+      "        <p className=\"rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900\">\n          {params.error === \"expired\"\n            ? \"That password-reset link is invalid or expired. Request a fresh link below.\"\n            : \"We couldn't verify that password-reset link right now. Request a fresh link below.\"}\n        </p>\n"
+    ],
+    [
+      "        <div className=\"space-y-4\">\n          <p className=\"rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-800\">\n            If that email matches an account, a reset link is on its way.\n            Open the newest link on this device in this same browser within an hour.\n            If your email app opens its own browser, copy the link into this one.\n          </p>\n          <p className=\"text-xs text-realtor-muted\">\n",
+      "        <div className=\"space-y-4\">\n          <p className=\"rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-800\">\n            If an account exists for {params.email ?? \"that email\"}, a\n            reset link is on its way. Check your inbox (and spam) — the link\n            is good for about an hour.\n          </p>\n          <p className=\"text-xs text-realtor-muted\">\n"
+    ]
+  ],
+  "app/auth/password-updated/page.tsx": [
+    [
+      "import BookingNotice from \"./BookingNotice\";\nimport type { Metadata } from \"next\";\nimport Link from \"next/link\";\n",
+      "import type { Metadata } from \"next\";\nimport Link from \"next/link\";\n"
+    ],
+    [
+      "        </p>\n      </header>\n      <BookingNotice />\n\n      <Link\n",
+      "        </p>\n      </header>\n\n      <Link\n"
+    ]
+  ]
+}
