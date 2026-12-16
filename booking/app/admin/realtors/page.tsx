@@ -3,7 +3,9 @@ import Link from "next/link";
 import { parseAdminSearchCursor, type RealtorSearchCursor } from "@/lib/booking/admin-search-cursor";
 import { BOOKING_STATUSES } from "@/lib/booking/booking-status";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { getServerSupabase } from "@/lib/supabase/server";
+import PhoneRequests from "./PhoneRequests";
+import { methodsEnabled } from "@/lib/realtors/sign-in-methods";
+import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 import type { BookingStatus, Database, Json } from "@/lib/supabase/database.types";
 import { parseRealtorAIMemory } from "@/lib/realtors/memory";
 import AdminPageHeading from "../AdminPageHeading";
@@ -24,7 +26,14 @@ export default async function RealtorsPage({ searchParams }: {
     p_organization_id: admin.organizationId, p_query: q, p_after: after,
   };
   // SSR 0.5 loses RPC inference; args remain checked against Database.
-  const { data, error } = await supabase.rpc("admin_realtor_search", args as never);
+  const [{data, error}, inbox] = await Promise.all([
+    supabase.rpc("admin_realtor_search", args as never),
+    methodsEnabled() ? getServiceSupabase().from("realtor_phone_requests")
+      .select("id, phone, created_at, owner:profiles!phone_request_owner!inner(full_name,email,phone)", {count:"exact"})
+      .eq("organization_id",admin.organizationId).eq("status","pending")
+      .eq("owner.role","realtor").is("owner.archived_at",null)
+      .order("created_at").order("id").limit(20) : null,
+  ]);
   if (error) return <p className="text-sm text-red-700">Could not load realtors: {error.message}</p>;
   const rows = (data ?? []) as unknown as (Omit<RealtorProfileView, "ai_memory"> & { ai_memory: Json; _cursor: RealtorSearchCursor })[];
   const hasMore = rows.length > 50;
@@ -51,6 +60,9 @@ export default async function RealtorsPage({ searchParams }: {
           </form>
         }
       />
+      {inbox && (inbox.error ?
+        <p role="alert" className="text-sm text-red-800">Couldn’t load sign-in phone requests. Refresh to try again.</p> :
+        <PhoneRequests requests={inbox.data.flatMap(r => r.phone ? [{...r,phone:r.phone}] : [])} count={inbox.count ?? inbox.data.length} />)}
       <nav aria-label="Realtor result pages" className="flex flex-wrap gap-4 text-sm text-realtor-primary">
         <span>Up to 50 results per page · alphabetical order · counts include full history</span>
         {after ? <Link href={`/admin/realtors?${new URLSearchParams({ q })}`}>First page</Link> : null}

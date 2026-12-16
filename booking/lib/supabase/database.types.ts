@@ -1309,6 +1309,22 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      realtor_phone_requests: {
+        Row: {
+          id: string; organization_id: string; profile_id: string; phone: string | null;
+          status: "pending" | "approved" | "declined" | "cancelled";
+          created_at: string; reviewed_by: string | null; reviewed_at: string | null;
+        };
+        Insert: never;
+        Update: {status: "cancelled"; phone: null};
+        Relationships: [{
+          foreignKeyName: "phone_request_owner";
+          columns: ["organization_id", "profile_id"];
+          isOneToOne: false;
+          referencedRelation: "profiles";
+          referencedColumns: ["organization_id", "id"];
+        }];
+      };
       realtor_login_methods: {
         Row: { id: string; organization_id: string; profile_id: string; kind: "email" | "phone"; identifier: string; verified_at: string; can_login: boolean };
         Insert: never;
@@ -1385,6 +1401,14 @@ export interface Database {
       save_realtor_preferences: {
         Args: {p_org:string; p_owner:string; p_choices:Json};
         Returns: boolean;
+      };
+      request_realtor_phone: {
+        Args: {p_org:string; p_owner:string; p_phone:string};
+        Returns: string;
+      };
+      review_realtor_phone: {
+        Args: {p_org:string; p_reviewer:string; p_request:string; p_approve:boolean};
+        Returns: string;
       };
       resolve_realtor_login: {
         Args: { p_org: string; p_kind: string; p_identifier: string };

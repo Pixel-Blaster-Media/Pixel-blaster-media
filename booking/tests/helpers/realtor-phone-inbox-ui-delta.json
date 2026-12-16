@@ -1,0 +1,14 @@
+[
+  [
+    "import PhoneRequests from \"./PhoneRequests\";\nimport { methodsEnabled } from \"@/lib/realtors/sign-in-methods\";\nimport { getServerSupabase, getServiceSupabase } from \"@/lib/supabase/server\";\n",
+    "import { getServerSupabase } from \"@/lib/supabase/server\";\n"
+  ],
+  [
+    "  const [{data, error}, inbox] = await Promise.all([\n    supabase.rpc(\"admin_realtor_search\", args as never),\n    methodsEnabled() ? getServiceSupabase().from(\"realtor_phone_requests\")\n      .select(\"id, phone, created_at, owner:profiles!phone_request_owner!inner(full_name,email,phone)\", {count:\"exact\"})\n      .eq(\"organization_id\",admin.organizationId).eq(\"status\",\"pending\")\n      .eq(\"owner.role\",\"realtor\").is(\"owner.archived_at\",null)\n      .order(\"created_at\").order(\"id\").limit(20) : null,\n  ]);\n",
+    "  const { data, error } = await supabase.rpc(\"admin_realtor_search\", args as never);\n"
+  ],
+  [
+    "      {inbox && (inbox.error ?\n        <p role=\"alert\" className=\"text-sm text-red-800\">Couldn’t load sign-in phone requests. Refresh to try again.</p> :\n        <PhoneRequests requests={inbox.data.flatMap(r => r.phone ? [{...r,phone:r.phone}] : [])} count={inbox.count ?? inbox.data.length} />)}\n",
+    ""
+  ]
+]
