@@ -23,8 +23,18 @@ export async function changeMethod(_: MethodState, form: FormData): Promise<Meth
       revalidatePath("/portal/account");
       return { success:"Contact verified and saved." };
     }
-    if (action !== "start" && action !== "remove") return unavailable;
+    if (action !== "start" && action !== "remove" && action !== "cancel-phone") return unavailable;
     if (!await confirmOwner(owner, String(form.get("password") ?? ""))) return invalid;
+    if (action === "cancel-phone") {
+      const { data, error } = await getServiceSupabase().from("realtor_phone_requests")
+        .update({status:"cancelled", phone:null})
+        .eq("organization_id", owner.organizationId).eq("profile_id", owner.userId)
+        .eq("id", id).in("status", ["pending", "declined"]).select("id");
+      revalidatePath("/portal/account");
+      revalidatePath("/admin/realtors");
+      if (error || data?.length !== 1) return {error:"That request has changed. Check your sign-in numbers."};
+      return {success:"Request removed."};
+    }
     if (action === "remove") {
       const {data, error} = await getServiceSupabase().from("realtor_login_methods").delete()
         .eq("id", id).eq("organization_id", owner.organizationId).eq("profile_id", owner.userId).select("id");
@@ -38,9 +48,22 @@ export async function changeMethod(_: MethodState, form: FormData): Promise<Meth
     const kind = type === "phone" ? "phone" : "email";
     const value = normalizeMethod(kind, String(form.get("identifier") ?? ""));
     if (!value) return {error:kind === "phone" ? "Enter a 10-digit Canadian or US phone number." : "Enter a valid email address."};
-    if (kind === "phone" && !smsReady()) return {error:"Text verification is currently unavailable."};
     if (value === owner.email.toLowerCase() || (kind === "phone" && value === normalizeMethod("phone", owner.phone ?? ""))) {
       return {error:"That’s already a primary contact on this account."};
+    }
+    if (kind === "phone" && !smsReady()) {
+      const {data, error} = await getServiceSupabase().rpc("request_realtor_phone", {
+        p_org: owner.organizationId, p_owner: owner.userId, p_phone: value,
+      });
+      if (error) return unavailable;
+      if (data === "existing") return {error:"You can already sign in with that number."};
+      if (data === "limited") return {error:"Too many requests. Please try again in an hour."};
+      if (data === "full") return {error:"Remove an unused contact or cancel a request before adding another."};
+      if (data !== "requested" && data !== "pending") return unavailable;
+      revalidatePath("/portal/account");
+      revalidatePath("/admin/realtors");
+      return {success: data === "pending" ? "That number is already awaiting review." :
+        "Request sent. Keep using your current sign-in until we confirm the new number with you."};
     }
     const challenge = await startVerification(owner, kind, value, type !== "notifications");
     if (!challenge) return {error:"We couldn’t send a code. Wait a minute before trying again or contact our team."};

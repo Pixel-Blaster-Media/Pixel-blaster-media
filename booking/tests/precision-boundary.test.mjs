@@ -57,6 +57,17 @@ test('booking access changes preserve every other byte from the published releas
       execFileSync('git',['show',`ee62ee5c5f8da0359f3956476a21ee2bb791ab91:booking/${file}`],{cwd,encoding:'utf8'}),file);
   }
 });
+test('phone requests preserve every other byte of the realtor search and profile list', () => {
+  const file = 'app/admin/realtors/page.tsx';
+  const cwd = new URL('..', import.meta.url);
+  let source = readFileSync(new URL(file, cwd), 'utf8');
+  const delta = JSON.parse(readFileSync(new URL('./helpers/realtor-phone-inbox-ui-delta.json', import.meta.url), 'utf8'));
+  for (const [addition, previous] of delta) {
+    assert.equal(source.split(addition).length, 2);
+    source = source.replace(addition, () => previous);
+  }
+  assert.equal(source, execFileSync('git',['show','9e1cdbf3331e5a2f6993ea419b093c968710bcdf:booking/'+file],{cwd,encoding:'utf8'}));
+});
 test('historical skin changes remain exact after bounded finals UI and OTP lifecycle slices', () => {
   const cwd = new URL('..', import.meta.url);
   const files = execFileSync('git', ['diff', '--name-only', base, '--', '*.tsx'], { cwd, encoding: 'utf8' }).trim().split('\n');
@@ -89,6 +100,8 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f=>!studioWorkspacePaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingAuditUiPaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingDesignUiPaths.includes(f) || Object.hasOwn(changes,f))
+    // Admin phone review has its own exact page comparison and separate action tests.
+    .filter(f => !['app/admin/realtors/page.tsx', 'app/admin/realtors/PhoneRequests.tsx'].includes(f))
     // New account management and the separately pinned admin contact description.
     .filter(f => !['app/portal/account/page.tsx', 'app/portal/account/ContactForm.tsx',
       'app/admin/realtors/RealtorProfileCard.tsx'].includes(f))

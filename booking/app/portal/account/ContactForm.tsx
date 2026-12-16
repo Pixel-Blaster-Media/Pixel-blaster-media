@@ -19,13 +19,16 @@ function Feedback({state}: {state: MethodState}) {
     state.success ? <p role="status" className="text-sm font-semibold">{state.success}</p> : null;
 }
 
-export function AddContact({phoneEnabled, preferences}: {phoneEnabled: boolean; preferences:boolean}) {
+type ContactOptions = { phoneMode: "sms" | "review" | "off"; preferences: boolean };
+
+export function AddContact({phoneMode, preferences}: ContactOptions) {
   const [version, setVersion] = useState(0);
-  return <Enrollment key={version} phoneEnabled={phoneEnabled} preferences={preferences} restart={() => setVersion(version + 1)} />;
+  return <Enrollment key={version} phoneMode={phoneMode} preferences={preferences} restart={() => setVersion(version + 1)} />;
 }
 
-function Enrollment({phoneEnabled, preferences, restart}: {phoneEnabled:boolean; preferences:boolean; restart:()=>void}) {
+function Enrollment({phoneMode, preferences, restart}: ContactOptions & {restart:()=>void}) {
   const [kind, setKind] = useState("email");
+  const manual = kind === "phone" && phoneMode === "review";
   const [value, setValue] = useState("");
   const [state, action, pending] = useActionState(changeMethod, {});
   if (state.challenge) return <form action={action} className="space-y-4">
@@ -49,21 +52,49 @@ function Enrollment({phoneEnabled, preferences, restart}: {phoneEnabled:boolean;
       <select className={input} name="kind" value={kind} disabled={pending}
         onChange={e => { setKind(e.target.value); setValue(""); }}>
         <option value="email">Sign-in email</option>
-        <option value="phone" disabled={!phoneEnabled}>Sign-in phone</option>
+        <option value="phone" disabled={phoneMode === "off"}>Sign-in phone</option>
         {preferences && <option value="notifications">Notification email only</option>}
       </select>
     </label>
-    <p className={hint}>{kind === "notifications" ? "For receiving messages only. This address won’t allow sign-in or password resets." :
+    <p className={hint}>{manual ?
+      "Enter a number you control. We’ll confirm it with you before you can use it with your existing password. Your primary number stays the same." :
+      kind === "notifications" ? "For receiving messages only. This address won’t allow sign-in or password resets." :
       "Use a contact you control. Once verified, it works with your existing password."}</p>
-    {!phoneEnabled && <p className={hint}>Text verification is currently unavailable. Your existing sign-in methods still work.</p>}
-    <label className="block text-sm font-medium">{kind === "phone" ? "Mobile number" : "Email address"}
+    <label className="block text-sm font-medium">{kind === "phone" ? "Additional phone number" : "Email address"}
       <input className={input} name="identifier" type={kind === "phone" ? "tel" : "email"} autoComplete="off"
         maxLength={254} required value={value} readOnly={pending} onChange={e=>setValue(e.target.value)} />
     </label>
     <CurrentPassword />
     <Feedback state={state} />
-    <button type="submit" className={button} disabled={pending}>{pending ? "Sending…" : "Send verification code"}</button>
+    <button type="submit" className={button} disabled={pending}>{pending ? "Sending…" : manual ? "Request approval" : "Send verification code"}</button>
   </form>;
+}
+
+export function PhoneRequest({id, phone, declined}: {id: string; phone: string; declined: boolean}) {
+  const [state, action, pending] = useActionState(changeMethod, {});
+  const label = declined ? "Dismiss" : "Cancel request";
+  return <div className="pt-4">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="font-medium">{phone.replace(/(\d{3})(\d{3})(\d{4})/, "($1) $2-$3")}</span>
+      <span className="rounded-full bg-realtor-primary/10 px-3 py-1 text-xs font-semibold">
+        {declined ? "Declined" : "Pending approval"}
+      </span>
+    </div>
+    <p className={hint}>{declined ? "This number wasn’t added. Check the number or contact us for help." :
+      "We’ll confirm this number with you. It can’t be used for sign-in yet."}</p>
+    <details>
+      <summary className="cursor-pointer py-3 text-sm underline text-realtor-primary-dark">
+        {label}<span className="sr-only"> for {phone}</span>
+      </summary>
+      <form action={action} className="space-y-3 pb-3">
+        <input type="hidden" name="action" value="cancel-phone" />
+        <input type="hidden" name="id" value={id} />
+        <CurrentPassword />
+        <Feedback state={state} />
+        <button className={button} disabled={pending}>{pending ? "Updating…" : declined ? "Confirm dismissal" : "Confirm cancellation"}</button>
+      </form>
+    </details>
+  </div>;
 }
 
 export function RemoveContact({id, name}: {id:string; name:string}) {
@@ -71,7 +102,7 @@ export function RemoveContact({id, name}: {id:string; name:string}) {
   return <details>
     <summary className="cursor-pointer text-sm underline py-3 text-realtor-primary-dark">Remove<span className="sr-only"> {name}</span></summary>
     <form action={action} className="space-y-3 pb-3">
-      <p className={hint}>Removing this contact also returns any email preferences that use it to your primary inbox.</p>
+      <p className={hint}>{name.includes("@") ? "Removing this contact also returns any email preferences that use it to your primary inbox." : "You’ll no longer be able to sign in with this number. Your primary contact stays the same."}</p>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="action" value="remove" />
       <CurrentPassword />
