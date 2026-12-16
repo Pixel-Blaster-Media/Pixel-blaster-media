@@ -434,7 +434,19 @@ body:has(.pbm-mast) :is(.site-header,.site-footer){display:none}
 }
 .pbm-step-title h1 em {font-family:"Times New Roman",Times,serif;letter-spacing:-.065em}
 .pbm-step-title>p {max-width:70ch;line-height:1.55}
-.pbm-welcome {display:block;font-size:18px;font-weight:500;color:var(--realtor-text);margin-bottom:4px}
+/* The browser restores the review scroll position after verified sign-in. */
+.pbm-welcome {
+  position:fixed;z-index:250;inset:max(16px,env(safe-area-inset-top)) 0 auto;
+  width:fit-content;max-width:calc(100vw - 32px);margin:auto;padding:14px 24px;
+  color:white;background:var(--realtor-primary);border-left:3px solid var(--pixel-accent);
+  box-shadow:0 6px 28px #0002;font-size:17px;font-weight:500;overflow-wrap:anywhere;
+  pointer-events:none;animation:pbm-greeting 3.5s ease-in both
+}
+@keyframes pbm-greeting {
+  0%,88% {opacity:1;visibility:visible}
+  100% {opacity:0;visibility:hidden}
+}
+@media(prefers-reduced-motion:reduce){.pbm-welcome {animation-timing-function:step-end}}
 .booking-refresh:has(.pbm-mast) :is(.realtor-elevated-panel,.realtor-green-panel,.realtor-warm-panel,.pbm-total) {
   border:1px solid var(--realtor-border);background:#fff;box-shadow:none;border-radius:0
 }
