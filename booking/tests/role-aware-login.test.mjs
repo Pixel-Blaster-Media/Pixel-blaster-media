@@ -387,10 +387,10 @@ test("trusted provisioning runs when Supabase applies protected app metadata", (
 });
 
 test("existing Auth identities cannot be moved or reactivated across tenants", () => {
-  const calendarProvisioning = calendarAction.slice(
-    calendarAction.indexOf("async function findOrCreateRealtor"),
-    calendarAction.indexOf("async function findOrCreateProperty"),
-  );
+  const start = calendarAction.indexOf("async function findOrCreateRealtor");
+  const end = calendarAction.indexOf("function combineWarnings(", start);
+  assert.ok(start >= 0 && end > start, "realtor provisioning helper must be present");
+  const calendarProvisioning = calendarAction.slice(start, end);
   assert.doesNotMatch(calendarProvisioning, /listUsers/);
   assert.match(calendarProvisioning, /profile\.organization_id !== args\.organizationId/);
   assert.match(calendarProvisioning, /profile\.role !== "realtor"/);

@@ -193,12 +193,39 @@ export async function getGoogleCalendarClients(
     if (scope?.blockAvailability) throw new Error("Google Calendar configuration is unavailable");
     return [];
   }
-  const tokenSource = rows.find((row) => row.write_bookings) ?? rows[0];
-  const primaryTokenSource = await getGoogleCalendarConnection({
+  // Each organization has at most one write target. A filter may have
+  // excluded that row, in which case its shared token is still needed.
+  const primary = rows.find((row) => row.write_bookings);
+  const filtered = scope?.blockAvailability !== undefined || scope?.showOnAdminCalendar !== undefined;
+  const tokenSource = primary ?? (filtered ? await getGoogleCalendarConnection({
     organizationId: organizationId(scope),
-  });
-  const sharedTokenSource = primaryTokenSource ?? tokenSource;
-  if (!sharedTokenSource) return [];
+  }) : null) ?? rows[0];
+  return clientsForRows(rows, tokenSource, clientId, clientSecret);
+}
+
+/** One request-scoped read for the sidebar and visible calendars. Keep the
+ * connection rows on the server, including the primary if it's hidden. */
+export async function loadAdminCalendarConnections(organizationId: string) {
+  const rows = await getGoogleCalendarConnections({ organizationId });
+  return {
+    sources: rows.map(calendarSourceFromRow),
+    async visibleClients(): Promise<GoogleCalendarClient[]> {
+      const visible = rows.filter((row) => row.show_on_admin_calendar === true);
+      const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env;
+      if (!visible.length) return [];
+      if (!clientId || !clientSecret) throw new Error("Google Calendar configuration is unavailable");
+      const tokenSource = rows.find((row) => row.write_bookings) ?? visible[0];
+      return clientsForRows(visible, tokenSource, clientId, clientSecret);
+    },
+  };
+}
+
+async function clientsForRows(
+  rows: ConnectionRow[],
+  sharedTokenSource: ConnectionRow,
+  clientId: string,
+  clientSecret: string,
+): Promise<GoogleCalendarClient[]> {
   const sharedAccessToken = await ensureAccessToken(
     sharedTokenSource,
     clientId,

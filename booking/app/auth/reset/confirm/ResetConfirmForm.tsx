@@ -25,7 +25,7 @@ export default function ResetConfirmForm() {
           autoComplete="new-password"
           className={
             "mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 " +
-            (state?.error ? "border-red-400/60" : "border-realtor-primary/15")
+            (state?.error ? "border-red-400/60" : "realtor-field")
           }
         />
       </label>
@@ -42,7 +42,7 @@ export default function ResetConfirmForm() {
           autoComplete="new-password"
           className={
             "mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 " +
-            (state?.error ? "border-red-400/60" : "border-realtor-primary/15")
+            (state?.error ? "border-red-400/60" : "realtor-field")
           }
         />
       </label>

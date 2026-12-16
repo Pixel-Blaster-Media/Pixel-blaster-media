@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { prioritizeActiveJobs } from "../app/admin/bookings/active-jobs.ts";
 import {
   findCommonPackageLines,
   withoutCommonPackageLines,
@@ -33,8 +32,8 @@ const bookingsSource = await readFile(
   "utf8",
 );
 const layoutSource = await readFile(new URL("../app/layout.tsx", import.meta.url), "utf8");
-const bottomNavSource = await readFile(
-  new URL("../app/admin/AdminBottomNav.tsx", import.meta.url),
+const workspaceSource = await readFile(
+  new URL("../app/admin/AdminWorkspace.tsx", import.meta.url),
   "utf8",
 );
 
@@ -98,21 +97,14 @@ test("confirmation presents the booking summary before optional recommendations"
   assert.ok(summary >= 0 && upsell > summary, "summary should appear before upsells");
 });
 
-test("active jobs include unscheduled requested work and call it out", () => {
-  const active = prioritizeActiveJobs([
-    { id: "scheduled", status: "confirmed", scheduled_at: "2026-07-18T14:00:00Z" },
-    { id: "complete", status: "delivered", scheduled_at: "2026-07-10T14:00:00Z" },
-    { id: "unscheduled", status: "requested", scheduled_at: null },
-    { id: "editing", status: "editing", scheduled_at: "2026-06-01T14:00:00Z" },
-  ]);
-  assert.deepEqual(active.map((job) => job.id), [
-    "unscheduled",
-    "scheduled",
-    "editing",
-  ]);
+// tests/postgres/tenant-search-order.sql checks the actual active queue and pagination.
+test("bookings use the active search by default and flag unscheduled work", () => {
+  assert.match(bookingsSource, /FILTERS\.find[\s\S]*?\?\?\s*"active"/);
+  assert.match(bookingsSource, /p_filter: filter/);
+  assert.match(bookingsSource, /rpc\("admin_booking_search", args/);
   assert.match(bookingsSource, /Needs scheduling/);
   assert.match(bookingsSource, /title="Bookings"/);
-  assert.match(bottomNavSource, /label: "Jobs"/);
+  assert.match(workspaceSource, /href: "\/admin\/bookings", label: "Bookings"/);
 });
 
 test("mobile avatar menu contains secondary tools rather than duplicated primary tabs", () => {

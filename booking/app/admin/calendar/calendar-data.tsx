@@ -15,8 +15,7 @@ import {
   totalDurationMinutes,
 } from "@/lib/booking/services";
 import {
-  getGoogleCalendarClients,
-  getGoogleCalendarSources,
+  loadAdminCalendarConnections,
   type GoogleCalendarSource,
   type GoogleCalendarEvent,
 } from "@/lib/integrations/google-calendar/client";
@@ -164,19 +163,31 @@ export async function loadCalendarWeek(params: { week?: string; q?: string }) {
   const rangeEnd = broadUtcDate(weekEnd, 1);
 
   const supabase = await getServerSupabase();
-  const [bookingsRes, blocksRes, hoursRes, catalog] = await Promise.all([
-    supabase
-      .from("bookings")
-      .select(
-        "id, lifecycle_version, status, scheduled_at, scheduled_ends_at, vendor_only, google_calendar_event_id, quickbooks_invoice_id, suppress_realtor_notifications, services, add_ons, square_footage, unit_number, is_vacant, include_basement, basement_duration_minutes, booking_line_items(catalog_item_id,unit_price_cents,unit_duration_minutes,quantity), client_notes, properties(street_address, city, province, postal_code, notes), profiles(full_name, email, phone, brokerage, internal_notes)",
-      )
-      .eq("organization_id", admin.organizationId)
-      .not("scheduled_at", "is", null)
-      .gte("scheduled_at", rangeStart.toISOString())
-      .lt("scheduled_at", rangeEnd.toISOString())
-      .neq("status", "cancelled")
-      .order("scheduled_at", { ascending: true })
-      .returns<BookingRow[]>(),
+  // Only the notes depend on the booking IDs. Let the other reads, including
+  // Google events, run alongside them after the admin has been verified.
+  const bookingsAndNotes = supabase
+    .from("bookings")
+    .select(
+      "id, lifecycle_version, status, scheduled_at, scheduled_ends_at, vendor_only, google_calendar_event_id, quickbooks_invoice_id, suppress_realtor_notifications, services, add_ons, square_footage, unit_number, is_vacant, include_basement, basement_duration_minutes, booking_line_items(catalog_item_id,unit_price_cents,unit_duration_minutes,quantity), client_notes, properties(street_address, city, province, postal_code, notes), profiles(full_name, email, phone, brokerage, internal_notes)",
+    )
+    .eq("organization_id", admin.organizationId)
+    .not("scheduled_at", "is", null)
+    .gte("scheduled_at", rangeStart.toISOString())
+    .lt("scheduled_at", rangeEnd.toISOString())
+    .neq("status", "cancelled")
+    .order("scheduled_at", { ascending: true })
+    .returns<BookingRow[]>()
+    .then(async (result) => ({
+      bookingsRes: result,
+      privateNotesByBooking: await loadBookingInternalNotes({
+        organizationId: admin.organizationId,
+        actorId: admin.userId,
+        bookingIds: (result.data ?? []).map((booking) => booking.id),
+      }),
+    }));
+
+  const [{ bookingsRes, privateNotesByBooking }, blocksRes, hoursRes, catalog, googleResult] = await Promise.all([
+    bookingsAndNotes,
     supabase
       .from("calendar_blocks")
       .select("id, starts_at, ends_at, label")
@@ -191,6 +202,11 @@ export async function loadCalendarWeek(params: { week?: string; q?: string }) {
       .eq("organization_id", admin.organizationId)
       .returns<BusinessHoursRow[]>(),
     getFullCatalog({ organizationId: admin.organizationId }),
+    fetchGoogleEventsBestEffort({
+      organizationId: admin.organizationId,
+      from: rangeStart,
+      to: rangeEnd,
+    }),
   ]);
   const databaseLoadFailed = Boolean(
     bookingsRes.error || blocksRes.error || hoursRes.error,
@@ -198,20 +214,7 @@ export async function loadCalendarWeek(params: { week?: string; q?: string }) {
   if (databaseLoadFailed) {
     console.error("[admin-calendar] database load failed");
   }
-  const privateNotesByBooking = await loadBookingInternalNotes({
-    organizationId: admin.organizationId,
-    actorId: admin.userId,
-    bookingIds: (bookingsRes.data ?? []).map((booking) => booking.id),
-  });
-  const calendarSources = await getGoogleCalendarSources({
-    organizationId: admin.organizationId,
-  });
-  const googleResult = await fetchGoogleEventsBestEffort({
-    organizationId: admin.organizationId,
-    from: rangeStart,
-    to: rangeEnd,
-  });
-  const googleEvents = googleResult.events;
+  const { events: googleEvents, sources: calendarSources } = googleResult;
   const googleEventsById = new Map(
     googleEvents
       .filter((event) => event.writeBookings)
@@ -776,12 +779,12 @@ async function fetchGoogleEventsBestEffort({
   organizationId: string;
   from: Date;
   to: Date;
-}): Promise<{ events: DisplayGoogleEvent[]; hadError: boolean }> {
+}): Promise<{ events: DisplayGoogleEvent[]; sources: GoogleCalendarSource[]; hadError: boolean }> {
+  let sources: GoogleCalendarSource[] = [];
   try {
-    const clients = await getGoogleCalendarClients({
-      organizationId,
-      showOnAdminCalendar: true,
-    });
+    const connections = await loadAdminCalendarConnections(organizationId);
+    sources = connections.sources;
+    const clients = await connections.visibleClients();
     const settledGroups = await Promise.allSettled(
       clients.map(async (client) => {
         const events = await client.getEvents(from, to);
@@ -804,10 +807,10 @@ async function fetchGoogleEventsBestEffort({
         console.warn("[admin-calendar] google calendar source failed");
       }
     }
-    return { events, hadError };
+    return { events, sources, hadError };
   } catch {
     console.warn("[admin-calendar] google events fetch failed");
-    return { events: [], hadError: true };
+    return { events: [], sources, hadError: true };
   }
 }
 
@@ -835,40 +838,6 @@ function broadUtcDate(key: string, offsetDays: number): Date {
   const date = dateFromKey(key);
   date.setUTCDate(date.getUTCDate() + offsetDays);
   return date;
-}
-
-function formatWeekRange(key: string): string {
-  const start = dateFromKey(key);
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 6);
-  const month = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    month: "long",
-  });
-  const startMonth = month.format(start);
-  const endMonth = month.format(end);
-  const year = end.getUTCFullYear();
-
-  return startMonth === endMonth
-    ? `${startMonth} ${start.getUTCDate()}-${end.getUTCDate()}, ${year}`
-    : `${startMonth} ${start.getUTCDate()}-${endMonth} ${end.getUTCDate()}, ${year}`;
-}
-
-function formatCompactWeekRange(key: string): string {
-  const start = dateFromKey(key);
-  const end = new Date(start);
-  end.setUTCDate(start.getUTCDate() + 6);
-  const month = new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    month: "short",
-  });
-  const startMonth = month.format(start);
-  const endMonth = month.format(end);
-  const year = end.getUTCFullYear();
-
-  return startMonth === endMonth
-    ? `${startMonth} ${start.getUTCDate()}–${end.getUTCDate()}, ${year}`
-    : `${startMonth} ${start.getUTCDate()}–${endMonth} ${end.getUTCDate()}, ${year}`;
 }
 
 function timeToMinutes(value: string): number {

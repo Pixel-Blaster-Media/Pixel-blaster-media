@@ -12,6 +12,7 @@ export default function ReturningClient({ draft, org, initialLogin }: {
   initialLogin: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [identifier, setIdentifier] = useState("");
   const [login, setLogin] = useState("");
   const [result, signIn, pending] = useActionState(signInForBooking, null);
   const router = useRouter();
@@ -28,15 +29,27 @@ export default function ReturningClient({ draft, org, initialLogin }: {
   }, [router]);
 
   return (
-    <div className="realtor-warm-panel rounded-3xl p-4 md:p-5">
+    <div className="realtor-warm-panel pbm-returning rounded-3xl p-4 md:p-5">
       <p className="font-semibold text-realtor-text">Booked with us before?</p>
       <p className="mt-1 text-sm text-realtor-muted">
         Sign in with your phone or email and password to use your saved details.
       </p>
-      <button type="button" className="mt-3 min-h-12 w-full rounded-full bg-realtor-primary px-4 py-3 text-sm font-semibold text-white"
-        onClick={() => { setLogin(initialLogin); dialog.current?.showModal(); }}>
-        Sign in &amp; use my details
-      </button>
+      <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={event => {
+        event.preventDefault();
+        const value = identifier.trim() || initialLogin;
+        setLogin(value);
+        dialog.current?.showModal();
+        dialog.current?.querySelector<HTMLInputElement>(value ? "[name=login_password]" : "[name=login]")?.focus();
+      }}>
+        <label className="min-w-0 flex-auto text-sm">
+          Phone number or email
+          <input className={fieldStyle} type="text" autoComplete="username" autoCapitalize="none"
+            maxLength={254} placeholder="(905) 555-0123" value={identifier} onChange={event => setIdentifier(event.target.value)}/>
+        </label>
+        <button type="submit" className="min-h-12 grow rounded-full bg-realtor-primary px-4 py-3 text-sm font-semibold text-white">
+          Sign in &amp; use my details
+        </button>
+      </form>
       <dialog ref={dialog} aria-labelledby="booking-sign-in" className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl bg-realtor-surface p-5 text-realtor-text shadow-xl backdrop:bg-black/40"
         onClose={event => event.currentTarget.querySelector("form")?.reset()}>
         <form action={signIn} className="space-y-4">

@@ -1,4 +1,4 @@
-const CACHE_NAME = "pixel-booking-shell-v1";
+const CACHE_NAME = "pixel-booking-shell-81dfbf23898e";
 const SHELL_ASSETS = [
   "/offline.html",
   "/manifest.webmanifest",

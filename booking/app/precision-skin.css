@@ -1,6 +1,5 @@
-/* Application-only precision skin. Marketing, auth and public listing websites
-   do not opt in. Keep this after globals.css: it replaces presentation, not the
-   calendar grid, source colors, status pills, action visibility or dock model. */
+/* Shared booking, account, portal and admin presentation. Marketing and
+   public listing sites stay independent. Keep status and calendar rules scoped. */
 
 /* Shoot workspace: presentation only. Theme-owner tokens remain authoritative;
    no lifecycle, source, readiness or action visibility selectors. */
@@ -132,14 +131,14 @@
    connected-calendar source colors remain authoritative and unchanged. */
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-confirmed,
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-drag {
-  background-color: #e8f2ff;
-  border-color: #a7c9f4;
-  border-left-color: #0866d8;
-  color: #17324d;
+  background-color: #e7f2f2;
+  border-color: #8cbfc6;
+  border-left-color: var(--realtor-primary);
+  color: var(--realtor-text);
 }
 
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-confirmed:hover {
-  background-color: #dcebff;
+  background-color: #d9ecec;
 }
 
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-block {
@@ -154,31 +153,17 @@
 }
 
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-drag {
-  border-color: #0866d8;
-  --tw-ring-color: rgb(8 102 216 / 0.2);
-  --tw-shadow-color: rgb(23 50 77 / 0.2);
+  --tw-ring-color: rgb(var(--realtor-primary-rgb) / 0.2);
+  --tw-shadow-color: rgb(var(--realtor-text-rgb) / 0.2);
 }
 
 .pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-drag p {
-  color: #17324d;
+  color: var(--realtor-text);
 }
+
 body:has(.pixel-app-skin),
 .pixel-app-skin.realtor-theme,
 .pixel-app-skin .realtor-theme {
-  --realtor-bg: #f6f7f9;
-  --realtor-bg-rgb: 246 247 249;
-  --realtor-bg-soft: #eef1f6;
-  --realtor-bg-soft-rgb: 238 241 246;
-  --realtor-surface: #ffffff;
-  --realtor-surface-rgb: 255 255 255;
-  --realtor-surface-muted: #f3f5f8;
-  --realtor-surface-muted-rgb: 243 245 248;
-  --realtor-text: #202124;
-  --realtor-text-rgb: 32 33 36;
-  --realtor-muted: #59616e;
-  --realtor-muted-rgb: 89 97 110;
-  --realtor-border: #d5dbe4;
-  --realtor-shadow: 0 2px 8px rgb(32 33 36 / 0.04);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -188,12 +173,16 @@ body:has(.pixel-app-skin),
 body[data-pixel-default-palette="true"]:has(.pixel-app-skin),
 .pixel-app-skin[data-pixel-default-palette="true"],
 .pixel-app-skin [data-pixel-default-palette="true"] {
-  --realtor-primary: #0766d8 !important;
-  --realtor-primary-rgb: 7 102 216 !important;
-  --realtor-primary-light: #005abd !important;
-  --realtor-primary-light-rgb: 0 90 189 !important;
-  --realtor-primary-dark: #004fae !important;
-  --realtor-primary-dark-rgb: 0 79 174 !important;
+  --realtor-primary: var(--pixel-primary) !important;
+  --realtor-primary-rgb: var(--pixel-primary-rgb) !important;
+  --realtor-primary-light: var(--pixel-primary-light) !important;
+  --realtor-primary-light-rgb: var(--pixel-primary-light-rgb) !important;
+  --realtor-primary-dark: var(--pixel-primary-dark) !important;
+  --realtor-primary-dark-rgb: var(--pixel-primary-dark-rgb) !important;
+  /* The studio's own secondary colour still identifies requested shoots. */
+  --realtor-border: var(--pixel-border) !important;
+  --realtor-brand-color: var(--pixel-primary) !important;
+  --brand-glow: rgb(var(--pixel-primary-rgb) / 0.12) !important;
 }
 
 /* These two small captions lost contrast on the new tinted surfaces. Keep
@@ -205,18 +194,6 @@ body[data-pixel-default-palette="true"]:has(.pixel-app-skin),
 
 .pixel-app-skin .precision-template-caption {
   color: var(--realtor-primary-dark);
-}
-
-body.page-backdrop:has(.pixel-app-skin),
-.pixel-app-skin.realtor-backdrop {
-  background: var(--realtor-bg);
-  color: var(--realtor-text);
-}
-
-body:has(.pixel-app-skin) .site-header,
-body:has(.pixel-app-skin) .site-footer {
-  background: rgb(255 255 255 / 0.96);
-  border-color: var(--realtor-border);
 }
 
 .pixel-app-skin :is(.realtor-panel, .realtor-soft-panel, .realtor-elevated-panel, .realtor-warm-panel, .realtor-green-panel, .booking-hero, .booking-compact-header, .booking-media-panel) {
@@ -250,11 +227,11 @@ body:has(.pixel-app-skin) .site-footer {
   border-radius: 6px;
   border-color: #aeb9c8;
   background: var(--realtor-surface);
-  box-shadow: 0 2px 5px rgb(32 33 36 / 0.03);
+  box-shadow: 0 2px 5px rgb(var(--realtor-text-rgb) / 0.03);
 }
 
 .pixel-app-skin :is(.realtor-package-card, .realtor-service-tile, .realtor-choice):hover {
-  border-color: #687d98;
+  border-color: var(--realtor-primary);
   background: var(--realtor-surface);
   transform: none;
 }
@@ -309,4 +286,61 @@ body:has(.pixel-app-skin) .site-footer {
     animation: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Client and studio screens share the marketing site's paper, ink and display type. */
+body[data-pixel-default-palette="true"] :is(.pixel-app-skin.auth-earth,.pixel-app-skin.portal-layout),
+.pixel-app-skin.studio-workspace[data-pixel-default-palette="true"] {
+  font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  letter-spacing:-.015em;
+}
+body[data-pixel-default-palette="true"]:has(.pixel-app-skin.auth-earth,.pixel-app-skin.portal-layout) .site-header {
+  background:var(--pixel-primary-dark);color:white;border:none
+}
+body[data-pixel-default-palette="true"]:has(.pixel-app-skin.auth-earth,.pixel-app-skin.portal-layout) .site-header
+  :is(.site-brand-link span,.site-nav>a,.site-nav>form>button,.site-header-inner>div>button) {
+  color:#fff;font-weight:400
+}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth .realtor-elevated-panel,
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-package-card {
+  border-radius:0;box-shadow:none;border-color:var(--realtor-border)
+}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth :is(.realtor-field,button,input),
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] :is(a.bg-realtor-primary,button.bg-realtor-primary) {
+  border-radius:0;box-shadow:none;min-height:46px
+}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth h1,
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-theme>div h1,
+.pixel-app-skin.studio-workspace[data-pixel-default-palette="true"] [data-admin-page-heading] h1 {
+  font:400 clamp(36px,4.4vw,72px)/1.09 "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.062em
+}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth h1 {font-size:clamp(34px,3.8vw,48px)}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth>div {max-width:495px}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth header>p:first-child,
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-theme>div:has(h1)>div>p:first-child {
+  font:12px/1.4 monospace;letter-spacing:.08em;margin-bottom:14px
+}
+body[data-pixel-default-palette="true"] .pixel-app-skin.auth-earth header>p:first-child:before,
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-theme>div:has(h1)>div>p:first-child:before {
+  content:"——";color:var(--pixel-accent);margin-right:12px;letter-spacing:-.18em
+}
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-theme>div h1 em {
+  font-family:"Times New Roman",Times,serif;font-weight:400
+}
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-package-card {
+  background:transparent;border-width:0 0 1px
+}
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-package-card>div {padding-inline:0}
+.pixel-app-skin.portal-layout[data-pixel-default-palette="true"] .realtor-package-card>div>div:first-child>p:first-child {
+  font-weight:400;font-size:clamp(22px,1.75vw,30px);letter-spacing:-.04em
+}
+.pixel-app-skin.studio-workspace[data-pixel-default-palette="true"] .studio-stats dd {font-weight:400;letter-spacing:-.045em}
+.pixel-app-skin.studio-workspace[data-pixel-default-palette="true"] .studio-today-layout .realtor-elevated-panel {
+  border-radius:0;box-shadow:none;border-color:var(--realtor-border)
+}
+.pixel-app-skin .booking-refresh[data-pixel-default-palette="true"] [aria-labelledby="booking-confirmed-heading"] {
+  max-width:760px;margin-inline:auto;border-radius:0;box-shadow:none;background:var(--realtor-surface)
+}
+.pixel-app-skin .booking-refresh[data-pixel-default-palette="true"] #booking-confirmed-heading {
+  font:400 clamp(34px,4vw,62px)/1.04 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.06em
 }

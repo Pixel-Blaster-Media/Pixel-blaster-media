@@ -1,6 +1,5 @@
 export const MAX_CATALOG_VIDEO_BYTES = 1_000_000_000;
 export const CATALOG_VIDEO_MAX_SECONDS = 600;
-export const CATALOG_UPLOAD_WINDOW_MS = 6 * 60 * 60_000;
 export const CATALOG_UPLOAD_CHUNK_BYTES = 10 * 1024 * 1024;
 
 export function validCatalogUploadSize(size: unknown): size is number {

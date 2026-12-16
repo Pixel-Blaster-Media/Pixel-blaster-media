@@ -34,6 +34,14 @@ const session = { access_token: `${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:acto
 const committed = new Map();
 const forceSessionFailure = process.env.BOOKING_PROBE_SESSION_FAILURE === "1";
 let failSessionVerification = false;
+let portalState = 'ready';
+let bookingReads = 0;
+let websiteReads = 0;
+const timeline = [
+  // Created last, but scheduled earlier. This must never replace the displayed shoot.
+  {id:'00000000-0000-4000-8000-000000000299',status:'cancelled',scheduled_at:'2026-12-21T15:00:00Z',created_at:'2026-12-10T15:00:00Z'},
+  {id:bookingId,status:'confirmed',scheduled_at:'2026-12-23T15:00:00Z',created_at:'2026-12-08T15:00:00Z'},
+];
 let atomicCalls = 0, durableEffects = 0, passwordCalls = 0;
 const unexpected = [], pageErrors = [];
 const json = (response,status,data) => { response.writeHead(status, {'content-type':'application/json'}); response.end(JSON.stringify(data)); };
@@ -56,6 +64,37 @@ const transport = http.createServer(async (request,response) => {
     if (request.method === 'GET' && table === 'catalog_items') return json(response,200,[item,...auditCatalog(item)]);
     if (request.method === 'GET' && table === 'business_hours') return json(response,200,Array.from({length:7},(_,day_of_week)=>({day_of_week,start_time:'09:00:00',end_time:'17:00:00',enabled:true})));
     if (request.method === 'GET' && ['catalog_item_examples','catalog_item_example_placements','calendar_blocks','google_calendar_connection'].includes(table)) return json(response,200,[]);
+    if (request.method === 'GET' && table === 'properties' && !url.searchParams.has('id')) {
+      assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
+      assert.equal(url.searchParams.get('owner_id'),`eq.${actor}`);
+      assert.doesNotMatch(url.searchParams.get('select'), /services|add_ons|square_footage/);
+      const archived = url.searchParams.get('archived_at') === 'not.is.null';
+      if (portalState === 'unavailable') return json(response,503,{message:'Synthetic listing failure'});
+      if (portalState === 'empty') return json(response,200,[]);
+      return json(response,200,[{
+        id:propertyId,street_address:'456 Private Rebook Street',city:'Hamilton',postal_code:'L8P 4S8',
+        archived_at:archived ? timestamp : null,bookings:timeline,
+      }]);
+    }
+    if (request.method === 'GET' && table === 'deliverables') {
+      const isDetail = url.searchParams.get('select').includes('metadata');
+      assert.equal(url.searchParams.get('property_id'),isDetail ? `eq.${propertyId}` : `in.(${propertyId})`);
+      if (portalState === 'media-unavailable') return json(response,503,{message:'Synthetic preview failure'});
+      return json(response,200,[]);
+    }
+    if (request.method === 'GET' && table === 'listing_websites') {
+      assert.equal(url.searchParams.get('property_id'),`eq.${propertyId}`);
+      websiteReads++;
+      if (portalState === 'editor-unavailable') return json(response,500,{message:'Synthetic website read error'});
+      if (portalState === 'new-website') return json(response,200,null);
+      return json(response,200,{slug:'example',headline:'Previously saved headline',is_published:false});
+    }
+    if (request.method === 'GET' && table === 'properties' && url.searchParams.get('select').includes('bookings(')) {
+      assert.equal(url.searchParams.get('id'),`eq.${propertyId}`);
+      assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
+      if (portalState === 'detail-unavailable') return json(response,500,{message:'Synthetic property read error'});
+      return json(response,200,{id:propertyId,owner_id:actor,street_address:'456 Private Rebook Street',city:'Hamilton',postal_code:'L8P 4S8',bookings:[]});
+    }
     if (request.method === 'GET' && table === 'properties') {
       assert.equal(url.searchParams.get('id'),`eq.${propertyId}`);
       assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
@@ -68,6 +107,7 @@ const transport = http.createServer(async (request,response) => {
         assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
         assert.equal(url.searchParams.get('owner_id'),`eq.${actor}`);
         assert.equal(url.searchParams.get('id'),`eq.${bookingId}`);
+        bookingReads++;
         return json(response,200,{id:bookingId,services:['video_tour'],add_ons:[],square_footage:2400,unit_number:'4B'});
       }
       if (url.searchParams.has('public_request_id')) return json(response,200,committed.has(url.searchParams.get('public_request_id').slice(3)) ? {id:bookingId} : null);
@@ -123,6 +163,86 @@ try {
   page.on('pageerror',error=>pageErrors.push(error.message));
   let submitted;
   page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/book/confirm')submitted={url:request.url(),headers:request.headers(),body:request.postDataBuffer()};});
+  // Use real listing cards, including partial failures. A failed read is never
+  // presented as an empty account or a reason to place a duplicate order.
+  const portalUrls = [];
+  const trackUrl = r => portalUrls.push(new URL(r.url()));
+  page.on('request',trackUrl);
+  // A failed website read must never turn into an editable blank page.
+  const detail = '/portal/' + propertyId;
+  const editor = detail + '?tab=website';
+  portalState = 'editor-unavailable';
+  await page.goto(origin + editor);
+  const headline = page.locator('input[name="headline"]');
+  const save = page.getByRole('button',{name:'Save custom listing page'});
+  const retryDetail = page.getByRole('link',{name:'Retry',exact:true});
+  await save.or(retryDetail).first().waitFor();
+  assert.equal(await save.count(),0,'editor must stay closed if existing content could not load');
+  assert.equal(await retryDetail.getAttribute('href'),editor);
+  portalState = 'ready';
+  await retryDetail.click();
+  await save.waitFor();
+  assert.equal(await headline.inputValue(),'Previously saved headline');
+  portalState = 'new-website';
+  await page.goto(origin + editor);
+  await save.waitFor();
+  assert.match(await headline.inputValue(),/456 Private Rebook Street/);
+  const priorReads = websiteReads;
+  for (const state of ['detail-unavailable','media-unavailable']) {
+    portalState = state;
+    await page.goto(origin + detail);
+    assert.equal(await retryDetail.getAttribute('href'),detail);
+    assert.equal(await page.getByText(/Photo downloads will appear/).count(),0);
+  }
+  portalState = 'ready';
+  await retryDetail.click();
+  await page.getByText(/Photo downloads will appear/).waitFor();
+  assert.equal(websiteReads,priorReads,'media view should not fetch editor settings');
+  for (const view of ['/portal', '/portal?archived=1']) {
+    portalState = 'unavailable';
+    await page.goto(origin + view);
+    const retry = page.getByRole('link',{name:'Retry',exact:true});
+    await retry.waitFor();
+    assert.equal(await retry.getAttribute('href'),view);
+    assert.doesNotMatch(await page.locator('main').innerText(),/Nothing here yet|Book a shoot|Archive is empty/);
+    portalState = 'ready';
+    await retry.click();
+    await page.getByText('456 Private Rebook Street',{exact:true}).waitFor();
+    assert.equal(new URL(page.url()).search,new URL(origin + view).search);
+  }
+  portalState = 'empty';
+  await page.goto(origin + '/portal');
+  await page.getByRole('heading',{name:'Your listings will appear here'}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Book a shoot',exact:true}).getAttribute('href'),'/portal/book');
+  portalState = 'media-unavailable';
+  await page.goto(origin + '/portal');
+  await page.getByText(/couldn’t load media previews/).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(),/Nothing delivered yet|after delivery/);
+  portalState = 'ready';
+  await page.goto(origin + '/portal');
+  const card = page.getByRole('article').filter({hasText:'456 Private Rebook Street'});
+  await card.waitFor();
+  assert.match(await card.innerText(), /Dec 23/);
+  assert.equal(bookingReads,0,'browsing the portal must not start a rebooking');
+  const posted = page.waitForRequest(r=>r.method()==='POST' && new URL(r.url()).pathname==='/book/rebook');
+  await card.getByRole('button',{name:'Book similar shoot',exact:true}).click();
+  const fields = new URLSearchParams((await posted).postData());
+  assert.deepEqual([...fields],[['property_id',propertyId],['booking_id',bookingId]]);
+  await page.waitForURL(/\/book\/property/);
+  await page.locator('input[name="address"]').waitFor();
+  assert.equal(new URL(page.url()).searchParams.get('services'),'video_tour');
+  assert.equal(await page.locator('input[name="sqft"]').inputValue(),'2400');
+  assert.equal(await page.locator('input[name="address"]').inputValue(),'456 Private Rebook Street');
+  assert.equal(bookingReads,1);
+  assert.equal(atomicCalls,0);
+  page.off('request',trackUrl);
+  for (const u of portalUrls) {
+    for (const key of ['street_address','address','city','postal_code','square_footage','unit_number','shoot_notes']) {
+      assert.ok(!u.searchParams.has(key),`unexpected ${key} on ${u.pathname}`);
+    }
+    assert.doesNotMatch(decodeURIComponent(u.search.replace(/\+/g,' ')),/456 Private Rebook Street|L8P 4S8/);
+  }
+  if (evidenceDir) await page.screenshot({path:resolve(evidenceDir,'portal-card-prefill.png'),fullPage:true});
   // Exercise the authenticated portal's REAL POST -> encrypted cookie -> wizard.
   await page.goto(`${origin}/portal/book?from_property=${propertyId}&from_booking=${bookingId}&address=OLD-URL-PRIVATE&shoot_notes=OLD-URL-SECRET`);
   await page.waitForURL(url=>url.pathname==='/portal/book'&&!url.searchParams.has('address'));
@@ -264,7 +384,7 @@ try {
     assert.doesNotMatch(serverLog, /PRIVATE-ACCESS-SENTINEL/);
     assert.deepEqual(pageErrors,[]);assert.deepEqual(unexpected,[]);
     if(evidenceDir)await page.screenshot({path:resolve(evidenceDir,'confirmed-after-reload.png'),fullPage:true});
-    console.log(JSON.stringify({passed:true,forceSessionFailure,wizardEdits:true,privatePortalRebooking:true,boundedRepeatedRebookCookies:true,expiredAnonymousRejectedBeforeEffects:true,anonymousSessionReceipt:true,expiredCommittedReplay:true,staleQuoteRejectedBeforeEffects:true,realPostRsc:true,confirmationSurvivesReload:true,privateDraftRemoved:true,replayAtomicCalls:atomicCalls,committedBookings:committed.size,durableEffects,pageErrors,unexpected}));
+    console.log(JSON.stringify({passed:true,forceSessionFailure,wizardEdits:true,privatePortalRebooking:true,portalCardPrefill:true,portalReadRecovery:true,savedListingRecovery:true,boundedRepeatedRebookCookies:true,expiredAnonymousRejectedBeforeEffects:true,anonymousSessionReceipt:true,expiredCommittedReplay:true,staleQuoteRejectedBeforeEffects:true,realPostRsc:true,confirmationSurvivesReload:true,privateDraftRemoved:true,replayAtomicCalls:atomicCalls,committedBookings:committed.size,durableEffects,pageErrors,unexpected}));
   }
 } catch(error) { if(evidenceDir)writeFileSync(resolve(evidenceDir,'server.log'),serverLog);throw error; }
 finally {

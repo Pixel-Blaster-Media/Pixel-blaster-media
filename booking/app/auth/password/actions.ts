@@ -33,6 +33,12 @@ export async function signInWithPassword(
     return { error: "Email and password are both required." };
   }
 
+  if (!email.includes("@") && next.startsWith("/auth/continue?audience=realtor&")) {
+    const { signInForPortalPhone } = await import("../../book/confirm/sign-in");
+    const phone = await signInForPortalPhone(email, password);
+    return phone.ok ? { redirectTo: next } : { error: phone.error };
+  }
+
   const signIn = await signInWithPasswordREST(email, password);
   if (!signIn.ok) {
     if (signIn.error === "invalid_credentials") {

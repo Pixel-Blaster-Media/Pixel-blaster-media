@@ -15,7 +15,6 @@ export default async function PortalBookRedirectPage({
 }) {
   const params = await searchParams;
   const user = await requireUser("/portal/book");
-  const organizationSlug = await getOrganizationSlug(user.organizationId);
   const propertyId = firstParam(params.from_property);
   const bookingId = firstParam(params.from_booking);
   if (propertyId) {
@@ -33,6 +32,7 @@ export default async function PortalBookRedirectPage({
     </main>;
   }
 
+  const organizationSlug = await getOrganizationSlug(user.organizationId);
   const next = new URLSearchParams();
   if (organizationSlug) next.set("org", organizationSlug);
   copyParam(params, next, "services", "services");

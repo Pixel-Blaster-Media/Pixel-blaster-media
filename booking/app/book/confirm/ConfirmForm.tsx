@@ -175,7 +175,7 @@ export default function ConfirmForm({
       {!profile && state.draftId && !formState?.verificationRequired && (
         <ReturningClient draft={state.draftId} org={state.organizationSlug ?? ""} initialLogin={email || phone} />
       )}
-      <form action={formAction} noValidate className="space-y-5">
+      <form action={formAction} noValidate className="space-y-5 pbm-contact-form">
         {formState?.errors || formState?.verificationRequired ? (
           <div
             ref={summary}

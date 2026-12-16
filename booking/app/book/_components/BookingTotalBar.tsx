@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
+import OrderCover from "../_editorial/OrderCover";
 import { bookingDurationMinutes, overageSummary, getCatalogItemPrice, type CatalogPricingItem } from "@/lib/booking/quote";
 export interface BookingTotalItem extends CatalogPricingItem {
   slug: string;
@@ -141,10 +142,22 @@ export default function BookingTotalBar({
   }
 
   return (
+    <>
+      {sticky && <aside className="pbm-recap" aria-label="Your shoot">
+        <OrderCover slug={selected[0].slug} title={selected[0].name} />
+        <div className="pbm-recap-lines">
+          <p>{formatMinutes(totalMinutes)} on site</p>
+          {rows.map(({ item, price }) => <p key={item.slug}>
+            <span>{item.name}</span><span>${(price.totalPriceCents / 100).toLocaleString("en-CA")}</span>
+          </p>)}
+          <p><span>Estimated total</span><strong>${(totalCents / 100).toLocaleString("en-CA")} CAD</strong></p>
+          <small>Pay after the shoot</small>
+        </div>
+      </aside>}
     <div
       className={
         (sticky ? "sticky bottom-[max(0px,env(safe-area-inset-bottom))] z-20 " : "") +
-        "precision-panel mt-5 rounded-2xl border border-realtor-primary/15 bg-realtor-surface/95 px-3 py-3 shadow-lg shadow-realtor-primary/5 backdrop-blur md:static md:rounded-3xl md:p-4"
+        "pbm-total precision-panel mt-5 rounded-2xl border border-realtor-primary/15 bg-realtor-surface/95 px-3 py-3 shadow-lg shadow-realtor-primary/5 backdrop-blur md:static md:rounded-3xl md:p-4"
       }
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -210,6 +223,7 @@ export default function BookingTotalBar({
         )}
       </div>
     </div>
+    </>
   );
 }
 

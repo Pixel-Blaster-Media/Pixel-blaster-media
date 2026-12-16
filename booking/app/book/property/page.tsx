@@ -10,6 +10,7 @@ import {
 } from "@/lib/booking/wizard-state";
 import { resolvePublicBookingOrganization } from "@/lib/organizations/public-booking";
 
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 import BookingBrandHeader, {
   BookingBrandFrame,
 } from "../_components/BookingBrandHeader";
@@ -53,10 +54,11 @@ export default async function BookStep2Page({
       <BookingBrandHeader organization={organization} compact />
       <Stepper current={2} state={scopedState} />
 
-      <section>
-        <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
-          Tell us about the property
-        </h1>
+      <section className="pbm-step-title">
+        {organization.id === DEFAULT_ORGANIZATION_ID ? <>
+          <h2>Tell us about the property</h2>
+          <h1>The <em>listing</em></h1>
+        </> : <h1 className="text-lg font-semibold text-realtor-text md:text-xl">Tell us about the property</h1>}
         <p className="mt-1 text-sm text-realtor-muted">
           Start typing — we&apos;ll suggest full addresses. Add unit /
           square footage and a couple of on-site details so we show up

@@ -9,6 +9,7 @@ import { signInWithPassword, type PasswordSignInState } from "./actions";
 const initial: PasswordSignInState | null = null;
 
 export default function PasswordSignInForm({ next }: { next?: string }) {
+  const realtor = next?.startsWith("/auth/continue?audience=realtor&");
   const [state, formAction] = useActionState(signInWithPassword, initial);
 
   useEffect(() => {
@@ -28,12 +29,14 @@ export default function PasswordSignInForm({ next }: { next?: string }) {
       <input type="hidden" name="next" value={next ?? "/admin"} />
       <label className="block">
         <span className="text-xs font-medium uppercase tracking-wider text-realtor-muted">
-          Email
+          {realtor ? "Phone number or email" : "Email"}
         </span>
         <input
-          type="email"
+          type={realtor ? "text" : "email"}
           name="email"
-          autoComplete="email"
+          autoComplete={realtor ? "username" : "email"}
+          autoCapitalize="none"
+          spellCheck={false}
           required
           className="realtor-field mt-1 min-h-11 w-full rounded-xl px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary"
         />
@@ -43,7 +46,7 @@ export default function PasswordSignInForm({ next }: { next?: string }) {
           <span>Password</span>
           <Link
             href="/auth/reset"
-            className="text-[11px] normal-case tracking-normal text-realtor-primary hover:underline"
+            className="-my-2 inline-flex min-h-11 items-center text-sm normal-case tracking-normal text-realtor-primary-dark underline underline-offset-2"
           >
             Forgot password?
           </Link>

@@ -1,0 +1,23 @@
+[
+  {
+    "title": "Products & places",
+    "photos": [
+      {
+        "id": "4",
+        "alt": "Colourful bitters bottles lined up on a wooden counter",
+        "width": 6000,
+        "height": 4000,
+        "src": "https://pixelblastermedia.com/assets/portfolio/bitters-bottles-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/bitters-bottles-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/bitters-bottles-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/bitters-bottles-1800.webp 1800w"
+      },
+      {
+        "id": "3",
+        "alt": "Two people talking at a bright hospitality counter",
+        "width": 6000,
+        "height": 3803,
+        "src": "https://pixelblastermedia.com/assets/portfolio/hospitality-counter-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/hospitality-counter-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/hospitality-counter-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/hospitality-counter-1800.webp 1800w"
+      }
+    ]
+  }
+]

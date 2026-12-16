@@ -28,7 +28,7 @@ export default function ResetRequestForm({
           autoComplete="email"
           className={
             "mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary " +
-            (state?.error ? "border-red-400/60" : "border-realtor-primary/15")
+            (state?.error ? "border-red-400/60" : "realtor-field")
           }
         />
       </label>

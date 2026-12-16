@@ -84,6 +84,7 @@ test('legacy rebook URLs strip private fields before explicit POST and never wri
   const tree=await f.page({searchParams:Promise.resolve({from_property:propertyId,from_booking:bookingId})});
   assert.doesNotMatch(JSON.stringify(tree),/street_address|shoot_notes|SECRET|Private Rebook/);
   assert.deepEqual(f.saved,[]);
+  assert.deepEqual(f.queries,[], 'legacy handoff needs no database reads before the POST');
 });
 
 test('ordinary portal booking forwards selections, never private data or an old time',async()=>{

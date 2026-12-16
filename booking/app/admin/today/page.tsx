@@ -712,13 +712,9 @@ function shootBriefItems(
     items.push(`${booking.profiles.delivery_cc_emails.length} saved CC email${booking.profiles.delivery_cc_emails.length === 1 ? "" : "s"} will be included on delivery.`);
   }
 
-  return items.slice(0, 6).length
+  return items.length
     ? items.slice(0, 6)
     : ["No special warnings. Confirm access, lights, lockbox, and any must-have rooms on arrival."];
-}
-
-function normalize(value: string | null | undefined): string {
-  return (value ?? "").trim().toLowerCase();
 }
 
 function localDateKey(date: Date): string {
@@ -741,15 +737,6 @@ function formatFullDate(date: Date): string {
     timeZone: BUSINESS_TZ,
     weekday: "long",
     month: "long",
-    day: "numeric",
-  }).format(date);
-}
-
-function formatCompactDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    weekday: "short",
-    month: "short",
     day: "numeric",
   }).format(date);
 }

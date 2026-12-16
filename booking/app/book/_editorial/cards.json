@@ -1,0 +1,66 @@
+{
+  "blue_print": {
+    "photo": "stone-timber-fireplace.webp",
+    "summary": "Photos, floor plans & iGUIDE 3D tour"
+  },
+  "social_media_special": {
+    "photo": "interior-pool-terrace.webp",
+    "summary": "Photos, iGUIDE, drone & a vertical reel"
+  },
+  "social_media_plus": {
+    "photo": "small-claremont-manor-11.webp",
+    "summary": "Photos, iGUIDE, drone & a full video tour"
+  },
+  "ultimate": {
+    "photo": "editorial-garden-home.webp",
+    "summary": "A full tour and vertical reel, plus photos, iGUIDE and drone"
+  },
+  "signature_property_campaign": {
+    "photo": "interior-french-doors.webp",
+    "summary": "Editorial photos, a cinematic film & a planned reel"
+  },
+  "residential_photography": {
+    "photo": "property-oak-kitchen-island.webp",
+    "summary": "Up to 50 photos and two virtual twilights"
+  },
+  "aerial_photography": {
+    "photo": "aerial-waterfront.jpg",
+    "summary": "Up to 25 drone photographs"
+  },
+  "iguide_measurements": {
+    "photo": "small-beverly-court-01.webp",
+    "summary": "3D tour, floor plans and room measurements"
+  },
+  "social_media_reel": {
+    "photo": "small-weirs-lane-04.webp",
+    "summary": "A vertical walkthrough or edited reel"
+  },
+  "video_tour": {
+    "photo": "small-claremont-manor-11.webp",
+    "summary": "A horizontal or vertical property film"
+  },
+  "interior_retakes": {
+    "photo": "interior-kitchen.webp",
+    "summary": "A return visit for interior photos"
+  },
+  "exterior_retakes": {
+    "photo": "editorial-garden-home.webp",
+    "summary": "A return visit for exterior photos"
+  },
+  "headshots": {
+    "photo": "small-portrait-seated-monochrome.webp",
+    "summary": "Professional portraits"
+  },
+  "on_camera": {
+    "photo": "small-portrait-seated-monochrome.webp",
+    "summary": "Appear in the intro, outro or walkthrough"
+  },
+  "site_plan": {
+    "photo": "small-beverly-court-01.webp",
+    "summary": "A site plan for your iGUIDE"
+  },
+  "aerial_add_on": {
+    "photo": "aerial-waterfront.jpg",
+    "summary": "Add drone stills to this shoot"
+  }
+}

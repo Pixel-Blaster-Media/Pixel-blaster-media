@@ -12,17 +12,20 @@ import { websiteGallery, type WebsiteGallery } from "@/lib/booking/website-galle
 import WebsiteGalleryDialog from "@/components/WebsiteGalleryDialog";
 import { getCatalogSampleGroups } from "@/lib/booking/catalog-sample-groups";
 import { coveredByPackage, distinctServices, isAddonEligible } from "@/lib/booking/catalog-rules";
+import Picker from "../_editorial/Picker";
 import BookingTotalBar from "./BookingTotalBar";
 import { packageDescriptionLines } from "./package-description";
 
 /** URL-driven selection, with independent native details and example accordions. */
 export default function PackageAccordion({
+  editorial = false,
   bundles,
   aLaCarte,
   addons,
   squareFootage,
   includeBasement,
 }: {
+  editorial?: boolean;
   bundles: CatalogItemDTO[];
   aLaCarte: CatalogItemDTO[];
   addons: CatalogItemDTO[];
@@ -122,6 +125,24 @@ export default function PackageAccordion({
   const continueHref = continueQuery
     ? `/book/property?${continueQuery}`
     : "/book/property";
+
+  if (editorial) {
+    return <div className="booking-refresh-picker">
+      <Picker bundles={bundles} singles={aLaCarte} extras={visibleAddons}
+        selected={[...selectedSlugs, ...selectedAddOnSlugs]} bundle={selectedBundle} sqft={squareFootage}
+        toggle={item => {
+          if (item.kind === "bundle") selectBundle(item.slug);
+          else if (item.kind === "addon") toggleAddon(item.slug);
+          else toggleALaCarte(item.slug);
+        }}
+        details={item => <PackageDetails item={item} expanded />}
+      />
+      <BookingTotalBar notice={selection?.notice} items={[...bundles, ...aLaCarte, ...addons]}
+        selectedSlugs={selectedSlugs} selectedAddOnSlugs={selectedAddOnSlugs} squareFootage={squareFootage}
+        includeBasement={includeBasement} href={continueHref} ctaLabel="Continue" selectionSummary
+        note={squareFootage ? undefined : "Pay after the shoot"} />
+    </div>;
+  }
 
   return (
     <div className="booking-refresh-picker">
@@ -282,7 +303,8 @@ type SampleView =
   | { kind: "video" | "tour"; src: string; title: string; orientation: string; external: string | undefined }
   | { kind: "photos"; photos: PhotoSample[]; index: number };
 
-function PackageDetails({ item, label = "Package details", desktopDefaultOpen = false }: {
+function PackageDetails({ item, label = "Package details", desktopDefaultOpen = false, expanded = false }: {
+  expanded?: boolean;
   item: CatalogItemDTO;
   label?: string;
   desktopDefaultOpen?: boolean;
@@ -388,7 +410,7 @@ function PackageDetails({ item, label = "Package details", desktopDefaultOpen = 
     {desktopDefaultOpen ? <>
       {disclosure("booking-refresh-details booking-refresh-details-desktop", true)}
       {disclosure("booking-refresh-details booking-refresh-details-mobile")}
-    </> : disclosure("booking-refresh-details")}
+    </> : disclosure("booking-refresh-details", expanded)}
     <dialog ref={player} className="booking-refresh-sample-dialog" aria-labelledby={playerTitle}
       onKeyDown={event => {
         if (view?.kind !== "photos" || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;

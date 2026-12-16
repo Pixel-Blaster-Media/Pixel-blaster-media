@@ -330,24 +330,43 @@ function overlapsAny(
  * day that contains `d`. We use the Intl API to avoid pulling in a
  * timezone library for this one-off conversion.
  */
-function startOfLocalDay(d: Date): Date {
+export function startOfLocalDay(d: Date): Date {
   const parts = tzParts(d);
   const iso = `${parts.year}-${parts.month}-${parts.day}T00:00:00`;
   return localToUtc(iso);
 }
 
-function nextLocalDay(d: Date): Date {
+export function nextLocalDay(d: Date): Date {
   const { year, month, day } = tzParts(d);
   const nextDate = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day) + 1));
   return localToUtc(`${nextDate.toISOString().slice(0, 10)}T00:00:00`);
 }
 
+const datePartsFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BUSINESS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const wallClockFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+const weekdayFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  weekday: "short",
+});
+
 function localDayOfWeek(localMidnightUtc: Date): number {
-  // Ask Intl for the weekday in the business timezone.
-  const weekday = new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    weekday: "short",
-  }).format(localMidnightUtc);
+  const weekday = weekdayFormatter.format(localMidnightUtc);
   return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[weekday] ?? 0;
 }
 
@@ -364,13 +383,7 @@ interface DateParts {
 }
 
 function tzParts(d: Date): DateParts {
-  const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BUSINESS_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const parts = fmt.formatToParts(d);
+  const parts = datePartsFormatter.formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return { year: get("year"), month: get("month"), day: get("day") };
 }
@@ -386,28 +399,18 @@ function localToUtc(isoNaive: string): Date {
   const naiveUtc = new Date(`${isoNaive}Z`);
   if (Number.isNaN(naiveUtc.getTime())) return new Date(Number.NaN);
 
-  const fmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  });
   const desiredWallClock = naiveUtc.getTime();
   let candidate = desiredWallClock;
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    const actualWallClock = wallClockAsUtc(fmt, new Date(candidate));
+    const actualWallClock = wallClockAsUtc(wallClockFormatter, new Date(candidate));
     const adjustment = desiredWallClock - actualWallClock;
     if (adjustment === 0) return new Date(candidate);
     candidate += adjustment;
   }
 
   // A local time inside the skipped spring-forward hour does not exist.
-  return wallClockAsUtc(fmt, new Date(candidate)) === desiredWallClock
+  return wallClockAsUtc(wallClockFormatter, new Date(candidate)) === desiredWallClock
     ? new Date(candidate)
     : new Date(Number.NaN);
 }

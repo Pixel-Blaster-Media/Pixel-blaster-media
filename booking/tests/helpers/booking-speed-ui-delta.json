@@ -1,0 +1,62 @@
+{
+  "app/book/schedule/page.tsx": [
+    [
+      "  // Compute slot duration from selected items (same logic as the\n  // unified action) so the grid only shows times that fit.\n  // Start the studio notice lookup alongside the catalog. Availability uses\n  // the same request-scoped read when computing the earliest opening.\n  const [catalog, noticeRequired] = await Promise.all([\n    getActiveCatalog({ organizationId: organization.id }),\n    requiresCustomerBookingNotice(organization.id),\n  ]);\n  if (needsCartReview(catalog, scopedState)) {\n    const review = serializeWizardState({ ...scopedState, slot: null });\n",
+      "  // Compute slot duration from selected items (same logic as the\n  // unified action) so the grid only shows times that fit.\n  const catalog = await getActiveCatalog({ organizationId: organization.id });\n  if (needsCartReview(catalog, scopedState)) {\n    const review = serializeWizardState({ ...scopedState, slot: null });\n"
+    ],
+    [
+      "    organizationId: organization.id,\n  });\n  const selectedSlot = daysOfSlots.some((day) => day.slots.some((slot) => slot.start === scopedState.slot))\n    ? scopedState.slot : null;\n",
+      "    organizationId: organization.id,\n  });\n  const noticeRequired = await requiresCustomerBookingNotice(organization.id);\n  const selectedSlot = daysOfSlots.some((day) => day.slots.some((slot) => slot.start === scopedState.slot))\n    ? scopedState.slot : null;\n"
+    ]
+  ],
+  "app/book/confirm/page.tsx": [
+    [
+      "  if (!c.step3) redirect(`/book/schedule?${serializeForRedirect(scopedState)}`);\n\n  const [profile, catalog] = await Promise.all([\n    loadSessionProfile(),\n    getActiveCatalog({ organizationId: organization.id }),\n  ]);\n\n  const bySlug = new Map<string, (typeof catalog.bundles)[number]>();\n",
+      "  if (!c.step3) redirect(`/book/schedule?${serializeForRedirect(scopedState)}`);\n\n  const profile = await loadSessionProfile();\n  const catalog = await getActiveCatalog({ organizationId: organization.id });\n\n  const bySlug = new Map<string, (typeof catalog.bundles)[number]>();\n"
+    ]
+  ],
+  "app/admin/calendar/calendar-data.tsx": [
+    [
+      "} from \"@/lib/booking/services\";\nimport {\n  loadAdminCalendarConnections,\n  type GoogleCalendarSource,\n  type GoogleCalendarEvent,\n",
+      "} from \"@/lib/booking/services\";\nimport {\n  getGoogleCalendarClients,\n  getGoogleCalendarSources,\n  type GoogleCalendarSource,\n  type GoogleCalendarEvent,\n"
+    ],
+    [
+      "\n  const supabase = await getServerSupabase();\n  // Only the notes depend on the booking IDs. Let the other reads, including\n  // Google events, run alongside them after the admin has been verified.\n  const bookingsAndNotes = supabase\n    .from(\"bookings\")\n    .select(\n      \"id, lifecycle_version, status, scheduled_at, scheduled_ends_at, vendor_only, google_calendar_event_id, quickbooks_invoice_id, suppress_realtor_notifications, services, add_ons, square_footage, unit_number, is_vacant, include_basement, basement_duration_minutes, booking_line_items(catalog_item_id,unit_price_cents,unit_duration_minutes,quantity), client_notes, properties(street_address, city, province, postal_code, notes), profiles(full_name, email, phone, brokerage, internal_notes)\",\n    )\n    .eq(\"organization_id\", admin.organizationId)\n    .not(\"scheduled_at\", \"is\", null)\n    .gte(\"scheduled_at\", rangeStart.toISOString())\n    .lt(\"scheduled_at\", rangeEnd.toISOString())\n    .neq(\"status\", \"cancelled\")\n    .order(\"scheduled_at\", { ascending: true })\n    .returns<BookingRow[]>()\n    .then(async (result) => ({\n      bookingsRes: result,\n      privateNotesByBooking: await loadBookingInternalNotes({\n        organizationId: admin.organizationId,\n        actorId: admin.userId,\n        bookingIds: (result.data ?? []).map((booking) => booking.id),\n      }),\n    }));\n\n  const [{ bookingsRes, privateNotesByBooking }, blocksRes, hoursRes, catalog, googleResult] = await Promise.all([\n    bookingsAndNotes,\n    supabase\n      .from(\"calendar_blocks\")\n",
+      "\n  const supabase = await getServerSupabase();\n  const [bookingsRes, blocksRes, hoursRes, catalog] = await Promise.all([\n    supabase\n      .from(\"bookings\")\n      .select(\n        \"id, lifecycle_version, status, scheduled_at, scheduled_ends_at, vendor_only, google_calendar_event_id, quickbooks_invoice_id, suppress_realtor_notifications, services, add_ons, square_footage, unit_number, is_vacant, include_basement, basement_duration_minutes, booking_line_items(catalog_item_id,unit_price_cents,unit_duration_minutes,quantity), client_notes, properties(street_address, city, province, postal_code, notes), profiles(full_name, email, phone, brokerage, internal_notes)\",\n      )\n      .eq(\"organization_id\", admin.organizationId)\n      .not(\"scheduled_at\", \"is\", null)\n      .gte(\"scheduled_at\", rangeStart.toISOString())\n      .lt(\"scheduled_at\", rangeEnd.toISOString())\n      .neq(\"status\", \"cancelled\")\n      .order(\"scheduled_at\", { ascending: true })\n      .returns<BookingRow[]>(),\n    supabase\n      .from(\"calendar_blocks\")\n"
+    ],
+    [
+      "      .returns<BusinessHoursRow[]>(),\n    getFullCatalog({ organizationId: admin.organizationId }),\n    fetchGoogleEventsBestEffort({\n      organizationId: admin.organizationId,\n      from: rangeStart,\n      to: rangeEnd,\n    }),\n  ]);\n  const databaseLoadFailed = Boolean(\n",
+      "      .returns<BusinessHoursRow[]>(),\n    getFullCatalog({ organizationId: admin.organizationId }),\n  ]);\n  const databaseLoadFailed = Boolean(\n"
+    ],
+    [
+      "    console.error(\"[admin-calendar] database load failed\");\n  }\n  const { events: googleEvents, sources: calendarSources } = googleResult;\n  const googleEventsById = new Map(\n    googleEvents\n",
+      "    console.error(\"[admin-calendar] database load failed\");\n  }\n  const privateNotesByBooking = await loadBookingInternalNotes({\n    organizationId: admin.organizationId,\n    actorId: admin.userId,\n    bookingIds: (bookingsRes.data ?? []).map((booking) => booking.id),\n  });\n  const calendarSources = await getGoogleCalendarSources({\n    organizationId: admin.organizationId,\n  });\n  const googleResult = await fetchGoogleEventsBestEffort({\n    organizationId: admin.organizationId,\n    from: rangeStart,\n    to: rangeEnd,\n  });\n  const googleEvents = googleResult.events;\n  const googleEventsById = new Map(\n    googleEvents\n"
+    ],
+    [
+      "  from: Date;\n  to: Date;\n}): Promise<{ events: DisplayGoogleEvent[]; sources: GoogleCalendarSource[]; hadError: boolean }> {\n  let sources: GoogleCalendarSource[] = [];\n  try {\n    const connections = await loadAdminCalendarConnections(organizationId);\n    sources = connections.sources;\n    const clients = await connections.visibleClients();\n    const settledGroups = await Promise.allSettled(\n      clients.map(async (client) => {\n",
+      "  from: Date;\n  to: Date;\n}): Promise<{ events: DisplayGoogleEvent[]; hadError: boolean }> {\n  try {\n    const clients = await getGoogleCalendarClients({\n      organizationId,\n      showOnAdminCalendar: true,\n    });\n    const settledGroups = await Promise.allSettled(\n      clients.map(async (client) => {\n"
+    ],
+    [
+      "      }\n    }\n    return { events, sources, hadError };\n  } catch {\n    console.warn(\"[admin-calendar] google events fetch failed\");\n    return { events: [], sources, hadError: true };\n  }\n}\n",
+      "      }\n    }\n    return { events, hadError };\n  } catch {\n    console.warn(\"[admin-calendar] google events fetch failed\");\n    return { events: [], hadError: true };\n  }\n}\n"
+    ]
+  ],
+  "app/admin/bookings/[id]/page.tsx": [
+    [
+      "import { getVendorInvitePanelData, loadVendorContacts } from \"@/lib/booking/vendor-invite-server\";\nimport Link from \"next/link\";\nimport LifecycleNotices, { loadLifecycleNotices } from \"./LifecycleNotices\";\nimport { notFound } from \"next/navigation\";\nimport type { ReactNode } from \"react\";\n",
+      "import { getVendorInvitePanelData, loadVendorContacts } from \"@/lib/booking/vendor-invite-server\";\nimport Link from \"next/link\";\nimport LifecycleNotices from \"./LifecycleNotices\";\nimport { notFound } from \"next/navigation\";\nimport type { ReactNode } from \"react\";\n"
+    ],
+    [
+      "  if (bookErr || !booking) notFound();\n\n  // Every read below depends on a verified booking, but not on another panel.\n  const [privateShootNotes, { data: deliveryNotification }, vendorContacts, vendorInvites, notices] =\n    await Promise.all([\n      activeTabId === \"details\" ? loadBookingInternalNote({\n        organizationId: admin.organizationId,\n        bookingId: booking.id,\n        actorId: admin.userId,\n      }) : { notes: null, revision: 0 },\n      activeTabId === \"delivery\" ? getServiceSupabase()\n        .from(\"booking_notifications\")\n        .select(\"sent_at\")\n        .eq(\"booking_id\", booking.id)\n        .eq(\"kind\", \"delivery_ready\")\n        .order(\"sent_at\", { ascending: false })\n        .limit(1)\n        .maybeSingle<BookingNotificationRow>() : { data: null },\n      loadVendorContacts(admin.organizationId),\n      getVendorInvitePanelData(admin.organizationId, booking).catch(() => null),\n      loadLifecycleNotices(booking.id),\n    ]);\n\n  const property = booking.properties;\n",
+      "  if (bookErr || !booking) notFound();\n\n  const privateShootNotes = activeTabId === \"details\" ? await loadBookingInternalNote({\n    organizationId: admin.organizationId,\n    bookingId: booking.id,\n    actorId: admin.userId,\n  }) : { notes: null, revision: 0 };\n\n  const { data: deliveryNotification } = activeTabId === \"delivery\" ? await getServiceSupabase()\n    .from(\"booking_notifications\")\n    .select(\"sent_at\")\n    .eq(\"booking_id\", booking.id)\n    .eq(\"kind\", \"delivery_ready\")\n    .order(\"sent_at\", { ascending: false })\n    .limit(1)\n    .maybeSingle<BookingNotificationRow>() : { data: null };\n\n  const property = booking.properties;\n"
+    ],
+    [
+      "      .filter((url): url is string => Boolean(url)),\n  );\n\n  return (\n",
+      "      .filter((url): url is string => Boolean(url)),\n  );\n\n  const [vendorContacts, vendorInvites] = await Promise.all([\n    loadVendorContacts(admin.organizationId),\n    getVendorInvitePanelData({ organizationId: admin.organizationId, bookingId: booking.id }).catch(() => null),\n  ]);\n\n  return (\n"
+    ],
+    [
+      "      </header>\n\n      <LifecycleNotices result={notices} />\n      {vendorInvites !== null && <VendorInvites bookingId={booking.id} contacts={vendorContacts ?? []}\n        invites={vendorInvites} canAdd={booking.status !== \"cancelled\" && Boolean(booking.scheduled_at && booking.scheduled_ends_at)} />}\n",
+      "      </header>\n\n      <LifecycleNotices bookingId={booking.id} />\n      {vendorInvites !== null && <VendorInvites bookingId={booking.id} contacts={vendorContacts ?? []}\n        invites={vendorInvites} canAdd={booking.status !== \"cancelled\" && Boolean(booking.scheduled_at && booking.scheduled_ends_at)} />}\n"
+    ]
+  ]
+}

@@ -1,6 +1,29 @@
 import "server-only";
 
-import { BUSINESS_TZ, listAvailableSlots } from "@/lib/booking/availability";
+import {
+  BUSINESS_TZ,
+  listAvailableSlots,
+  nextLocalDay,
+  startOfLocalDay,
+} from "@/lib/booking/availability";
+
+const dayFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  weekday: "long",
+  month: "short",
+  day: "numeric",
+});
+const timeFmt = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dayKeyFmt = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BUSINESS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 
 interface OrganizationScope {
   organizationId: string;
@@ -33,13 +56,19 @@ export async function loadSlotsForNextDays(
   days: number,
   scope?: OrganizationScope,
 ): Promise<SlotsByDay[]> {
-  const now = new Date();
-  const from = new Date(now);
-  from.setMinutes(0, 0, 0);
-  from.setHours(from.getHours() + 1);
+  // Round the instant to the next hour. Count business dates, not elapsed
+  // 24-hour periods or days in the host machine's timezone.
+  const from = new Date();
+  from.setUTCMinutes(0, 0, 0);
+  from.setUTCHours(from.getUTCHours() + 1);
 
-  const to = new Date(from);
-  to.setDate(to.getDate() + days);
+  const buckets = new Map<string, SlotsByDay>();
+  let to = startOfLocalDay(from);
+  for (let i = 0; i < days; i++) {
+    const dateKey = dayKeyFmt.format(to);
+    buckets.set(dateKey, { dateKey, dateLabel: dayFmt.format(to), slots: [] });
+    to = nextLocalDay(to);
+  }
 
   const slots = await listAvailableSlots({
     from,
@@ -49,34 +78,6 @@ export async function loadSlotsForNextDays(
     excludeBookingId: scope?.excludeBookingId,
     excludeGoogleEventId: scope?.excludeGoogleEventId,
   });
-
-  const dayFmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
-  const timeFmt = new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const dayKeyFmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BUSINESS_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-
-  const buckets = new Map<string, SlotsByDay>();
-  for (let i = 0; i < days; i++) {
-    const d = new Date(from);
-    d.setDate(d.getDate() + i);
-    const key = dayKeyFmt.format(d);
-    if (!buckets.has(key)) {
-      buckets.set(key, { dateKey: key, dateLabel: dayFmt.format(d), slots: [] });
-    }
-  }
 
   for (const s of slots) {
     const d = new Date(s.start);

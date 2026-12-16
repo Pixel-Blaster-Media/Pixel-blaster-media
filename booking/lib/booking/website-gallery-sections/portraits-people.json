@@ -1,0 +1,140 @@
+[
+  {
+    "title": "Portraits & teams",
+    "photos": [
+      {
+        "id": "63",
+        "alt": "A seated professional portrait beside a window",
+        "width": 4160,
+        "height": 6240,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-window-light-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-window-light-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-window-light-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-window-light-1800.webp 1800w"
+      },
+      {
+        "id": "60",
+        "alt": "A man standing at a desk in a warm, textured workspace",
+        "width": 6048,
+        "height": 4024,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-workspace-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-workspace-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-workspace-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-workspace-1800.webp 1800w"
+      },
+      {
+        "id": "49",
+        "alt": "A business team arranged across an outdoor terrace",
+        "width": 3144,
+        "height": 2096,
+        "src": "https://pixelblastermedia.com/assets/portfolio/team-outdoors-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/team-outdoors-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/team-outdoors-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/team-outdoors-1800.webp 1800w"
+      },
+      {
+        "id": "64",
+        "alt": "Two women seated together against a timber wall",
+        "width": 7008,
+        "height": 4672,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-pair-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-pair-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-pair-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-pair-1800.webp 1800w"
+      },
+      {
+        "id": "59",
+        "alt": "Two people standing together in a softly lit interior",
+        "width": 3783,
+        "height": 5674,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-standing-pair-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-standing-pair-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-standing-pair-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-standing-pair-1800.webp 1800w"
+      },
+      {
+        "id": "61",
+        "alt": "A seated portrait of a smiling man in a dark cardigan",
+        "width": 3907,
+        "height": 5860,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-seated-smile-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-seated-smile-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-seated-smile-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-seated-smile-1800.webp 1800w"
+      },
+      {
+        "id": "62",
+        "alt": "A studio portrait of a man in a grey jacket",
+        "width": 3925,
+        "height": 5899,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-studio-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-studio-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-studio-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-studio-1800.webp 1800w"
+      },
+      {
+        "id": "58",
+        "alt": "A black-and-white portrait with soft directional light",
+        "width": 5539,
+        "height": 4016,
+        "src": "https://pixelblastermedia.com/assets/portfolio/portrait-monochrome-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/portrait-monochrome-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/portrait-monochrome-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/portrait-monochrome-1800.webp 1800w"
+      }
+    ]
+  },
+  {
+    "title": "Celebrations",
+    "photos": [
+      {
+        "id": "50",
+        "alt": "A wedding couple walking along a tree-lined garden path",
+        "width": 4114,
+        "height": 2747,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-garden-path-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-garden-path-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-garden-path-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-garden-path-1800.webp 1800w"
+      },
+      {
+        "id": "57",
+        "alt": "A wedding couple dancing beneath tall woodland trees",
+        "width": 2500,
+        "height": 1668,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-woodland-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-woodland-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-woodland-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-woodland-1800.webp 1800w"
+      },
+      {
+        "id": "51",
+        "alt": "A group gathered around a groom beneath a patterned cloth",
+        "width": 4473,
+        "height": 2984,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-gathering-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-gathering-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-gathering-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-gathering-1800.webp 1800w"
+      },
+      {
+        "id": "52",
+        "alt": "A wedding couple embracing beside a white garden fence",
+        "width": 4283,
+        "height": 2855,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-white-fence-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-white-fence-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-white-fence-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-white-fence-1800.webp 1800w"
+      },
+      {
+        "id": "53",
+        "alt": "A wedding couple standing beside a weathered stone wall",
+        "width": 4512,
+        "height": 3012,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-stone-wall-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-stone-wall-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-stone-wall-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-stone-wall-1800.webp 1800w"
+      },
+      {
+        "id": "54",
+        "alt": "A wedding couple embracing in front of evergreen trees",
+        "width": 4536,
+        "height": 3018,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-evergreens-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-evergreens-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-evergreens-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-evergreens-1800.webp 1800w"
+      },
+      {
+        "id": "55",
+        "alt": "A black-and-white portrait of a wedding couple in a meadow",
+        "width": 4334,
+        "height": 2884,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-meadow-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-meadow-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-meadow-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-meadow-1800.webp 1800w"
+      },
+      {
+        "id": "56",
+        "alt": "A black-and-white close portrait of a wedding couple",
+        "width": 4500,
+        "height": 3000,
+        "src": "https://pixelblastermedia.com/assets/portfolio/celebration-close-portrait-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/celebration-close-portrait-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/celebration-close-portrait-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/celebration-close-portrait-1800.webp 1800w"
+      }
+    ]
+  }
+]

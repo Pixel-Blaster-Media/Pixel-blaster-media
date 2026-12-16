@@ -2,7 +2,7 @@ import Link from "next/link";
 
 export default function NotFound() {
   return (
-    <section className="realtor-theme -my-12 min-h-screen bg-realtor-bg px-4 py-20 text-realtor-text">
+    <section className="pixel-app-skin realtor-theme -my-12 min-h-screen bg-realtor-bg px-4 py-20 text-realtor-text">
       <div className="mx-auto max-w-xl rounded-3xl border border-realtor-primary/15 bg-realtor-surface p-7 text-center shadow-xl shadow-realtor-text/10 sm:p-9">
         <p className="text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary">
           Page unavailable

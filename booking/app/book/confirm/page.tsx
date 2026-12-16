@@ -20,6 +20,8 @@ import { getCurrentUser } from "@/lib/auth/current-user";
 import { resolvePublicBookingOrganization } from "@/lib/organizations/public-booking";
 import type { UserRole } from "@/lib/supabase/database.types";
 
+import OrderCover from "../_editorial/OrderCover";
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 import BookingBrandHeader, {
   BookingBrandFrame,
 } from "../_components/BookingBrandHeader";
@@ -68,8 +70,10 @@ export default async function BookStep4Page({
   if (!c.step2) redirect(`/book/property?${serializeForRedirect(scopedState)}`);
   if (!c.step3) redirect(`/book/schedule?${serializeForRedirect(scopedState)}`);
 
-  const profile = await loadSessionProfile();
-  const catalog = await getActiveCatalog({ organizationId: organization.id });
+  const [profile, catalog] = await Promise.all([
+    loadSessionProfile(),
+    getActiveCatalog({ organizationId: organization.id }),
+  ]);
 
   const bySlug = new Map<string, (typeof catalog.bundles)[number]>();
   for (const r of catalog.bundles) bySlug.set(r.slug, r);
@@ -168,12 +172,14 @@ export default async function BookStep4Page({
           </p>
         ) : null}
 
-        <section>
-          <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
-            Review + confirm
-          </h1>
+        <section className="pbm-step-title">
+          {organization.id === DEFAULT_ORGANIZATION_ID ? <>
+            <h2>Review + confirm</h2>
+            <h1>Your <em>shoot</em></h1>
+          </> : <h1 className="text-lg font-semibold text-realtor-text md:text-xl">Review + confirm</h1>}
           {profile ? (
             <p className="mt-1 text-sm text-realtor-muted">
+              <strong className="pbm-welcome" role="status">Welcome back{profile.fullName ? ", " + profile.fullName.split(" ")[0] : ""}!</strong>{" "}
               Signed in as{" "}
               <span className="text-realtor-text">
                 {profile.fullName ?? profile.email}
@@ -189,7 +195,9 @@ export default async function BookStep4Page({
         </section>
 
         {/* Summary first so customers confirm their existing choice before add-ons. */}
-        <section className="realtor-elevated-panel rounded-3xl p-4 text-sm md:p-5">
+        <section className="pbm-review realtor-elevated-panel rounded-3xl p-4 text-sm md:p-5">
+          {organization.id === DEFAULT_ORGANIZATION_ID && selectedItems.length > 0 &&
+            <OrderCover slug={selectedItems[0].slug} title={selectedItems[0].name} />}
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-realtor-primary/10 pb-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">

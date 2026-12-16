@@ -28,8 +28,10 @@ async function loadRows(scope: Scope) {
   return data ?? [];
 }
 
-export async function getVendorInvitePanelData(scope: Scope) {
-  const [booking, rows] = await Promise.all([loadSchedule(scope), loadRows(scope)]);
+// The panel displays the schedule already loaded for this booking. Mutations
+// and calendar sync still read the current schedule at the time of the change.
+export async function getVendorInvitePanelData(organizationId: string, booking: VendorSchedule & { id: string }) {
+  const rows = await loadRows({ organizationId, bookingId: booking.id });
   return rows.flatMap((row) => {
     const input = vendorEventInput(booking, row);
     const synced = row.sent_fingerprint === vendorFingerprint(input);

@@ -1,30 +1,9 @@
-/* Booking-only presentation. Catalog, quote policy and wizard state stay owned
-   by their existing modules. Brand teal comes from the marketing style.css. */
-.booking-shell:has(.booking-refresh) { background: #faf9f6; }
+/* Booking-specific layout. Colours come from the shared app theme. */
 html:has(.booking-refresh-picker) { scroll-padding-bottom: calc(var(--booking-footer-height, 0px) + 16px); }
 .booking-shell:has(.booking-refresh-picker) > div { padding-bottom: calc(var(--booking-footer-height, 0px) + 16px); }
-.booking-shell:has(.booking-refresh[data-pixel-default-palette="true"]) > div > footer a { color: #0d5f6b; }
-.booking-refresh {
-  --realtor-bg: #faf9f6;
-  --realtor-bg-rgb: 250 249 246;
-  --realtor-text: #22252a;
-  --realtor-text-rgb: 34 37 42;
-  --realtor-muted: #60656d;
-  --realtor-muted-rgb: 96 101 109;
-  --realtor-surface-muted: #f3f4f1;
-  color: var(--realtor-text);
-}
-.booking-shell .booking-refresh[data-pixel-default-palette="true"] {
-  --realtor-primary: #1a7f8e !important;
-  --realtor-primary-rgb: 26 127 142 !important;
-  --realtor-primary-light: #0d5f6b !important;
-  --realtor-primary-light-rgb: 13 95 107 !important;
-  --realtor-primary-dark: #0d5f6b !important;
-  --realtor-primary-dark-rgb: 13 95 107 !important;
-  --realtor-border: #d9dbdb;
-}
+.booking-shell:has(.booking-refresh[data-pixel-default-palette="true"]) > div > footer a { color: var(--pixel-primary-dark); }
 .booking-refresh :is(button, a, summary):focus-visible { outline: 3px solid var(--realtor-primary); outline-offset: 4px; }
-.booking-refresh-header { border-bottom: 1px solid #d9dbdb; }
+.booking-refresh-header { border-bottom: 1px solid var(--realtor-border); }
 .booking-refresh-brandline { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0 0 1.1rem; }
 .booking-refresh-brand { display: flex; align-items: center; gap: .7rem; min-width: 0; font-size: 1.3rem; font-weight: 700; letter-spacing: -.035em; }
 .booking-refresh-brand img { width: 48px; height: 48px; object-fit: contain; border-radius: 6px; }
@@ -63,7 +42,7 @@ html:has(.booking-refresh-picker) { scroll-padding-bottom: calc(var(--booking-fo
 .booking-refresh-select:hover { background: rgb(var(--realtor-primary-rgb) / .08); }
 .booking-refresh-select[aria-pressed="true"] { color: #fff; background: var(--realtor-primary); }
 .booking-refresh-select[aria-pressed="true"]:hover { background: var(--realtor-primary-dark); }
-.booking-refresh-details { margin-top: 1rem; border-top: 1px solid #d9dddd; }
+.booking-refresh-details { margin-top: 1rem; border-top: 1px solid var(--realtor-border); }
 .booking-refresh-details-mobile { display: none; }
 .booking-refresh :is(.booking-refresh-details, .booking-refresh-examples) > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; padding: .7rem 0; cursor: pointer; list-style: none; color: var(--realtor-text); font-size: 1rem; font-weight: 650; }
 .booking-refresh summary::-webkit-details-marker { display: none; }
@@ -89,7 +68,7 @@ html:has(.booking-refresh-sample-dialog[open]) { overflow: hidden; }
 .booking-refresh-sample-panel > header { position: sticky; top: 0; z-index: 1; background: #fff; display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: 1rem; }
 .booking-refresh-sample-panel h2 { font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
 .booking-refresh-sample-panel p { margin-top: .25rem; font-size: .85rem; }
-.booking-refresh-sample-panel header button { min-width: 70px; min-height: 44px; flex-shrink: 0; color: #075d6a; font-weight: 650; }
+.booking-refresh-sample-panel header button { min-width: 70px; min-height: 44px; flex-shrink: 0; color: var(--realtor-primary-dark); font-weight: 650; }
 .booking-refresh-sample-player { display: block; width: 100%; height: min(70dvh, 540px); border: 0; background: #000; }
 .booking-refresh-sample-player.is-portrait { height: min(75dvh, 640px); }
 .booking-refresh-text-button { min-height: 44px; color: var(--realtor-primary-dark); text-decoration: underline; text-underline-offset: 3px; font-size: .9rem; }
@@ -114,7 +93,7 @@ html:has(.booking-refresh-sample-dialog[open]) { overflow: hidden; }
 .booking-refresh-continue:disabled { background: #e6e9e8; color: #62686b; cursor: not-allowed; }
 .booking-refresh-total-breakdown { flex-basis: 100%; max-height: 35vh; overflow: auto; font-size: .82rem; color: var(--realtor-muted); }
 .booking-refresh-total-breakdown summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.booking-refresh-total-breakdown ul { border-top: 1px solid #d9dddd; padding-top: .5rem; }
+.booking-refresh-total-breakdown ul { border-top: 1px solid var(--realtor-border); padding-top: .5rem; }
 .booking-refresh-total-breakdown li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; }
 .booking-refresh-total-breakdown p { padding: .4rem 0; }
 @media (max-width: 767px) {
@@ -162,10 +141,10 @@ html:has(.booking-refresh-sample-dialog[open]) { overflow: hidden; }
 .booking-refresh-gallery-image img { display: block; width: 100%; height: min(65dvh, 580px); object-fit: contain; }
 .booking-refresh-gallery-image > p { padding: 1rem; }
 .booking-refresh-gallery-controls { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .75rem 1rem; flex-wrap: wrap; }
-.booking-refresh-gallery-controls button { min-height: 44px; color: #075d6a; font-weight: 650; }
+.booking-refresh-gallery-controls button { min-height: 44px; color: var(--realtor-primary-dark); font-weight: 650; }
 .booking-refresh-gallery-controls p { font-size: .85rem; }
 .booking-refresh-sample-fallback { padding: .6rem 1rem; font-size: .85rem; overflow-wrap: anywhere; }
-.booking-refresh-sample-fallback a { display: inline-block; min-height: 44px; padding: .6rem 0; color: #075d6a; text-decoration: underline; }
+.booking-refresh-sample-fallback a { display: inline-block; min-height: 44px; padding: .6rem 0; color: var(--realtor-primary-dark); text-decoration: underline; }
 
 .booking-refresh-steps li > button { color: inherit; cursor: pointer; }
 .booking-refresh-select:disabled { cursor: default; color: var(--realtor-primary-dark); background: var(--realtor-surface-muted); }

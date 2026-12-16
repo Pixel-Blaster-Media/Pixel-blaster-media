@@ -19,9 +19,7 @@ import { cancelBooking } from "@/lib/booking/cancel";
 import { totalDurationMinutes } from "@/lib/booking/services";
 import {
   computeCartTotals,
-  getActiveCatalog,
   getFullCatalog,
-  getCatalogItemPrice,
   validateCart,
   type Catalog,
   type CatalogItemRow,
@@ -2581,61 +2579,6 @@ async function sendBookingConfirmationEmailBestEffort(args: {
   }
   return result.ok && !result.skipped;
 }
-
-async function findOrCreatePropertyForBooking(args: {
-  organizationId: string;
-  ownerId: string;
-  streetAddress: string;
-  city: string | null;
-  province: string;
-  postalCode: string | null;
-}): Promise<string | null> {
-  const service = getServiceSupabase();
-  const { data: existingRows, error: existingError } = await service
-    .from("properties")
-    .select("id, city, province, postal_code")
-    .eq("organization_id", args.organizationId)
-    .eq("owner_id", args.ownerId)
-    .eq("street_address", args.streetAddress)
-    .limit(20)
-    .returns<
-      Array<{
-        id: string;
-        city: string | null;
-        province: string | null;
-        postal_code: string | null;
-      }>
-    >();
-
-  if (existingError) return null;
-  const normalize = (value: string | null) => value?.trim().toLowerCase() ?? "";
-  const exactMatch = (existingRows ?? []).find(
-    (row) =>
-      normalize(row.city) === normalize(args.city) &&
-      normalize(row.province) === normalize(args.province) &&
-      normalize(row.postal_code) === normalize(args.postalCode),
-  );
-  if (exactMatch) return exactMatch.id;
-
-  // A property row can be shared by historical bookings. Never mutate it from
-  // a single-booking edit; create a corrected row and repoint only this booking.
-  const { data, error } = await service
-    .from("properties")
-    .insert({
-      organization_id: args.organizationId,
-      owner_id: args.ownerId,
-      street_address: args.streetAddress,
-      city: args.city,
-      province: args.province,
-      postal_code: args.postalCode,
-    })
-    .select("id")
-    .single<{ id: string }>();
-
-  if (error || !data) return null;
-  return data.id;
-}
-
 
 async function syncGoogleCalendarEventBestEffort(args: {
   organizationId: string;

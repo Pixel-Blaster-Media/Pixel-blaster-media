@@ -14,6 +14,20 @@ const denied = {
 
 // This is a sign-in only. Never return a lookup result, queue an email, or book a slot.
 export async function signInForBooking(_: Result | null, data: FormData): Promise<Result> {
+  return authenticateRealtor(data, "booking");
+}
+
+// A portal sign-in can only use the default studio and a phone number.
+// This action returns no profile data. Booking still needs its own active draft.
+export async function signInForPortalPhone(phone: string, password: string): Promise<Result> {
+  if (typeof phone !== "string" || typeof password !== "string" || phone.includes("@")) return denied;
+  const data = new FormData();
+  data.set("login", phone);
+  data.set("login_password", password);
+  return authenticateRealtor(data, "portal");
+}
+
+async function authenticateRealtor(data: FormData, source: "booking" | "portal"): Promise<Result> {
   const login = String(data.get("login") ?? "").toLowerCase().trim();
   const password = String(data.get("login_password") ?? "");
   if (!login || login.length > 254 || !password || password.length > 4096) return denied;
@@ -22,8 +36,9 @@ export async function signInForBooking(_: Result | null, data: FormData): Promis
   if (!email && (!/^[+() .0-9-]+$/.test(login) || !/^\d{10}$/.test(digits))) return denied;
 
   try {
-    const org = await resolvePublicBookingOrganization(String(data.get("org") ?? ""));
-    if (!org || !await hasActivePrivateWizardDraft(String(data.get("draft") ?? ""), org.id)) {
+    const org = await resolvePublicBookingOrganization(source === "portal" ? undefined : String(data.get("org") ?? ""));
+    if (!org) return denied;
+    if (source === "booking" && !await hasActivePrivateWizardDraft(String(data.get("draft") ?? ""), org.id)) {
       return { ok: false, error: "Your booking draft expired. Return to the property step and confirm the details again." };
     }
     const profiles = getServiceSupabase().from("profiles").select("id, email")

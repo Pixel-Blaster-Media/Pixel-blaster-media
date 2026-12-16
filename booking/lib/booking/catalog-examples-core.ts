@@ -482,14 +482,6 @@ export async function getStreamVideoDetails(
   return { state, width: width as number, height: height as number };
 }
 
-export async function getStreamVideoState(
-  uid: string,
-  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
-  fetchImpl: typeof fetch = fetch,
-): Promise<"ready" | "processing" | "failed"> {
-  return (await getStreamVideoDetails(uid, env, fetchImpl)).state;
-}
-
 async function readBoundedProviderJson(response: Response): Promise<unknown> {
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (!Number.isFinite(declared) || declared < 0 || declared > 65_536) {

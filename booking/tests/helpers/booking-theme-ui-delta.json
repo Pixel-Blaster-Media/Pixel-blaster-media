@@ -1,0 +1,130 @@
+{
+  "app/_components/LoadingSkeleton.tsx": [
+    [
+      "/** Shared loading placeholders follow the active studio’s primary colour. */\nexport function SkeletonBlock({ className = \"\" }: { className?: string }) {\n  return (\n",
+      "/**\n * Shared loading skeletons for route-level loading.tsx files.\n *\n * Both the admin (earth theme) and the public booking/portal flows\n * (realtor theme) are light, so one neutral pulse style works\n * everywhere: soft green-tinted blocks matching the realtor palette.\n */\n\nexport function SkeletonBlock({ className = \"\" }: { className?: string }) {\n  return (\n"
+    ],
+    [
+      "export function PageSkeleton({ panels = 3 }: { panels?: number }) {\n  return (\n    <div role=\"status\" aria-busy=\"true\" aria-label=\"Loading\" className=\"space-y-4\">\n      <SkeletonBlock className=\"h-9 w-48\" />\n      {Array.from({ length: panels }).map((_, i) => (\n",
+      "export function PageSkeleton({ panels = 3 }: { panels?: number }) {\n  return (\n    <div aria-busy=\"true\" aria-label=\"Loading\" className=\"space-y-4\">\n      <SkeletonBlock className=\"h-9 w-48\" />\n      {Array.from({ length: panels }).map((_, i) => (\n"
+    ]
+  ],
+  "app/admin/layout.tsx": [
+    [
+      "import { requireAdmin } from \"@/lib/auth/require-admin\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\n",
+      "import type { Viewport } from \"next\";\n\nimport { requireAdmin } from \"@/lib/auth/require-admin\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\n"
+    ],
+    [
+      "import { signOut } from \"@/lib/auth/sign-out\";\nimport \"./studio-workspace.css\";\n\nexport default async function AdminLayout({\n",
+      "import { signOut } from \"@/lib/auth/sign-out\";\nimport \"./studio-workspace.css\";\n\nexport const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: \"#fbfcfa\",\n  viewportFit: \"cover\",\n};\n\nexport default async function AdminLayout({\n"
+    ]
+  ],
+  "app/auth/check-email/page.tsx": [
+    [
+      "      </p>\n      <p className=\"text-sm text-realtor-muted\">\n        Missing the email? Check Spam or Junk and mark the message as not spam\n        if you find it there. For help, email{\" \"}\n        <a\n          href=\"mailto:Info@PixelBlasterMedia.com\"\n",
+      "      </p>\n      <p className=\"text-sm text-realtor-muted\">\n        Don't see it? Check spam, or email{\" \"}\n        <a\n          href=\"mailto:Info@PixelBlasterMedia.com\"\n"
+    ]
+  ],
+  "app/auth/layout.tsx": [
+    [
+      "import type { ReactNode } from \"react\";\n\nexport default function AuthLayout({ children }: { children: ReactNode }) {\n  return (\n    <div className=\"pixel-app-skin auth-earth realtor-theme realtor-backdrop flex min-h-[calc(100svh-13rem)] max-w-full items-center justify-center py-6\">\n      <div className=\"mx-auto w-full max-w-md\">\n        <div className=\"realtor-elevated-panel rounded-2xl p-5 sm:p-6 md:p-8\">\n",
+      "import type { ReactNode } from \"react\";\nimport type { Viewport } from \"next\";\n\nexport const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: \"#fbfcfa\",\n};\n\nexport default function AuthLayout({ children }: { children: ReactNode }) {\n  return (\n    <div className=\"auth-earth realtor-theme realtor-backdrop -my-12 flex min-h-screen max-w-full items-center justify-center py-12\">\n      <div className=\"mx-auto w-full max-w-md\">\n        <div className=\"realtor-elevated-panel rounded-2xl p-5 sm:p-6 md:p-8\">\n"
+    ]
+  ],
+  "app/auth/password/PasswordSignInForm.tsx": [
+    [
+      "          <Link\n            href=\"/auth/reset\"\n            className=\"-my-2 inline-flex min-h-11 items-center text-sm normal-case tracking-normal text-realtor-primary-dark underline underline-offset-2\"\n          >\n            Forgot password?\n",
+      "          <Link\n            href=\"/auth/reset\"\n            className=\"text-[11px] normal-case tracking-normal text-realtor-primary hover:underline\"\n          >\n            Forgot password?\n"
+    ]
+  ],
+  "app/auth/reset/ResetRequestForm.tsx": [
+    [
+      "          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary \" +\n            (state?.error ? \"border-red-400/60\" : \"realtor-field\")\n          }\n        />\n",
+      "          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary \" +\n            (state?.error ? \"border-red-400/60\" : \"border-realtor-primary/15\")\n          }\n        />\n"
+    ]
+  ],
+  "app/auth/reset/confirm/ResetConfirmForm.tsx": [
+    [
+      "          name=\"password\"\n          type=\"password\"\n          required\n          minLength={8}\n          autoComplete=\"new-password\"\n          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 \" +\n            (state?.error ? \"border-red-400/60\" : \"realtor-field\")\n          }\n        />\n      </label>\n\n      <label className=\"block\">\n        <span className=\"text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n          Confirm new password <span className=\"text-realtor-primary\">*</span>\n",
+      "          name=\"password\"\n          type=\"password\"\n          required\n          minLength={8}\n          autoComplete=\"new-password\"\n          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 \" +\n            (state?.error ? \"border-red-400/60\" : \"border-realtor-primary/15\")\n          }\n        />\n      </label>\n\n      <label className=\"block\">\n        <span className=\"text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n          Confirm new password <span className=\"text-realtor-primary\">*</span>\n"
+    ],
+    [
+      "          name=\"confirm\"\n          type=\"password\"\n          required\n          minLength={8}\n          autoComplete=\"new-password\"\n          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 \" +\n            (state?.error ? \"border-red-400/60\" : \"realtor-field\")\n          }\n        />\n      </label>\n\n      {state?.error ? (\n        <div className=\"space-y-3\">\n          <p role=\"alert\" className=\"text-xs text-red-700\">\n",
+      "          name=\"confirm\"\n          type=\"password\"\n          required\n          minLength={8}\n          autoComplete=\"new-password\"\n          className={\n            \"mt-1 min-h-11 w-full rounded-xl border bg-realtor-surface px-3 py-2 text-realtor-text placeholder-realtor-muted focus:outline-none focus:ring-2 focus:ring-realtor-primary/60 \" +\n            (state?.error ? \"border-red-400/60\" : \"border-realtor-primary/15\")\n          }\n        />\n      </label>\n\n      {state?.error ? (\n        <div className=\"space-y-3\">\n          <p role=\"alert\" className=\"text-xs text-red-700\">\n"
+    ]
+  ],
+  "app/auth/reset/page.tsx": [
+    [
+      "      <header>\n        <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n          {sent ? \"Password reset\" : \"Forgot your password?\"}\n        </p>\n        <h1 className=\"mt-2 text-2xl font-bold text-realtor-text\">\n          {sent ? \"Check your inbox\" : \"Send yourself a reset link\"}\n        </h1>\n        {!sent && !params.error ? (\n          <p className=\"mt-2 text-sm text-realtor-muted\">\n            Use your booking email. Open the link on this device in the same browser.\n          </p>\n        ) : null}\n      </header>\n\n      {params.error && !sent ? (\n        <p className=\"rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900\">\n          {params.error === \"expired\"\n            ? \"This link may have expired or already been used. Open the newest link in the browser where you requested it, or get a new one below.\"\n            : \"We couldn't verify that password-reset link right now. Request a fresh link below.\"}\n        </p>\n",
+      "      <header>\n        <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n          Forgot your password?\n        </p>\n        <h1 className=\"mt-2 text-2xl font-bold text-realtor-text\">\n          Send yourself a reset link\n        </h1>\n        {!sent && <p className=\"mt-2 text-sm text-realtor-muted\">\n          Use your booking email. Open the link on this device in the same browser.\n        </p>}\n      </header>\n\n      {params.error ? (\n        <p className=\"rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-900\">\n          {params.error === \"expired\"\n            ? \"This link may be expired, already used or open in another browser. Open your newest email in the browser where you requested it, or request a new link below.\"\n            : \"We couldn't verify that password-reset link right now. Request a fresh link below.\"}\n        </p>\n"
+    ],
+    [
+      "      {sent ? (\n        <div className=\"space-y-4\">\n          <p className=\"text-sm leading-6 text-realtor-text\">\n            If that email matches an account, a reset link is on its way.\n            Open the newest link in this browser within an hour. If your email\n            app opens its own browser, copy the link into this one.\n          </p>\n          <aside className=\"rounded-xl border border-realtor-primary/20 bg-realtor-soft p-4 text-sm leading-6 text-realtor-text\">\n            <strong>Can’t find the email?</strong>\n            <p className=\"mt-1\">\n              Check Spam or Junk for “Reset Your Password”. If you find it there,\n              mark it as not spam.\n            </p>\n            <Link href=\"/auth/reset\" className=\"mt-2 inline-flex min-h-11 items-center font-semibold text-realtor-primary-dark underline\">\n              Try another email or resend\n            </Link>\n          </aside>\n        </div>\n      ) : (\n",
+      "      {sent ? (\n        <div className=\"space-y-4\">\n          <p className=\"rounded-xl border border-emerald-400/30 bg-emerald-400/10 p-4 text-sm text-emerald-800\">\n            If that email matches an account, a reset link is on its way.\n            Open the newest link on this device in this same browser within an hour.\n            If your email app opens its own browser, copy the link into this one.\n          </p>\n          <p className=\"text-xs text-realtor-muted\">\n            Didn&apos;t receive it? Double-check the address for typos and{\" \"}\n            <Link href=\"/auth/reset\" className=\"text-realtor-primary underline\">\n              try again\n            </Link>\n            .\n          </p>\n        </div>\n      ) : (\n"
+    ],
+    [
+      "      )}\n\n      <p className=\"border-t border-realtor-primary/10 pt-3 text-sm text-realtor-muted\">\n        Remembered it?{\" \"}\n        <Link href=\"/auth/sign-in\" className=\"inline-flex min-h-11 items-center text-realtor-primary-dark underline\">\n          Sign in with your password\n        </Link>\n      </p>\n    </div>\n",
+      "      )}\n\n      <p className=\"border-t border-realtor-primary/10 pt-4 text-xs text-realtor-muted\">\n        Remembered it?{\" \"}\n        <Link href=\"/auth/sign-in\" className=\"text-realtor-primary underline\">\n          Sign in with your password\n        </Link>\n        .\n      </p>\n    </div>\n"
+    ]
+  ],
+  "app/auth/sign-in/page.tsx": [
+    [
+      "            Your realtor account is created when you book your first shoot.\n          </p>\n          <Link href=\"/book\" className=\"mt-2 inline-flex min-h-11 items-center font-semibold text-realtor-primary-dark underline\">\n            Book a shoot\n          </Link>\n",
+      "            Your realtor account is created when you book your first shoot.\n          </p>\n          <Link href=\"/book\" className=\"mt-2 inline-flex font-semibold text-realtor-primary underline\">\n            Book a shoot\n          </Link>\n"
+    ]
+  ],
+  "app/book/layout.tsx": [
+    [
+      "import type { Metadata } from \"next\";\nimport Link from \"next/link\";\nimport type { ReactNode } from \"react\";\n",
+      "import type { Metadata, Viewport } from \"next\";\nimport Link from \"next/link\";\nimport type { ReactNode } from \"react\";\n"
+    ],
+    [
+      "};\n\nexport default function BookLayout({ children }: { children: ReactNode }) {\n  return (\n",
+      "};\n\nexport const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: \"#fbfcfa\",\n};\n\nexport default function BookLayout({ children }: { children: ReactNode }) {\n  return (\n"
+    ],
+    [
+      "            prefetch={false}\n            href=\"/auth/sign-in?audience=realtor&next=/portal\"\n            className=\"ml-1.5 inline-flex min-h-11 items-center font-semibold text-realtor-primary-dark hover:underline\"\n          >\n            Open client portal\n",
+      "            prefetch={false}\n            href=\"/auth/sign-in?audience=realtor&next=/portal\"\n            className=\"ml-1.5 font-semibold text-realtor-primary hover:underline\"\n          >\n            Open client portal\n"
+    ]
+  ],
+  "app/layout.tsx": [
+    [
+      "  organizationThemeStyle,\n} from \"@/lib/organizations/branding\";\nimport theme from \"../theme.json\";\nimport \"./globals.css\";\nimport \"./precision-skin.css\";\n",
+      "  organizationThemeStyle,\n} from \"@/lib/organizations/branding\";\nimport \"./globals.css\";\nimport \"./precision-skin.css\";\n"
+    ],
+    [
+      "export const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: theme.surfaces.bg,\n  viewportFit: \"cover\",\n};\n",
+      "export const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: \"#fbfcfa\",\n  viewportFit: \"cover\",\n};\n"
+    ]
+  ],
+  "app/not-found.tsx": [
+    [
+      "export default function NotFound() {\n  return (\n    <section className=\"pixel-app-skin realtor-theme -my-12 min-h-screen bg-realtor-bg px-4 py-20 text-realtor-text\">\n      <div className=\"mx-auto max-w-xl rounded-3xl border border-realtor-primary/15 bg-realtor-surface p-7 text-center shadow-xl shadow-realtor-text/10 sm:p-9\">\n        <p className=\"text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary\">\n",
+      "export default function NotFound() {\n  return (\n    <section className=\"realtor-theme -my-12 min-h-screen bg-realtor-bg px-4 py-20 text-realtor-text\">\n      <div className=\"mx-auto max-w-xl rounded-3xl border border-realtor-primary/15 bg-realtor-surface p-7 text-center shadow-xl shadow-realtor-text/10 sm:p-9\">\n        <p className=\"text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary\">\n"
+    ]
+  ],
+  "app/page.tsx": [
+    [
+      "export default function Home() {\n  return (\n    <div className=\"pixel-app-skin realtor-theme space-y-10\">\n      <section className=\"mx-auto max-w-5xl py-6 text-center md:py-12\">\n        <p className=\"text-xs font-semibold uppercase tracking-[0.24em] text-realtor-primary-dark\">\n          Pixel Blaster Booking\n        </p>\n",
+      "export default function Home() {\n  return (\n    <div className=\"realtor-theme space-y-10\">\n      <section className=\"mx-auto max-w-5xl py-6 text-center md:py-12\">\n        <p className=\"text-xs font-semibold uppercase tracking-[0.24em] text-realtor-primary\">\n          Pixel Blaster Booking\n        </p>\n"
+    ],
+    [
+      "          <Link\n            href=\"/book\"\n            className=\"rounded-full bg-realtor-primary px-7 py-3 text-center text-sm font-semibold text-white shadow-lg shadow-realtor-text/10 transition hover:bg-realtor-primary-light\"\n          >\n            Book a shoot\n",
+      "          <Link\n            href=\"/book\"\n            className=\"rounded-full bg-realtor-primary px-7 py-3 text-center text-sm font-semibold text-white shadow-lg shadow-realtor-text/10 transition hover:bg-realtor-primary/90\"\n          >\n            Book a shoot\n"
+    ],
+    [
+      "          <Link\n            href=\"/auth/sign-in?audience=company&next=/admin\"\n            className=\"rounded-full border border-realtor-primary/25 bg-realtor-surface px-7 py-3 text-center text-sm font-semibold text-realtor-primary-dark transition hover:border-realtor-primary/45 hover:bg-realtor-primary/10\"\n          >\n            Company login\n",
+      "          <Link\n            href=\"/auth/sign-in?audience=company&next=/admin\"\n            className=\"rounded-full border border-realtor-primary/25 bg-realtor-surface px-7 py-3 text-center text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/45 hover:bg-realtor-primary/10\"\n          >\n            Company login\n"
+    ]
+  ],
+  "app/portal/layout.tsx": [
+    [
+      "import { redirect } from \"next/navigation\";\n\n",
+      "import type { Viewport } from \"next\";\nimport { redirect } from \"next/navigation\";\n\n"
+    ],
+    [
+      "  organizationThemeStyle,\n} from \"@/lib/organizations/branding\";\n\nexport default async function PortalLayout({\n",
+      "  organizationThemeStyle,\n} from \"@/lib/organizations/branding\";\n\nexport const viewport: Viewport = {\n  colorScheme: \"light\",\n  themeColor: \"#fbfcfa\",\n};\n\nexport default async function PortalLayout({\n"
+    ]
+  ]
+}

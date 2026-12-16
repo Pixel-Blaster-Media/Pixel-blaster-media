@@ -5,6 +5,7 @@ import {
   BOOKING_STATUSES,
   deliverableTypeLabel,
 } from "@/lib/booking/booking-status";
+import { latestPortalBooking } from "@/lib/booking/latest-portal-booking";
 import { BUSINESS_TZ } from "@/lib/booking/availability";
 import {
   imageUrlOrNull,
@@ -53,9 +54,6 @@ interface PropertyRow {
     id: string;
     status: BookingStatus;
     scheduled_at: string | null;
-    services: string[];
-    add_ons: string[];
-    square_footage: number | null;
     created_at: string;
     quickbooks_invoice_number: string | null;
     quickbooks_invoice_url: string | null;
@@ -111,39 +109,43 @@ export default async function PropertyDetailPage({
 
   // RLS will ensure the row is only returned if the caller owns it (or
   // is admin). .maybeSingle() so a non-owner just gets 404, not 500.
-  const { data: property } = await supabase
+  const retryHref = `/portal/${encodeURIComponent(propertyId)}${activeTab === "website" ? "?tab=website" : ""}`;
+  const { data: property, error: propertyError, status } = await supabase
     .from("properties")
     .select(
-      "id, street_address, city, postal_code, owner_id, bookings(id, status, scheduled_at, services, add_ons, square_footage, created_at, quickbooks_invoice_number, quickbooks_invoice_url, quickbooks_invoice_status, quickbooks_invoice_total_cents)",
+      "id, street_address, city, postal_code, owner_id, bookings(id, status, scheduled_at, created_at, quickbooks_invoice_number, quickbooks_invoice_url, quickbooks_invoice_status, quickbooks_invoice_total_cents)",
     )
     .eq("id", propertyId)
     .eq("organization_id", user.organizationId)
     .maybeSingle<PropertyRow>();
 
+  if (propertyError && (status === 0 || status >= 500)) {
+    return <ListingReadError href={retryHref} section="this listing" />;
+  }
   if (!property) notFound();
 
-  const { data: deliverables } = await supabase
-    .from("deliverables")
-    .select(
-      "id, booking_id, type, source, url, thumbnail_url, metadata, ready_at, created_at",
-    )
-    .eq("property_id", property.id)
-    .order("created_at", { ascending: false })
-    .returns<DeliverableRow[]>();
-
-  const { data: listingWebsite } = await supabase
-    .from("listing_websites")
-    .select(
-      "template, slug, is_published, headline, description, feature_bullets, included_sections, gallery_image_urls, hero_image_url, agent_name, agent_email, agent_phone, brokerage_name, cta_text, cta_url",
-    )
-    .eq("property_id", property.id)
-    .maybeSingle<ListingWebsiteRow>();
-
-  const readyDeliverables = (deliverables ?? []).filter(
-    (d) => d.ready_at,
-  );
-  const realtorVisibleDeliverables = readyDeliverables.filter(
-    (d) => d.source !== "fotello",
+  // Only the editor needs the listing page. Read it alongside the media
+  // after checking access, and distinguish a new page from a failed read.
+  const [media, website] = await Promise.all([
+    supabase
+      .from("deliverables")
+      .select("id, booking_id, type, source, url, thumbnail_url, metadata, ready_at, created_at")
+      .eq("property_id", property.id)
+      .order("created_at", { ascending: false })
+      .returns<DeliverableRow[]>(),
+    activeTab === "website"
+      ? supabase
+          .from("listing_websites")
+          .select(
+            "template, slug, is_published, headline, description, feature_bullets, included_sections, gallery_image_urls, hero_image_url, agent_name, agent_email, agent_phone, brokerage_name, cta_text, cta_url",
+          )
+          .eq("property_id", property.id)
+          .maybeSingle<ListingWebsiteRow>()
+      : null,
+  ]);
+  const mediaUnavailable = Boolean(media.error || !media.data);
+  const realtorVisibleDeliverables = (media.data ?? []).filter(
+    (d) => d.ready_at && d.source !== "fotello",
   );
   const tour = realtorVisibleDeliverables.find(
     (d) => d.type === "virtual_tour",
@@ -160,9 +162,11 @@ export default async function PropertyDetailPage({
     isStreamingVideoUrl(video.url),
   );
   const iGuideAlias = pickIGuideAlias(tour, floorPlan);
-  const iGuideReso = iGuideAlias ? await fetchOptionalIGuideRESO(iGuideAlias) : null;
+  const iGuideReso = activeTab === "media" && iGuideAlias
+    ? await fetchOptionalIGuideRESO(iGuideAlias)
+    : null;
 
-  const latestBooking = pickLatest(property.bookings);
+  const latestBooking = latestPortalBooking(property.bookings);
   const statusMeta = latestBooking
     ? BOOKING_STATUSES[latestBooking.status]
     : null;
@@ -237,10 +241,12 @@ export default async function PropertyDetailPage({
       </header>
 
       <main className="space-y-8">
-        {activeTab === "website" ? (
+        {activeTab === "website" && (website?.error || mediaUnavailable) ? (
+          <ListingReadError href={retryHref} section="your custom listing page" />
+        ) : activeTab === "website" ? (
           <ListingWebsiteEditor
             propertyId={property.id}
-            initial={listingWebsite ?? null}
+            initial={website?.data ?? null}
             defaults={{
               slug: buildListingSlug(property.street_address, property.city ?? ""),
               headline: `${property.street_address}${property.city ? `, ${property.city}` : ""}`,
@@ -253,7 +259,10 @@ export default async function PropertyDetailPage({
           />
         ) : (
           <>
-            <PhotoDownloadsSection gallery={gallery} bookingId={latestBooking?.id} />
+            {mediaUnavailable ? <ListingReadError href={retryHref} section="all listing media" /> : null}
+            {latestBooking || !mediaUnavailable ? (
+              <PhotoDownloadsSection gallery={gallery} bookingId={latestBooking?.id} />
+            ) : null}
 
             {videos.length > 0 ? (
               <VideoSection
@@ -285,6 +294,17 @@ export default async function PropertyDetailPage({
         )}
       </main>
     </div>
+  );
+}
+
+function ListingReadError({ href, section }: { href: string; section: string }) {
+  return (
+    <section role="alert" className="realtor-elevated-panel space-y-3 rounded-2xl p-5">
+      <p>We couldn’t load {section}. Please try again in a moment.</p>
+      <a href={href} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline">
+        Retry
+      </a>
+    </section>
   );
 }
 
@@ -944,17 +964,6 @@ function photoDownloadUrlFromString(
   kind?: IGuidePhotoZipKind,
 ): string | null {
   return isIGuidePhotoZipUrl(url, kind) ? url : null;
-}
-
-function pickLatest(
-  bookings: PropertyRow["bookings"],
-): PropertyRow["bookings"][number] | null {
-  if (!bookings || bookings.length === 0) return null;
-  return [...bookings].sort((a, b) => {
-    const aT = new Date(a.scheduled_at ?? a.created_at).getTime() || 0;
-    const bT = new Date(b.scheduled_at ?? b.created_at).getTime() || 0;
-    return bT - aT;
-  })[0];
 }
 
 function formatDateTime(iso: string): string {

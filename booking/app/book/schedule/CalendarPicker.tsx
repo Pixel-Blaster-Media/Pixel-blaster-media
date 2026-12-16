@@ -8,74 +8,54 @@ import { useMemo, useState } from "react";
 import type { SlotsByDay } from "@/lib/booking/slot-display";
 import { BUSINESS_TZ } from "@/lib/booking/timezone";
 
-/**
- * Step 3 — month-grid calendar picker.
- *
- * Server-side we fetch the next 28 days worth of slots keyed by day.
- * The client renders a classic month grid (Sun–Sat), greys out days
- * with zero openings, and reveals just the picked day's times below.
- *
- * Why custom and not a library: Tailwind + our dark palette, ~100
- * lines of code, zero dependencies. Prev/next only move between months
- * that contain at least one available day — stops them scrolling
- * forever into empty months.
- */
-
+/** The grid also displays dates outside the studio's online booking window. */
 interface Props {
   daysOfSlots: SlotsByDay[];
   selectedSlot: string | null;
   contactEmail?: string | null;
-  onPickSlot?: (iso: string) => void;
 }
 
-type SlotsByDayKey = Record<string, { timeLabel: string; start: string }[]>;
+const dayLabel = new Intl.DateTimeFormat("en-US", {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  year: "numeric",
+});
+
+function availabilityLabel(slots: SlotsByDay["slots"] | undefined) {
+  if (!slots) return "Outside the online booking window";
+  if (!slots.length) return "No available times";
+  return `${slots.length} available ${slots.length === 1 ? "time" : "times"}`;
+}
 
 export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail }: Props) {
   const router = useRouter();
   const params = useSearchParams();
 
-  // Re-key the server's day list by YYYY-MM-DD so cells can look up
-  // availability in O(1).
-  const slotsByKey = useMemo<SlotsByDayKey>(() => {
-    const map: SlotsByDayKey = {};
-    for (const day of daysOfSlots) {
-      map[day.dateKey] = day.slots;
-    }
-    return map;
-  }, [daysOfSlots]);
-
-  // The month grid is driven off a "cursor" date. Default to the
-  // earliest month that has any availability (usually this month);
-  // if the URL carries ?slot=..., open the month that contains it so
-  // a revisit lands on the picked date.
-  const initialCursor = useMemo(() => {
-    if (selectedSlot) {
-      const selectedDay = daysOfSlots.find((day) =>
-        day.slots.some((slot) => slot.start === selectedSlot),
-      );
-      if (selectedDay) return firstOfMonth(dateFromKey(selectedDay.dateKey));
-    }
-    for (const day of daysOfSlots) {
-      if (day.slots.length > 0) {
-        return firstOfMonth(dateFromKey(day.dateKey));
+  // Preserve the distinction between a loaded day with no times and a date
+  // the server did not check. The server returns consecutive Eastern dates.
+  const { slotsByKey, firstOpenDay, lastOpenDay, selectedDay } = useMemo(() => {
+    const slotsByKey = new Map<string, SlotsByDay["slots"]>();
+    let firstOpenDay: string | null = null;
+    let lastOpenDay: string | null = null;
+    let selectedDay: string | null = null;
+    for (const { dateKey, slots } of daysOfSlots) {
+      slotsByKey.set(dateKey, slots);
+      if (!slots.length) continue;
+      firstOpenDay ??= dateKey;
+      lastOpenDay = dateKey;
+      if (selectedSlot && slots.some((slot) => slot.start === selectedSlot)) {
+        selectedDay = dateKey;
       }
     }
-    return firstOfMonth(new Date());
+    return { slotsByKey, firstOpenDay, lastOpenDay, selectedDay };
   }, [daysOfSlots, selectedSlot]);
 
-  const [cursor, setCursor] = useState(initialCursor);
-  const selectedDayKey = useMemo(() => {
-    if (selectedSlot) {
-      return (
-        daysOfSlots.find((day) =>
-          day.slots.some((slot) => slot.start === selectedSlot),
-        )?.dateKey ?? null
-      );
-    }
-    // Default the revealed slots to the first available day in the view.
-    return null;
-  }, [daysOfSlots, selectedSlot]);
-  const [openDayKey, setOpenDayKey] = useState<string | null>(selectedDayKey);
+  const [cursor, setCursor] = useState(() => {
+    const initial = selectedDay ?? firstOpenDay;
+    return firstOfMonth(initial ? dateFromKey(initial) : new Date());
+  });
+  const [openDayKey, setOpenDayKey] = useState<string | null>(selectedDay);
 
   function changeMonth(offset: number) {
     setOpenDayKey(null);
@@ -84,24 +64,8 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
 
   const grid = useMemo(() => buildMonthGrid(cursor), [cursor]);
 
-  // Min / max months = clamp to the 28-day window we actually loaded.
-  const { firstAvailableMonth, lastAvailableMonth } = useMemo(() => {
-    let first: Date | null = null;
-    let last: Date | null = null;
-    for (const day of daysOfSlots) {
-      if (day.slots.length === 0) continue;
-      const d = dateFromKey(day.dateKey);
-      if (!first || d < first) first = d;
-      if (!last || d > last) last = d;
-    }
-    return {
-      firstAvailableMonth: first ? firstOfMonth(first) : firstOfMonth(new Date()),
-      lastAvailableMonth: last ? firstOfMonth(last) : firstOfMonth(new Date()),
-    };
-  }, [daysOfSlots]);
-
-  const canGoPrev = cursor > firstAvailableMonth;
-  const canGoNext = cursor < lastAvailableMonth;
+  const canGoPrev = firstOpenDay && cursor > firstOfMonth(dateFromKey(firstOpenDay));
+  const canGoNext = lastOpenDay && cursor < firstOfMonth(dateFromKey(lastOpenDay));
 
   function pickSlot(iso: string) {
     const next = publicWizardQuery(new URLSearchParams(params.toString()));
@@ -109,14 +73,14 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
     router.push(`/book/confirm?${next.toString()}`);
   }
 
-  const visibleSlots =
-    openDayKey && slotsByKey[openDayKey] ? slotsByKey[openDayKey] : null;
-  const hasAnySlots = daysOfSlots.some((d) => d.slots.length > 0);
+  const visibleSlots = openDayKey ? slotsByKey.get(openDayKey) : undefined;
+  const openDayLabel = openDayKey ? formatDayLabel(openDayKey) : null;
+  const lastDate = daysOfSlots.at(-1);
 
-  if (!hasAnySlots) {
+  if (!firstOpenDay || !lastDate) {
     return (
       <div className="rounded-3xl border border-dashed border-realtor-primary/20 bg-realtor-surface-muted/70 p-6 text-sm text-realtor-muted">
-        No openings in the next 4 weeks. Try a different service combo or
+        No online openings in this booking window. Try a different service combination or{" "}
         {contactEmail ? <a className="font-semibold underline" href={`mailto:${contactEmail}`}>contact the studio</a> : "contact the studio"} for a custom time.
       </div>
     );
@@ -124,7 +88,10 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
 
   return (
     <div className="realtor-elevated-panel space-y-4 rounded-3xl p-4 md:p-5">
-      <p className="text-xs text-realtor-muted">All times in {BUSINESS_TZ} (Eastern Time).</p>
+      <p className="text-xs text-realtor-muted">
+        Online booking is open through {formatDayLabel(lastDate.dateKey)}.
+        All times in {BUSINESS_TZ} (Eastern Time).
+      </p>
       {/* Month header */}
       <div className="flex items-center justify-between">
         <button
@@ -165,10 +132,10 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
       {/* Month grid */}
       <div className="grid grid-cols-7 gap-1">
         {grid.map((cell) => {
-          const dayKey = cell.date ? ymd(cell.date) : null;
-          const slots = dayKey ? slotsByKey[dayKey] ?? [] : [];
-          const hasSlots = slots.length > 0;
-          const isSelected = dayKey != null && openDayKey === dayKey;
+          const dayKey = ymd(cell.date);
+          const slots = slotsByKey.get(dayKey);
+          const hasSlots = Boolean(slots?.length);
+          const isSelected = hasSlots && openDayKey === dayKey;
           const inMonth = cell.inMonth;
 
           return (
@@ -176,10 +143,10 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
               key={cell.key}
               type="button"
               disabled={!hasSlots}
-              aria-label={`${formatDayLabel(dayKey ?? "")} — ${hasSlots ? `${slots.length} available ${slots.length === 1 ? "time" : "times"}` : "No available times"}`}
+              aria-label={`${dayLabel.format(cell.date)} — ${availabilityLabel(slots)}`}
               aria-pressed={isSelected}
               onClick={() => {
-                if (!hasSlots || !dayKey || !cell.date) return;
+                if (!hasSlots) return;
                 if (!inMonth) setCursor(firstOfMonth(cell.date));
                 setOpenDayKey(dayKey);
               }}
@@ -194,7 +161,7 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
                       : "border-realtor-primary/10 bg-realtor-soft/45 text-realtor-muted/60")
               }
             >
-              {cell.date ? cell.date.getDate() : ""}
+              {cell.date.getDate()}
               {hasSlots ? (
                 <span
                   aria-hidden="true"
@@ -210,10 +177,10 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
       </div>
 
       {/* Slots for picked day */}
-      {visibleSlots ? (
+      {visibleSlots?.length ? (
         <div className="realtor-warm-panel rounded-3xl p-4">
           <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
-            {formatDayLabel(openDayKey ?? "")}
+            {openDayLabel}
           </p>
           <ul className="mt-3 grid gap-2 sm:grid-cols-3">
             {visibleSlots.map((s) => (
@@ -221,7 +188,7 @@ export default function CalendarPicker({ daysOfSlots, selectedSlot, contactEmail
                 <button
                   type="button"
                   onClick={() => pickSlot(s.start)}
-                  aria-label={`${formatDayLabel(openDayKey ?? "")} at ${s.timeLabel} (${BUSINESS_TZ})`}
+                  aria-label={`${openDayLabel} at ${s.timeLabel} (${BUSINESS_TZ})`}
                   aria-pressed={selectedSlot === s.start}
                   className={
                     "w-full rounded-full border px-3 py-2 text-sm font-semibold transition focus:outline-none focus:ring-2 focus:ring-realtor-primary/35 " +
@@ -267,7 +234,7 @@ function dateFromKey(key: string): Date {
 
 interface Cell {
   key: string;
-  date: Date | null;
+  date: Date;
   inMonth: boolean;
 }
 
@@ -293,7 +260,7 @@ function buildMonthGrid(cursor: Date): Cell[] {
   }
   // Pad to full weeks (5 or 6 rows depending).
   while (cells.length % 7 !== 0) {
-    const last = cells[cells.length - 1].date ?? monthStart;
+    const last = cells[cells.length - 1].date;
     const d = new Date(last);
     d.setDate(d.getDate() + 1);
     cells.push({ key: `post-${cells.length}`, date: d, inMonth: false });
@@ -302,14 +269,5 @@ function buildMonthGrid(cursor: Date): Cell[] {
 }
 
 function formatDayLabel(dayKey: string): string {
-  if (!dayKey) return "";
-  // Construct a noon-local date to avoid TZ rollover artifacts.
-  const [y, m, d] = dayKey.split("-").map(Number);
-  const date = new Date(y, (m ?? 1) - 1, d ?? 1, 12);
-  return date.toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
+  return dayLabel.format(dateFromKey(dayKey));
 }

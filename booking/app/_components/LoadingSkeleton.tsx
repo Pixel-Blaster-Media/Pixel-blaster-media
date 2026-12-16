@@ -1,11 +1,4 @@
-/**
- * Shared loading skeletons for route-level loading.tsx files.
- *
- * Both the admin (earth theme) and the public booking/portal flows
- * (realtor theme) are light, so one neutral pulse style works
- * everywhere: soft green-tinted blocks matching the realtor palette.
- */
-
+/** Shared loading placeholders follow the active studio’s primary colour. */
 export function SkeletonBlock({ className = "" }: { className?: string }) {
   return (
     <div
@@ -43,7 +36,7 @@ export function SkeletonPanel({
 
 export function PageSkeleton({ panels = 3 }: { panels?: number }) {
   return (
-    <div aria-busy="true" aria-label="Loading" className="space-y-4">
+    <div role="status" aria-busy="true" aria-label="Loading" className="space-y-4">
       <SkeletonBlock className="h-9 w-48" />
       {Array.from({ length: panels }).map((_, i) => (
         <SkeletonPanel key={i} lines={3} />

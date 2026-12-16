@@ -124,9 +124,3 @@ async function rollbackProvisionedRealtorInternal({
     );
   }
 }
-
-export function rollbackNeedsOperatorAttention(
-  result: ProvisionedRealtorRollbackResult,
-): boolean {
-  return result.status !== "deleted";
-}

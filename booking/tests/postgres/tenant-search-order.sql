@@ -1,9 +1,17 @@
 begin;
 insert into bookings(id,organization_id,property_id,owner_id,status,scheduled_at,created_at,services)
 select md5('order-'||g)::uuid,'11111111-1111-4111-8111-111111111111','10000000-0000-4000-8000-000000000001','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-case when g>100 then 'requested'::booking_status else 'confirmed'::booking_status end,
+case
+  when g=163 then 'cancelled'::booking_status
+  when g=162 then 'completed'::booking_status
+  when g=161 then 'delivered'::booking_status
+  when g>100 then 'requested'::booking_status
+  when g=1 then 'editing'::booking_status
+  when g=2 then 'shot'::booking_status
+  else 'confirmed'::booking_status
+end,
 case when g>100 then null else '2030-01-01'::timestamptz + (g%3)*interval '1 day' end,
-'2026-01-01'::timestamptz+(g%4)*interval '1 second',array['order-probe'] from generate_series(1,160) g;
+'2026-01-01'::timestamptz+(g%4)*interval '1 second',array['order-probe'] from generate_series(1,163) g;
 insert into profiles(id,organization_id,role,email,full_name)
 select md5('order-profile-'||g)::uuid,'11111111-1111-4111-8111-111111111111','realtor', 'order-probe-'||(g%5)||'@test',case when g>100 then null else 'Name '||(g%3) end from generate_series(1,160) g;
 set local role authenticated;
@@ -12,7 +20,9 @@ do $$ declare batch jsonb; item jsonb; cursor_value jsonb; seen uuid[]; expected
  foreach kind in array array['jobs','realtors'] loop
  cursor_value:=null; seen:='{}';
  if kind='jobs' then
- select array_agg(id order by case when status='requested' and scheduled_at is null then 0 else 1 end,scheduled_at asc nulls first,created_at desc,id) into expected from bookings where 'order-probe'=any(services);
+ select array_agg(id order by case when status='requested' and scheduled_at is null then 0 else 1 end,scheduled_at asc nulls first,created_at desc,id) into expected from bookings
+ where 'order-probe'=any(services) and status in ('requested','confirmed','shot','editing');
+ if cardinality(expected) <> 160 then raise exception 'active fixture incomplete'; end if;
  else
  select array_agg(id order by full_name asc nulls last,email,id) into expected from profiles where email like 'order-probe-%';
  end if;

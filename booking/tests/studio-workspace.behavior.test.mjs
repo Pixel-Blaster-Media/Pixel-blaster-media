@@ -97,7 +97,16 @@ function detailHarness({ denied = false, missing = false } = {}) {
   const db = { from(table) { calls.push(table); return resultQuery({ data: table === 'bookings' ? (missing ? null : booking) : table === 'deliverables' ? [] : null }); } };
   const dependencies = {
     './VendorInvites': { default: Empty },
-    '@/lib/booking/vendor-invite-server': { loadVendorContacts: async () => [], getVendorInvitePanelData: async () => [] },
+    '@/lib/booking/vendor-invite-server': {
+      loadVendorContacts: async org => { calls.push('contacts'); assert.equal(org, 'tenant'); return []; },
+      getVendorInvitePanelData: async (org, schedule) => {
+        calls.push(org === 'tenant' && schedule === booking ? 'invites-for-current-shoot' : 'wrong-shoot');
+        return [];
+      },
+    },
+    './LifecycleNotices': { default: Empty, loadLifecycleNotices: async id => {
+      assert.equal(id, booking.id); calls.push('notices'); return { data: [], error: null };
+    } },
     'react/jsx-runtime': jsx, 'next/link': { default: Link }, 'next/navigation': { notFound() { throw Error('not_found'); } },
     '@/lib/auth/require-admin': { requireAdmin: async () => { calls.push('auth'); if (denied) throw Error('denied'); return { organizationId: 'tenant', userId: 'actor' }; } },
     '@/lib/supabase/server': { getServerSupabase: async () => db, getServiceSupabase: () => { calls.push('service'); return db; } },
@@ -108,7 +117,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },
   };
   for (const name of ['booking/booking-status', 'booking/delivery-links', 'booking/media-images', 'realtors/memory', 'booking/services', 'integrations/iguide/photo-downloads']) dependencies['@/lib/' + name] = pure(name);
-  for (const name of ['LifecycleNotices', 'BookingActions', 'BookingWorkspaceTabs', 'AutoenhanceSection', 'EditBookingForm', 'IGuideSection', 'InvoiceSection', 'ListingWebsiteSection', 'MediaWorkflow', 'RescheduleBookingForm', 'VideoLinksSection']) dependencies['./' + name] = { default: Empty, DeliveryEmailPanel: Empty, ManualLinksPanel: Empty };
+  for (const name of ['BookingActions', 'BookingWorkspaceTabs', 'AutoenhanceSection', 'EditBookingForm', 'IGuideSection', 'InvoiceSection', 'ListingWebsiteSection', 'MediaWorkflow', 'RescheduleBookingForm', 'VideoLinksSection']) dependencies['./' + name] = { default: Empty, DeliveryEmailPanel: Empty, ManualLinksPanel: Empty };
   dependencies['../CancelBookingButton'] = dependencies['../../internal-shoot-notes/InternalShootNotesEditor'] = { default: Empty };
   return { calls, run: tab => loadSource('app/admin/bookings/[id]/page.tsx', dependencies).default({ params: Promise.resolve({ id: 'sample' }), searchParams: Promise.resolve({ tab }) }) };
 }
@@ -119,12 +128,12 @@ for (const [tab, expected] of [
 ]) test(`booking ${tab} loads only its required optional data`, async () => {
   const h = detailHarness(); await h.run(tab);
   assert.equal(h.calls[0], 'auth');
-  assert.deepEqual(h.calls.slice(1).sort(), ['bookings', 'deliverables', ...expected].sort());
+  assert.deepEqual(h.calls.slice(1).sort(), ['bookings', 'deliverables', 'contacts', 'invites-for-current-shoot', 'notices', ...expected].sort());
 });
 test('booking tab optimization preserves auth and missing-booking boundary', async () => {
   const h = detailHarness({ denied: true }); await assert.rejects(() => h.run('details'), /denied/); assert.deepEqual(h.calls, ['auth']);
   const missing = detailHarness({ missing: true }); await assert.rejects(() => missing.run('delivery'), /not_found/);
-  assert.ok(!missing.calls.includes('service'));
+  assert.deepEqual(missing.calls, ['auth', 'bookings', 'deliverables']);
 });
 
 test('Today streams useful booking content while weather remains unresolved', async () => {

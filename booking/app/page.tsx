@@ -2,9 +2,9 @@ import Link from "next/link";
 
 export default function Home() {
   return (
-    <div className="realtor-theme space-y-10">
+    <div className="pixel-app-skin realtor-theme space-y-10">
       <section className="mx-auto max-w-5xl py-6 text-center md:py-12">
-        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-realtor-primary">
+        <p className="text-xs font-semibold uppercase tracking-[0.24em] text-realtor-primary-dark">
           Pixel Blaster Booking
         </p>
         <h1 className="mx-auto mt-4 max-w-4xl text-4xl font-semibold leading-tight text-realtor-text md:text-6xl">
@@ -18,13 +18,13 @@ export default function Home() {
         <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
           <Link
             href="/book"
-            className="rounded-full bg-realtor-primary px-7 py-3 text-center text-sm font-semibold text-white shadow-lg shadow-realtor-text/10 transition hover:bg-realtor-primary/90"
+            className="rounded-full bg-realtor-primary px-7 py-3 text-center text-sm font-semibold text-white shadow-lg shadow-realtor-text/10 transition hover:bg-realtor-primary-light"
           >
             Book a shoot
           </Link>
           <Link
             href="/auth/sign-in?audience=company&next=/admin"
-            className="rounded-full border border-realtor-primary/25 bg-realtor-surface px-7 py-3 text-center text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/45 hover:bg-realtor-primary/10"
+            className="rounded-full border border-realtor-primary/25 bg-realtor-surface px-7 py-3 text-center text-sm font-semibold text-realtor-primary-dark transition hover:border-realtor-primary/45 hover:bg-realtor-primary/10"
           >
             Company login
           </Link>
