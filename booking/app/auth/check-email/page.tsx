@@ -21,7 +21,7 @@ export default async function CheckEmailPage({
         <span className="text-realtor-text">
           {params.email ?? "that email"}
         </span>
-        , we sent a sign-in link. Open the newest link in this same browser on this device within an hour.
+        , we sent a sign-in link to your primary account inbox. Open the newest link in this same browser on this device within an hour.
       </p>
       <p className="text-sm text-realtor-muted">
         Missing the email? Check Spam or Junk and mark the message as not spam

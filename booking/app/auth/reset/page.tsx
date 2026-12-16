@@ -24,7 +24,7 @@ export default async function ResetPage({
         </h1>
         {!sent && !params.error ? (
           <p className="mt-2 text-sm text-realtor-muted">
-            Use your booking email. Open the link on this device in the same browser.
+            Use your sign-in email. Open the link from your primary account inbox in this same browser.
           </p>
         ) : null}
       </header>
@@ -40,7 +40,7 @@ export default async function ResetPage({
       {sent ? (
         <div className="space-y-4">
           <p className="text-sm leading-6 text-realtor-text">
-            If that email matches an account, a reset link is on its way.
+            If that email matches an account, a reset link is on its way to the primary account inbox.
             Open the newest link in this browser within an hour. If your email
             app opens its own browser, copy the link into this one.
           </p>

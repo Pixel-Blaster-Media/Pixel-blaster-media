@@ -11,6 +11,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 interface ReminderClaim {
+  preferred_recipient?: string | null;
   id: string; organization_id: string; booking_id: string; schedule_version: number;
   lease_token: string; idempotency_key: string; attempts: number;
   payload: { scheduled_at: string; street_address: string; city: string | null;
@@ -78,9 +79,9 @@ export async function GET(request: Request) {
       const email = shootReminderEmail({ contactName: booking.contact_name,
         streetAddress: booking.street_address, city: booking.city, timeLabel,
         companyName: booking.company_name,
-        manageLink: `${origin.origin}/book/manage/${createManageToken(identity.booking_id)}`,
+        manageLink: claim.preferred_recipient && claim.preferred_recipient !== booking.email ? null : `${origin.origin}/book/manage/${createManageToken(identity.booking_id)}`,
       });
-      const args = { to: booking.email, subject: email.subject, html: email.html,
+      const args = { to: claim.preferred_recipient ?? booking.email, subject: email.subject, html: email.html,
         organizationId: identity.organization_id, fromName: booking.from_name, replyTo: booking.reply_to,
         idempotencyKey: claim.idempotency_key };
       const authorized = await supabase.rpc("authorize_booking_reminder", {

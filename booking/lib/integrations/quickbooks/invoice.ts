@@ -220,6 +220,17 @@ export async function createInvoiceForBooking(
     };
   }
 
+  // Keep the customer's matching email unchanged. Only the recipient on a
+  // newly staged invoice may differ. Never rewrite an existing invoice.
+  let billTo: string | undefined;
+  if (process.env.REALTOR_COMMUNICATION_PREFERENCES === "1") {
+    try {
+      const { bookingRoutes } = await import("@/lib/realtors/email-routes");
+      billTo = (await bookingRoutes(existing.organization_id, input.bookingId))?.billing;
+    } catch {
+      return {ok:false,error:"Invoice email preferences could not be verified."};
+    }
+  }
   const { data: claimData, error: lockErr } = await invoiceRPC('begin_quickbooks_invoice', {
     p_organization_id:existing.organization_id,p_booking_id:input.bookingId,
     p_realm_id:qb.realmId,p_environment:qb.environment,
@@ -259,6 +270,7 @@ export async function createInvoiceForBooking(
   const invoiceBody = {
     PrivateNote: `pixel-invoice-intent:${claim.id}`,
     CustomerRef: { value: customerId },
+    ...(billTo ? {BillEmail: {Address: billTo}} : {}),
     CustomerMemo: {
       value: `Shoot at ${propertyLine}`,
     },

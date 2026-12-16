@@ -1,6 +1,30 @@
 {
   "app/auth/password/PasswordSignInForm.tsx": [
     [
+      "\nimport Link from \"next/link\";\nimport { useActionState, useEffect, useRef, useState } from \"react\";\nimport { useFormStatus } from \"react-dom\";\n\n",
+      "\nimport Link from \"next/link\";\nimport { useActionState, useEffect } from \"react\";\nimport { useFormStatus } from \"react-dom\";\n\n"
+    ],
+    [
+      "export default function PasswordSignInForm({ next }: { next?: string }) {\n  const realtor = next?.startsWith(\"/auth/continue?audience=realtor&\");\n  const field = useRef<HTMLInputElement>(null);\n  const [identifier, setIdentifier] = useState(\"\");\n  const [retry, setRetry] = useState<\"email\" | \"phone\" | null>(null);\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n",
+      "export default function PasswordSignInForm({ next }: { next?: string }) {\n  const realtor = next?.startsWith(\"/auth/continue?audience=realtor&\");\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n"
+    ],
+    [
+      "\n  return (\n    <form action={formAction} onSubmit={() => {\n      if (realtor) setRetry(identifier.includes(\"@\") ? \"phone\" : \"email\");\n    }} className=\"space-y-4\">\n      <input type=\"hidden\" name=\"next\" value={next ?? \"/admin\"} />\n      <label className=\"block\">\n",
+      "\n  return (\n    <form action={formAction} className=\"space-y-4\">\n      <input type=\"hidden\" name=\"next\" value={next ?? \"/admin\"} />\n      <label className=\"block\">\n"
+    ],
+    [
+      "          type={realtor ? \"text\" : \"email\"}\n          name=\"email\"\n          ref={field}\n          value={identifier}\n          onChange={event => setIdentifier(event.target.value)}\n          aria-describedby={realtor ? \"portal-login-hint\" : undefined}\n          autoComplete={realtor ? \"username\" : \"email\"}\n          autoCapitalize=\"none\"\n",
+      "          type={realtor ? \"text\" : \"email\"}\n          name=\"email\"\n          autoComplete={realtor ? \"username\" : \"email\"}\n          autoCapitalize=\"none\"\n"
+    ],
+    [
+      "        />\n      </label>\n      {realtor && <p id=\"portal-login-hint\" className=\"text-sm text-realtor-muted\">\n        Sharing a phone number? Use your own sign-in email.\n      </p>}\n      <label className=\"block\">\n        <span className=\"flex items-center justify-between text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n",
+      "        />\n      </label>\n      <label className=\"block\">\n        <span className=\"flex items-center justify-between text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n"
+    ],
+    [
+      "        />\n      </label>\n      {state?.error && (!realtor || retry) && <div>\n        <p role=\"alert\" className=\"text-sm text-red-800\">{state.error}</p>\n        {retry && <button type=\"button\" className=\"min-h-11 text-sm font-semibold text-realtor-primary-dark underline\"\n          onClick={() => { setIdentifier(\"\"); setRetry(null); field.current?.focus(); }}>\n          Try {retry} instead\n        </button>}\n      </div>}\n      <SubmitButton />\n    </form>\n",
+      "        />\n      </label>\n      {state?.error ? (\n        <p className=\"text-sm text-red-700\" role=\"alert\">\n          {state.error}\n        </p>\n      ) : null}\n      <SubmitButton />\n    </form>\n"
+    ],
+    [
       "\nexport default function PasswordSignInForm({ next }: { next?: string }) {\n  const realtor = next?.startsWith(\"/auth/continue?audience=realtor&\");\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n",
       "\nexport default function PasswordSignInForm({ next }: { next?: string }) {\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n"
     ],
@@ -135,8 +159,56 @@
   ],
   "app/portal/page.tsx": [
     [
+      "          Retry\n        </a>\n        <SettingsLink />\n      </section>\n    );\n",
+      "          Retry\n        </a>\n      </section>\n    );\n"
+    ],
+    [
+      "\n      <div className=\"flex flex-wrap gap-2\">\n        <SettingsLink />\n        <PortalTab href=\"/portal\" active={!archivedView}>\n          Active listings\n",
+      "\n      <div className=\"flex flex-wrap gap-2\">\n        <PortalTab href=\"/portal\" active={!archivedView}>\n          Active listings\n"
+    ],
+    [
+      "}\n\nfunction SettingsLink() {\n  return process.env.REALTOR_CONTACT_METHODS === \"1\" ? (\n    <Link href=\"/portal/account\" prefetch={false} className=\"inline-flex min-h-11 items-center px-2 text-sm font-semibold text-realtor-primary-dark underline underline-offset-4\">\n      Account settings\n    </Link>\n  ) : null;\n}\n\nfunction EmptyState({ archivedView }: { archivedView: boolean }) {\n  return (\n",
+      "}\n\nfunction EmptyState({ archivedView }: { archivedView: boolean }) {\n  return (\n"
+    ],
+    [
+      "        {archivedView ? \"Back to active listings\" : \"Book a shoot\"}\n      </a>\n      <SettingsLink />\n    </div>\n  );\n",
+      "        {archivedView ? \"Back to active listings\" : \"Book a shoot\"}\n      </a>\n    </div>\n  );\n"
+    ],
+    [
       "        <div>\n          <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n            Welcome back{user.fullName ? \", \" + user.fullName.trim().split(/\\s+/)[0] : \"\"}\n          </p>\n          <h1 className=\"mt-1 text-3xl font-bold text-realtor-text\">My <em>listings</em></h1>\n          <p className=\"mt-2 max-w-2xl text-sm text-realtor-muted\">\n            Open a listing to grab photos, tours, floor plans, video links, and\n",
       "        <div>\n          <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n            Realtor portal\n          </p>\n          <h1 className=\"mt-1 text-3xl font-bold text-realtor-text\">My listings</h1>\n          <p className=\"mt-2 max-w-2xl text-sm text-realtor-muted\">\n            Open a listing to grab photos, tours, floor plans, video links, and\n"
+    ]
+  ],
+  "app/auth/reset/page.tsx": [
+    [
+      "        {!sent && !params.error ? (\n          <p className=\"mt-2 text-sm text-realtor-muted\">\n            Use your sign-in email. Open the link from your primary account inbox in this same browser.\n          </p>\n        ) : null}\n",
+      "        {!sent && !params.error ? (\n          <p className=\"mt-2 text-sm text-realtor-muted\">\n            Use your booking email. Open the link on this device in the same browser.\n          </p>\n        ) : null}\n"
+    ],
+    [
+      "        <div className=\"space-y-4\">\n          <p className=\"text-sm leading-6 text-realtor-text\">\n            If that email matches an account, a reset link is on its way to the primary account inbox.\n            Open the newest link in this browser within an hour. If your email\n            app opens its own browser, copy the link into this one.\n",
+      "        <div className=\"space-y-4\">\n          <p className=\"text-sm leading-6 text-realtor-text\">\n            If that email matches an account, a reset link is on its way.\n            Open the newest link in this browser within an hour. If your email\n            app opens its own browser, copy the link into this one.\n"
+    ]
+  ],
+  "app/admin/realtors/RealtorProfileCard.tsx": [
+    [
+      "                />\n                <p className=\"mt-1 text-[11px] text-realtor-muted\">\n                  Contact only. Agents must verify extra sign-in numbers in their own account settings.\n                </p>\n              </Field>\n",
+      "                />\n                <p className=\"mt-1 text-[11px] text-realtor-muted\">\n                  One per line. Any of these numbers can trigger welcome-back\n                  booking recognition.\n                </p>\n              </Field>\n"
+    ]
+  ],
+  "app/auth/check-email/page.tsx": [
+    [
+      "          {params.email ?? \"that email\"}\n        </span>\n        , we sent a sign-in link to your primary account inbox. Open the newest link in this same browser on this device within an hour.\n      </p>\n      <p className=\"text-sm text-realtor-muted\">\n",
+      "          {params.email ?? \"that email\"}\n        </span>\n        , we sent a sign-in link. Open the newest link in this same browser on this device within an hour.\n      </p>\n      <p className=\"text-sm text-realtor-muted\">\n"
+    ]
+  ],
+  "app/admin/bookings/[id]/page.tsx": [
+    [
+      "  const property = booking.properties;\n  const profile = booking.profiles;\n  const deliveryRoutes = activeTabId === \"delivery\" && process.env.REALTOR_COMMUNICATION_PREFERENCES === \"1\"\n    ? await (await import(\"@/lib/realtors/email-routes\")).bookingRoutes(admin.organizationId, booking.id)\n    : null;\n  const selectedCatalogItemIds = selectedCatalogIdsForBooking(\n    booking,\n",
+      "  const property = booking.properties;\n  const profile = booking.profiles;\n  const selectedCatalogItemIds = selectedCatalogIdsForBooking(\n    booking,\n"
+    ],
+    [
+      "              bookingId={booking.id}\n              deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}\n              primaryRecipientEmail={deliveryRoutes?.delivery ?? profile?.email ?? null}\n              primaryRecipientName={profile?.full_name ?? null}\n              savedCcEmails={[...(profile?.delivery_cc_emails ?? []), ...(deliveryRoutes?.copies ?? [])]}\n              adminEmail={admin.email}\n            />\n",
+      "              bookingId={booking.id}\n              deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}\n              primaryRecipientEmail={profile?.email ?? null}\n              primaryRecipientName={profile?.full_name ?? null}\n              savedCcEmails={profile?.delivery_cc_emails ?? []}\n              adminEmail={admin.email}\n            />\n"
     ]
   ]
 }

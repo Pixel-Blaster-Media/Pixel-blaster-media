@@ -282,7 +282,7 @@ export function shootReminderEmail({
   city?: string | null;
   /** Already formatted in the business timezone, e.g. "10:30 a.m." */
   timeLabel: string;
-  manageLink: string;
+  manageLink: string | null;
   companyName?: string;
 }) {
   const firstName = contactName.split(" ")[0] || contactName;
@@ -314,8 +314,7 @@ export function shootReminderEmail({
         <li>Clear vehicles from the driveway and street frontage if possible.</li>
       </ul>
 
-      <h2>Need to change the time?</h2>
-      <p><a href="${escape(manageLink)}" class="cta">Reschedule your shoot →</a></p>
+      ${manageLink ? `<h2>Need to change the time?</h2><p><a href="${escape(manageLink)}" class="cta">Reschedule your shoot →</a></p>` : ""}
 
       <p class="meta">Reply to this email if anything else comes up. — ${escape(companyName)}</p>
     </div></body></html>

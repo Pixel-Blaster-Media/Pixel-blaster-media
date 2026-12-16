@@ -267,6 +267,9 @@ export default async function BookingDetailPage({
 
   const property = booking.properties;
   const profile = booking.profiles;
+  const deliveryRoutes = activeTabId === "delivery" && process.env.REALTOR_COMMUNICATION_PREFERENCES === "1"
+    ? await (await import("@/lib/realtors/email-routes")).bookingRoutes(admin.organizationId, booking.id)
+    : null;
   const selectedCatalogItemIds = selectedCatalogIdsForBooking(
     booking,
     catalog,
@@ -520,9 +523,9 @@ export default async function BookingDetailPage({
             <DeliveryEmailPanel
               bookingId={booking.id}
               deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}
-              primaryRecipientEmail={profile?.email ?? null}
+              primaryRecipientEmail={deliveryRoutes?.delivery ?? profile?.email ?? null}
               primaryRecipientName={profile?.full_name ?? null}
-              savedCcEmails={profile?.delivery_cc_emails ?? []}
+              savedCcEmails={[...(profile?.delivery_cc_emails ?? []), ...(deliveryRoutes?.copies ?? [])]}
               adminEmail={admin.email}
             />
             {profile?.internal_notes || profileMemorySummary.length ? (

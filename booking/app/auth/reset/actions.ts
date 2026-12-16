@@ -25,12 +25,21 @@ export async function requestPasswordReset(
   _prev: ResetRequestState | null,
   formData: FormData,
 ): Promise<ResetRequestState> {
-  const email = ((formData.get("email") as string | null) ?? "")
+  let email = ((formData.get("email") as string | null) ?? "")
     .trim()
     .toLowerCase();
 
   if (!email || !email.includes("@")) {
     return { error: "Enter a valid email address." };
+  }
+
+  if (process.env.REALTOR_CONTACT_METHODS === "1") {
+    try {
+      const { portalEmailAlias } = await import("@/lib/realtors/sign-in-methods");
+      email = (await portalEmailAlias(email))?.email ?? email;
+    } catch {
+      // Leave the primary inbox route available if the alias store is offline.
+    }
   }
 
   const appUrl =

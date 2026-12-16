@@ -41,6 +41,8 @@ test("manual confirmation resends use the same complete template", () => {
   assert.match(bookingActions, /bookingGoogleCalendarLink\(\{/);
   assert.match(bookingActions, /bookingIcsCalendarLink\(appUrl/);
   assert.match(bookingActions, /manageLink,/);
-  assert.match(bookingActions, /invoiceLink: booking\.quickbooks_invoice_url/);
+  assert.match(bookingActions, /invoiceLink: routes \? null : booking\.quickbooks_invoice_url/);
+  assert.match(bookingActions, /if \(appUrl && !alternate\)/);
+  assert.match(bookingActions, /to: recipient,/);
   assert.match(bookingActions, /addOns,/);
 });

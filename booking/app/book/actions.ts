@@ -636,12 +636,29 @@ async function resolveUser(params: {
     return { ok: false, result: { ok: false, errors } };
   }
 
-  const exists = await emailHasAccount(params.contactEmail);
+  // Some returning agents fill in "Your details" instead of the sign-in
+  // panel. Resolve their verified address before offering a new account.
+  let known: {id: string; email: string} | null = null;
+  let lookupUnavailable = false;
+  if (process.env.REALTOR_CONTACT_METHODS === "1") {
+    try {
+      const { resolveLogin } = await import("@/lib/realtors/sign-in-methods");
+      known = await resolveLogin(params.organizationId, "email", params.contactEmail);
+    } catch {
+      lookupUnavailable = true;
+    }
+  }
+  const exists = known !== null || await emailHasAccount(params.contactEmail);
+  if (!exists && lookupUnavailable) {
+    return {ok: false, result: {ok: false, errors: {
+      _form: "We couldn’t check your account. Try again in a moment or sign in with your primary email.",
+    }}};
+  }
 
   if (exists) {
     // 2) Existing account → sign in.
     const signIn = await signInWithPasswordREST(
-      params.contactEmail,
+      known?.email ?? params.contactEmail,
       params.password,
     );
     if (!signIn.ok) {
@@ -664,7 +681,9 @@ async function resolveUser(params: {
       data: { user: verifiedUser },
       error: verifyError,
     } = await supabase.auth.getUser(signIn.tokens.access_token);
-    if (verifyError || !verifiedUser) {
+    if (verifyError || !verifiedUser || (known && (
+      verifiedUser.id !== known.id || verifiedUser.email?.toLowerCase() !== known.email.toLowerCase()
+    ))) {
       return {
         ok: false,
         result: {

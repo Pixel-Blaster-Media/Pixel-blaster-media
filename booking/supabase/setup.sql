@@ -14616,3 +14616,232 @@ notify pgrst,'reload schema';
 -- ============================================================================
 -- End supabase/migrations/20261129163000_calendar_booking_address.sql
 -- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261216185032_realtor_verified_methods.sql
+-- ============================================================================
+
+-- Only verified, explicitly enrolled identifiers belong here. Legacy contact
+-- numbers and delivery CCs never become login credentials by migration.
+create table public.realtor_login_methods (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null,
+  profile_id uuid not null,
+  kind text not null check (kind in ('email','phone')),
+  can_login boolean not null check (kind='email' or can_login),
+  identifier text not null check (length(identifier) between 3 and 254 and identifier=lower(trim(identifier))),
+  verified_at timestamptz not null default now(),
+  unique (profile_id,kind,identifier),
+  unique (organization_id,profile_id,id),
+  foreign key (organization_id,profile_id) references public.profiles(organization_id,id) on delete cascade
+);
+
+create unique index realtor_unique_login on public.realtor_login_methods(kind,identifier) where can_login;
+
+-- Only the latest challenge for an owner can succeed. Retain a short send
+-- history without keeping expired codes or contact details indefinitely.
+create table public.realtor_method_challenges (
+  id uuid primary key,
+  organization_id uuid not null,
+  profile_id uuid not null,
+  kind text not null check (kind in ('email','phone')),
+  can_login boolean not null check (kind='email' or can_login),
+  identifier text not null,
+  proof text not null check (proof ~ '^[0-9a-f]{64}$'),
+  attempts integer not null default 0,
+  created_at timestamptz not null default now(),
+  consumed boolean not null default false,
+  foreign key (organization_id,profile_id) references public.profiles(organization_id,id) on delete cascade
+);
+create index realtor_challenges_owner on public.realtor_method_challenges(organization_id,profile_id,created_at);
+create index realtor_challenges_destination on public.realtor_method_challenges(identifier,created_at);
+create index realtor_challenges_expiry on public.realtor_method_challenges(created_at);
+
+alter table public.realtor_login_methods enable row level security;
+alter table public.realtor_method_challenges enable row level security;
+revoke all on public.realtor_login_methods, public.realtor_method_challenges from public, anon, authenticated;
+grant select, insert, delete on public.realtor_login_methods to service_role;
+grant select, insert, update, delete on public.realtor_method_challenges to service_role;
+
+-- Return no account for a shared number, including a later primary-number
+-- change that collides with an existing alias. Never change Auth passwords.
+create function public.resolve_realtor_login(p_org uuid, p_kind text, p_identifier text)
+returns table(id uuid, email text)
+language sql stable security invoker set search_path = '' as $$
+  with matches as (
+    select p.id, p.email
+    from public.profiles p
+    where p.organization_id=p_org and p.role='realtor' and p.archived_at is null
+      and ((p_kind='email' and lower(trim(p.email))=p_identifier)
+        or (p_kind='phone' and p_identifier ~ '^[0-9]{10}$' and
+          regexp_replace(p.phone,'[^0-9]','','g') in (p_identifier,'1'||p_identifier)))
+    union
+    select p.id,p.email
+    from public.realtor_login_methods m join public.profiles p
+      on p.id=m.profile_id and p.organization_id=m.organization_id
+    where m.organization_id=p_org and p.role='realtor' and p.archived_at is null
+      and m.can_login and m.kind=p_kind and m.identifier=p_identifier
+      and (p_kind <> 'email' or not exists (
+        select 1 from public.profiles owner where lower(trim(owner.email))=p_identifier and owner.id<>m.profile_id
+      ))
+  )
+  select * from matches where (select count(*) from matches)=1
+$$;
+
+create function public.begin_realtor_method(p_org uuid,p_owner uuid,p_id uuid,p_kind text,p_identifier text,p_login boolean,p_proof text)
+returns boolean language plpgsql security invoker set search_path='' as $$
+begin
+  if (p_kind='phone' and not p_login) or p_kind not in ('email','phone') or p_identifier is null or length(p_identifier)>254
+    or p_identifier<>lower(trim(p_identifier))
+    or (p_kind='phone' and p_identifier !~ '^[0-9]{10}$')
+    or (p_kind='email' and p_identifier !~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$') then
+    return false;
+  end if;
+  perform 1 from public.profiles where id=p_owner and organization_id=p_org
+    and role='realtor' and archived_at is null for update;
+  if not found then return false; end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_identifier, 812));
+  delete from public.realtor_method_challenges where created_at < now()-interval '1 day';
+  if exists (select 1 from public.realtor_method_challenges where
+    (profile_id=p_owner or identifier=p_identifier) and created_at>now()-interval '60 seconds')
+    or (select count(*) from public.realtor_method_challenges where
+      (profile_id=p_owner or identifier=p_identifier) and created_at>now()-interval '1 hour')>=5
+    or (select count(*) from public.realtor_login_methods where organization_id=p_org and profile_id=p_owner)>=8
+  then return false; end if;
+  update public.realtor_method_challenges set consumed=true where profile_id=p_owner and not consumed;
+  insert into public.realtor_method_challenges(id,organization_id,profile_id,kind,identifier,can_login,proof)
+    values(p_id,p_org,p_owner,p_kind,p_identifier,p_login,p_proof);
+  return true;
+end $$;
+
+create function public.finish_realtor_method(p_org uuid,p_owner uuid,p_id uuid,p_proof text)
+returns text language plpgsql security invoker set search_path='' as $$
+declare c public.realtor_method_challenges%rowtype;
+begin
+  perform 1 from public.profiles where id=p_owner and organization_id=p_org and role='realtor'
+    and archived_at is null for update;
+  if not found then return 'invalid'; end if;
+  select * into c from public.realtor_method_challenges
+    where id=p_id and organization_id=p_org and profile_id=p_owner and not consumed
+    and attempts<5 and created_at>now()-interval '10 minutes' for update;
+  if not found then return 'invalid'; end if;
+  if c.proof is distinct from p_proof then
+    update public.realtor_method_challenges set attempts=attempts+1 where id=p_id;
+    return 'invalid';
+  end if;
+  update public.realtor_method_challenges set consumed=true where id=p_id;
+  if c.can_login and exists(select 1 from public.profiles p where
+    (c.kind='email' and lower(trim(p.email))=c.identifier)
+    or (c.kind='phone' and p.organization_id=p_org and
+        regexp_replace(p.phone,'[^0-9]','','g') in (c.identifier,'1'||c.identifier)))
+  then return 'unavailable'; end if;
+  insert into public.realtor_login_methods(organization_id,profile_id,kind,identifier,can_login)
+    values (p_org,p_owner,c.kind,c.identifier,c.can_login) on conflict do nothing;
+  if not found then return 'unavailable'; end if;
+  return 'verified';
+end $$;
+
+revoke all on function public.resolve_realtor_login(uuid,text,text),
+  public.begin_realtor_method(uuid,uuid,uuid,text,text,boolean,text),
+  public.finish_realtor_method(uuid,uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.resolve_realtor_login(uuid,text,text),
+  public.begin_realtor_method(uuid,uuid,uuid,text,text,boolean,text),
+  public.finish_realtor_method(uuid,uuid,uuid,text) to service_role;
+
+-- ============================================================================
+-- End supabase/migrations/20261216185032_realtor_verified_methods.sql
+-- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261216185949_realtor_email_preferences.sql
+-- ============================================================================
+
+-- A choice refers to an owned verified contact, never a submitted address.
+-- Removing a contact resets just its channels to the primary inbox.
+create table public.realtor_email_preferences (
+  organization_id uuid not null,
+  profile_id uuid not null,
+  channel text not null check (channel in ('booking','delivery','billing','delivery_cc')),
+  method_id uuid not null,
+  primary key(organization_id,profile_id,channel,method_id),
+  foreign key(organization_id,profile_id,method_id)
+    references public.realtor_login_methods(organization_id,profile_id,id) on delete cascade
+);
+create unique index realtor_email_primary_route on public.realtor_email_preferences(organization_id,profile_id,channel)
+ where channel<>'delivery_cc';
+create index realtor_email_contact on public.realtor_email_preferences(organization_id,profile_id,method_id);
+alter table public.realtor_email_preferences enable row level security;
+revoke all on public.realtor_email_preferences from public,anon,authenticated;
+grant select,insert,delete on public.realtor_email_preferences to service_role;
+
+create function public.save_realtor_preferences(p_org uuid,p_owner uuid,p_choices jsonb)
+returns boolean language plpgsql security invoker set search_path='' as $$
+begin
+  perform 1 from public.profiles where organization_id=p_org and id=p_owner
+    and role='realtor' and archived_at is null for update;
+  if not found or jsonb_typeof(p_choices) is distinct from 'array' or jsonb_array_length(p_choices)>11 then
+    return false;
+  end if;
+  if exists(
+    select 1 from jsonb_to_recordset(p_choices) c(channel text,method_id uuid)
+    left join public.realtor_login_methods m on m.organization_id=p_org and m.profile_id=p_owner
+      and m.id=c.method_id and m.kind='email'
+    where m.id is null or c.channel is null or c.channel not in ('booking','billing','delivery','delivery_cc')
+  ) then return false; end if;
+  delete from public.realtor_email_preferences where organization_id=p_org and profile_id=p_owner;
+  insert into public.realtor_email_preferences(organization_id,profile_id,channel,method_id)
+    select p_org,p_owner,c.channel,c.method_id from jsonb_to_recordset(p_choices) c(channel text,method_id uuid);
+  return true;
+end $$;
+
+create function public.booking_email_routes(p_org uuid,p_booking uuid)
+returns jsonb language sql stable security invoker set search_path='' as $$
+  select case when count(*)>0 then jsonb_build_object(
+    'booking',coalesce(max(m.identifier) filter(where c.channel='booking'),max(p.email)),
+    'delivery',coalesce(max(m.identifier) filter(where c.channel='delivery'),max(p.email)),
+    'billing',coalesce(max(m.identifier) filter(where c.channel='billing'),max(p.email)),
+    'copies',coalesce(jsonb_agg(m.identifier order by m.identifier) filter(where c.channel='delivery_cc'),'[]'::jsonb)
+  ) end
+  from public.bookings b
+  join public.profiles p on p.organization_id=b.organization_id and p.id=b.owner_id
+    and p.role='realtor' and p.archived_at is null
+  join public.realtor_email_preferences c on c.organization_id=p.organization_id and c.profile_id=p.id
+  join public.realtor_login_methods m on m.organization_id=c.organization_id and m.profile_id=c.profile_id
+    and m.id=c.method_id and m.kind='email'
+  where b.organization_id=p_org and b.id=p_booking
+$$;
+
+-- Capture the selected address at enqueue, not during provider retries. Keep
+-- the original primary address for calendar, account and customer matching.
+alter table public.booking_reminder_jobs add column preferred_recipient text;
+create function public.snapshot_realtor_recipients()
+returns trigger language plpgsql security invoker set search_path='' as $$
+declare routes jsonb;
+begin
+  routes:=public.booking_email_routes(new.organization_id,new.booking_id);
+  if routes is null then return new; end if;
+  if tg_table_name='integration_jobs' then
+    new.payload:=jsonb_set(new.payload,'{realtor,booking_email}',routes->'booking');
+    new.payload:=jsonb_set(new.payload,'{realtor,delivery_cc_emails}','[]'::jsonb);
+  elsif tg_table_name='booking_lifecycle_notices' then
+    new.payload:=jsonb_set(new.payload,'{to}',routes->'booking');
+  elsif tg_table_name='booking_reminder_jobs' then
+    new.preferred_recipient:=routes->>'booking';
+  end if;
+  return new;
+end $$;
+create trigger capture_customer_inbox before insert on public.integration_jobs
+  for each row when (new.job_type='email.booking.confirmation') execute function public.snapshot_realtor_recipients();
+create trigger capture_change_inbox before insert on public.booking_lifecycle_notices
+  for each row when (new.recipient='realtor') execute function public.snapshot_realtor_recipients();
+create trigger capture_reminder_inbox before insert on public.booking_reminder_jobs
+  for each row execute function public.snapshot_realtor_recipients();
+
+revoke all on function public.save_realtor_preferences(uuid,uuid,jsonb),
+  public.booking_email_routes(uuid,uuid), public.snapshot_realtor_recipients() from public,anon,authenticated;
+grant execute on function public.save_realtor_preferences(uuid,uuid,jsonb),
+  public.booking_email_routes(uuid,uuid), public.snapshot_realtor_recipients() to service_role;
+
+-- ============================================================================
+-- End supabase/migrations/20261216185949_realtor_email_preferences.sql
+-- ============================================================================

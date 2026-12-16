@@ -9,7 +9,7 @@ import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 type Result = { ok: true } | { ok: false; error: string };
 const denied = {
   ok: false,
-  error: "We couldn’t sign you in. Check your password or try your booking email if the phone number is shared.",
+  error: "We couldn’t sign you in. Check your details and password, or switch sign-in methods.",
 } as const;
 
 // This is a sign-in only. Never return a lookup result, queue an email, or book a slot.
@@ -41,16 +41,22 @@ async function authenticateRealtor(data: FormData, source: "booking" | "portal")
     if (source === "booking" && !await hasActivePrivateWizardDraft(String(data.get("draft") ?? ""), org.id)) {
       return { ok: false, error: "Your booking draft expired. Return to the property step and confirm the details again." };
     }
-    const profiles = getServiceSupabase().from("profiles").select("id, email")
-      .eq("organization_id", org.id).eq("role", "realtor").is("archived_at", null);
-    // Only digits enter the PostgREST regular expression. A shared number
-    // cannot select an account. The customer can use their email instead.
-    const query = email
-      ? profiles.eq("email", login)
-      : profiles.filter("phone", "match", "^([^0-9]*1)?[^0-9]*" + digits.split("").join("[^0-9]*") + "[^0-9]*$");
-    const { data: rows, error } = await query.limit(2);
-    if (error) throw new Error("Profile lookup unavailable");
-    const account = rows?.length === 1 ? rows[0] : null;
+    let account: { id: string; email: string } | null;
+    if (process.env.REALTOR_CONTACT_METHODS === "1") {
+      const { resolveLogin } = await import("@/lib/realtors/sign-in-methods");
+      account = await resolveLogin(org.id, email ? "email" : "phone", email ? login : digits);
+    } else {
+      const profiles = getServiceSupabase().from("profiles").select("id, email")
+        .eq("organization_id", org.id).eq("role", "realtor").is("archived_at", null);
+      // Only digits enter the PostgREST regular expression. A shared number
+      // cannot select an account. The customer can use their email instead.
+      const query = email
+        ? profiles.eq("email", login)
+        : profiles.filter("phone", "match", "^([^0-9]*1)?[^0-9]*" + digits.split("").join("[^0-9]*") + "[^0-9]*$");
+      const { data: rows, error } = await query.limit(2);
+      if (error) throw new Error("Profile lookup unavailable");
+      account = rows?.length === 1 ? rows[0] : null;
+    }
     // Use the same provider check and rate limits even when there is no match.
     const result = await signInWithPasswordREST(account?.email || "no-booking-account@example.invalid", password);
     if (!result.ok && result.status >= 500) throw new Error("Sign-in unavailable");

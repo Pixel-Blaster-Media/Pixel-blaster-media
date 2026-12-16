@@ -29,6 +29,51 @@
       "source": "/auth/",
       "destination": "/auth",
       "permanent": false
+    },
+    {
+      "source": "/auth/sign-in/",
+      "destination": "/auth/sign-in",
+      "permanent": false
+    },
+    {
+      "source": "/auth/reset/",
+      "destination": "/auth/reset",
+      "permanent": false
+    },
+    {
+      "source": "/auth/reset/confirm/",
+      "destination": "/auth/reset/confirm",
+      "permanent": false
+    },
+    {
+      "source": "/auth/recovery/callback/",
+      "destination": "/auth/recovery/callback",
+      "permanent": false
+    },
+    {
+      "source": "/book/property/",
+      "destination": "/book/property",
+      "permanent": false
+    },
+    {
+      "source": "/book/schedule/",
+      "destination": "/book/schedule",
+      "permanent": false
+    },
+    {
+      "source": "/book/confirm/",
+      "destination": "/book/confirm",
+      "permanent": false
+    },
+    {
+      "source": "/book/success/",
+      "destination": "/book/success",
+      "permanent": false
+    },
+    {
+      "source": "/portal/account/",
+      "destination": "/portal/account",
+      "permanent": false
     }
   ],
   "rewrites": [

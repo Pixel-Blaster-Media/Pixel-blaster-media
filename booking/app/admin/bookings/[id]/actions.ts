@@ -1130,12 +1130,22 @@ export async function sendDeliveryReadyEmail(
     return { ok: false, error: "Booking has no realtor email." };
   }
 
+  let routes = null;
+  if (process.env.REALTOR_COMMUNICATION_PREFERENCES === "1") {
+    try {
+      const { bookingRoutes } = await import("@/lib/realtors/email-routes");
+      routes = await bookingRoutes(admin.organizationId, booking.id);
+    } catch {
+      return {ok:false, error:"Couldn’t verify delivery recipients. Please refresh and try again."};
+    }
+  }
+  const primaryRecipient = routes?.delivery ?? booking.profiles.email;
   const { data: existing } = await service
     .from("booking_notifications")
     .select("id")
     .eq("booking_id", booking.id)
     .eq("kind", "delivery_ready")
-    .eq("recipient_email", booking.profiles.email)
+    .eq("recipient_email", primaryRecipient)
     .maybeSingle<{ id: string }>();
 
   const { data: deliverables } = await service
@@ -1168,11 +1178,11 @@ export async function sendDeliveryReadyEmail(
     };
   }
 
-  const primaryRecipient = booking.profiles.email;
   const extraRecipients = parseRecipientEmails(extraRecipientsInput);
   const ccRecipients = uniqueEmails([
     admin.email,
     ...(booking.profiles.delivery_cc_emails ?? []),
+    ...(routes?.copies ?? []),
     ...extraRecipients,
   ]).filter((email) => email.toLowerCase() !== primaryRecipient.toLowerCase());
 
@@ -1223,7 +1233,7 @@ export async function sendDeliveryReadyEmail(
     streetAddress: booking.properties.street_address,
     portalLink,
     deliverables: deliveryLinks,
-    invoiceUrl,
+    invoiceUrl: routes ? null : invoiceUrl,
     coverUrl,
     measurements,
   });
@@ -2387,6 +2397,11 @@ async function sendBookingConfirmationEmailBestEffort(args: {
   ccEmails: string[];
   contactName: string;
 }): Promise<boolean> {
+  const routes = process.env.REALTOR_COMMUNICATION_PREFERENCES === "1"
+    ? await (await import("@/lib/realtors/email-routes")).bookingRoutes(args.organizationId, args.bookingId)
+    : null;
+  const recipient = routes?.booking ?? args.email;
+  const alternate = recipient.toLowerCase() !== args.email.toLowerCase();
   const service = getServiceSupabase();
   const appUrl = safeEmailAppUrl(process.env.NEXT_PUBLIC_APP_URL);
   const emailSettings = await getOrganizationEmailSettings(args.organizationId);
@@ -2443,7 +2458,7 @@ async function sendBookingConfirmationEmailBestEffort(args: {
     : booking.add_ons;
   let portalLink = appUrl ? new URL("/portal", appUrl).toString() : "";
   let manageLink: string | null = null;
-  if (appUrl) {
+  if (appUrl && !alternate) {
     try {
       manageLink = new URL(
         `/book/manage/${createManageToken(args.bookingId)}`,
@@ -2455,7 +2470,7 @@ async function sendBookingConfirmationEmailBestEffort(args: {
   }
   let usedFallbackLink = false;
 
-  if (appUrl) {
+  if (appUrl && !alternate) {
     const redirectTo = new URL("/auth/callback", appUrl);
     redirectTo.searchParams.set("next", "/portal");
     try {
@@ -2527,15 +2542,15 @@ async function sendBookingConfirmationEmailBestEffort(args: {
     manageLink,
     googleCalendarLink,
     calendarDownloadLink,
-    invoiceLink: booking.quickbooks_invoice_url,
+    invoiceLink: routes ? null : booking.quickbooks_invoice_url,
     companyName: emailSettings.organizationName,
   });
-  const ccRecipients = uniqueEmails(args.ccEmails).filter(
+  const ccRecipients = process.env.REALTOR_COMMUNICATION_PREFERENCES === "1" ? [] : uniqueEmails(args.ccEmails).filter(
     (email) => email.toLowerCase() !== args.email.toLowerCase(),
   );
 
   const result = await sendEmail({
-    to: args.email,
+    to: recipient,
     ...(ccRecipients.length > 0 ? { cc: ccRecipients } : {}),
     subject: mail.subject,
     html: mail.html,
@@ -2549,7 +2564,7 @@ async function sendBookingConfirmationEmailBestEffort(args: {
       ? "skipped"
       : "sent"
     : "failed";
-  const notificationRows = [args.email, ...ccRecipients].map(
+  const notificationRows = [recipient, ...ccRecipients].map(
     (recipientEmail) => ({
       booking_id: args.bookingId,
       kind: "shoot_confirmed",

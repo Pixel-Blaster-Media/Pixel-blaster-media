@@ -205,7 +205,8 @@ test("inline and scheduled integration attempts share the durable dispatcher", (
   assert.match(dispatcherSource, /payload\.organization\.admin_notification_email/);
   assert.match(dispatcherSource, /sendPushBestEffort\(payload\.organization_id/);
   assert.match(dispatcherSource, /claim\.dependencyResult[\s\S]*invoiceUrl/);
-  assert.match(dispatcherSource, /invoiceLink:\s*invoiceUrl/);
+  assert.match(dispatcherSource, /invoiceLink: payload\.realtor\.booking_email \? null : invoiceUrl/);
+  assert.match(dispatcherSource, /manageLink: recipient === payload\.realtor\.email \? manageUrl : null/);
   assert.match(dispatcherSource, /finishIntegrationJob\(/);
   assert.match(dispatcherSource, /outcome:\s*"settlement_failed"/);
 

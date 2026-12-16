@@ -8,6 +8,7 @@ import {beforeBookingAuditUi} from "./helpers/booking-audit-ui-boundary.mjs";
 // Frozen fresh origin/main af534fb: this polish may add presentation markers
 // and clarify the navigation label, but must not change a workflow expression.
 // Intentional future functional changes should update/retire this boundary test.
+import {beforeDecemberBookingUi} from './helpers/booking-december-ui-boundary.mjs';
 import {beforeStudioWorkspace} from './helpers/studio-workspace-boundary.mjs';
 const baseline = {
   "page.tsx": "cc773dc9965478c49a3194899aae051a42cdaf672e1a3627723b1117fab092b6",
@@ -22,6 +23,7 @@ const markers = {
 for (const [file, hash] of Object.entries(baseline)) {
   test(`shoot polish preserves exact ${file} workflow bytes`, () => {
     let source = readFileSync(new URL(`../app/admin/bookings/[id]/${file}`, import.meta.url), "utf8");
+    source=beforeDecemberBookingUi(`app/admin/bookings/[id]/${file}`,source);
     source=beforeStudioWorkspace(`app/admin/bookings/[id]/${file}`,source);
     source=beforeFinalsUi(`app/admin/bookings/[id]/${file}`,beforeBookingAuditUi(`app/admin/bookings/[id]/${file}`,source));
     for (const marker of markers[file]) {

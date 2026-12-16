@@ -36,6 +36,17 @@ export async function sendMagicLink(
     return { error: "That email doesn't look right." };
   }
 
+  // A linked email may request a sign-in link, but only the primary
+  // Auth inbox receives it. Do not expose that inbox in the redirect.
+  let recipient = email;
+  if (process.env.REALTOR_CONTACT_METHODS === "1" && next.startsWith("/auth/continue?audience=realtor&")) {
+    try {
+      const { portalEmailAlias } = await import("@/lib/realtors/sign-in-methods");
+      recipient = (await portalEmailAlias(email))?.email ?? email;
+    } catch {
+      // Keep the normal primary-email path available during an outage.
+    }
+  }
   const supabase = await getServerSupabase();
   const headerStore = await headers();
   const origin =
@@ -48,7 +59,7 @@ export async function sendMagicLink(
 
   const remember = await beginEmailReturn();
   const { error } = await supabase.auth.signInWithOtp({
-    email,
+    email: recipient,
     options: {
       emailRedirectTo: callback.toString(),
       // Don't auto-create accounts from a sign-in attempt — admins/realtors

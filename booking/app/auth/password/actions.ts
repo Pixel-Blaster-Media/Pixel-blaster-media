@@ -39,7 +39,16 @@ export async function signInWithPassword(
     return phone.ok ? { redirectTo: next } : { error: phone.error };
   }
 
-  const signIn = await signInWithPasswordREST(email, password);
+  let alias: { id: string; email: string } | null = null;
+  if (process.env.REALTOR_CONTACT_METHODS === "1" && next.startsWith("/auth/continue?audience=realtor&")) {
+    try {
+      const { portalEmailAlias } = await import("@/lib/realtors/sign-in-methods");
+      alias = await portalEmailAlias(email);
+    } catch {
+      // A primary email can still use the ordinary Auth path during an outage.
+    }
+  }
+  const signIn = await signInWithPasswordREST(alias?.email ?? email, password);
   if (!signIn.ok) {
     if (signIn.error === "invalid_credentials") {
       return { error: "Email or password was not accepted." };
@@ -48,7 +57,18 @@ export async function signInWithPassword(
   }
 
   try {
-    await setSupabaseSessionCookie(signIn.tokens, email);
+    if (alias) {
+      const { getServerSupabase } = await import("@/lib/supabase/server");
+      const { requireVerifiedAccessToken } = await import("@/lib/auth/verified-access-token");
+      const api = await getServerSupabase();
+      const user = await requireVerifiedAccessToken(signIn.tokens.access_token, token => api.auth.getUser(token));
+      if (user.id !== alias.id || user.email?.toLowerCase() !== alias.email.toLowerCase()) {
+        return { error: "Email or password was not accepted." };
+      }
+      await setSupabaseSessionCookie(signIn.tokens, alias.email, user);
+    } else {
+      await setSupabaseSessionCookie(signIn.tokens, email);
+    }
   } catch {
     return { error: "The authenticated session could not be established." };
   }
