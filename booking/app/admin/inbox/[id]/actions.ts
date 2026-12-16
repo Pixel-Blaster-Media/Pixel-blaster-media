@@ -285,6 +285,11 @@ async function sendShootConfirmedEmail(args: {
   scheduledAt: string | null;
   services: string[];
 }): Promise<boolean> {
+  const routes = process.env.REALTOR_COMMUNICATION_PREFERENCES === "1"
+    ? await (await import("@/lib/realtors/email-routes")).bookingRoutes(args.organizationId, args.bookingId)
+    : null;
+  const recipient = routes?.booking ?? args.email;
+  const copies = process.env.REALTOR_COMMUNICATION_PREFERENCES === "1" ? [] : args.ccEmails;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
   if (!appUrl) {
     console.warn(
@@ -293,14 +298,14 @@ async function sendShootConfirmedEmail(args: {
     await logBookingNotification({
       bookingId: args.bookingId,
       kind: "shoot_confirmed",
-      recipientEmail: args.email,
+      recipientEmail: recipient,
       status: "skipped",
       error: "NEXT_PUBLIC_APP_URL not set",
     });
     await logManyBookingNotifications({
       bookingId: args.bookingId,
       kind: "shoot_confirmed",
-      recipientEmails: args.ccEmails,
+      recipientEmails: copies,
       status: "skipped",
       error: "NEXT_PUBLIC_APP_URL not set",
     });
@@ -313,29 +318,34 @@ async function sendShootConfirmedEmail(args: {
   const supabase = getServiceSupabase();
   let portalLink: string;
   let usedFallbackLink = false;
-  try {
-    const { data, error } = await supabase.auth.admin.generateLink({
-      type: "magiclink",
-      email: args.email,
-      options: { redirectTo: redirectTo.toString() },
-    });
-    if (error || !data?.properties?.action_link) {
+  if (recipient.toLowerCase() !== args.email.toLowerCase()) {
+    portalLink = new URL("/portal", appUrl).toString();
+    usedFallbackLink = true;
+  } else {
+    try {
+      const { data, error } = await supabase.auth.admin.generateLink({
+        type: "magiclink",
+        email: args.email,
+        options: { redirectTo: redirectTo.toString() },
+      });
+      if (error || !data?.properties?.action_link) {
+        console.warn("[accept.email] generateLink failed — using fallback");
+        const fallback = new URL("/auth/sign-in", appUrl);
+        fallback.searchParams.set("audience", "realtor");
+        fallback.searchParams.set("next", "/portal");
+        portalLink = fallback.toString();
+        usedFallbackLink = true;
+      } else {
+        portalLink = data.properties.action_link;
+      }
+    } catch {
       console.warn("[accept.email] generateLink failed — using fallback");
       const fallback = new URL("/auth/sign-in", appUrl);
       fallback.searchParams.set("audience", "realtor");
       fallback.searchParams.set("next", "/portal");
       portalLink = fallback.toString();
       usedFallbackLink = true;
-    } else {
-      portalLink = data.properties.action_link;
     }
-  } catch {
-    console.warn("[accept.email] generateLink failed — using fallback");
-    const fallback = new URL("/auth/sign-in", appUrl);
-    fallback.searchParams.set("audience", "realtor");
-    fallback.searchParams.set("next", "/portal");
-    portalLink = fallback.toString();
-    usedFallbackLink = true;
   }
 
   const emailSettings = await getOrganizationEmailSettings(args.organizationId);
@@ -349,14 +359,14 @@ async function sendShootConfirmedEmail(args: {
   });
 
   const result = await sendEmail({
-    to: args.email,
+    to: recipient,
     subject: mail.subject,
     html: mail.html,
     organizationId: args.organizationId,
     replyTo: emailSettings.replyToEmail ?? undefined,
   });
   const ccMail =
-    args.ccEmails.length > 0
+    copies.length > 0
       ? shootConfirmedEmail({
           contactName: args.contactName,
           streetAddress: args.streetAddress,
@@ -368,7 +378,7 @@ async function sendShootConfirmedEmail(args: {
       : null;
   const ccResult = ccMail
     ? await sendEmail({
-        to: args.ccEmails,
+        to: copies,
         subject: ccMail.subject,
         html: ccMail.html,
         organizationId: args.organizationId,
@@ -379,7 +389,7 @@ async function sendShootConfirmedEmail(args: {
   await logBookingNotification({
     bookingId: args.bookingId,
     kind: "shoot_confirmed",
-    recipientEmail: args.email,
+    recipientEmail: recipient,
     status: result.ok ? (result.skipped ? "skipped" : "sent") : "failed",
     providerMessageId: result.id,
     error: result.ok ? undefined : "Email delivery failed.",
@@ -392,7 +402,7 @@ async function sendShootConfirmedEmail(args: {
     await logManyBookingNotifications({
       bookingId: args.bookingId,
       kind: "shoot_confirmed",
-      recipientEmails: args.ccEmails,
+      recipientEmails: copies,
       status: ccResult.ok ? (ccResult.skipped ? "skipped" : "sent") : "failed",
       providerMessageId: ccResult.id,
       error: ccResult.ok ? undefined : "Email delivery failed.",

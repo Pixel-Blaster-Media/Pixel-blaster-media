@@ -340,6 +340,7 @@ async function dispatchCustomerEmail(
         organizationName: payload.organization.name,
       })
     : null;
+  const recipient = payload.realtor.booking_email ?? payload.realtor.email;
   const email = shootConfirmedEmail({
     contactName: payload.realtor.full_name,
     streetAddress: street,
@@ -349,20 +350,20 @@ async function dispatchCustomerEmail(
     services,
     addOns: addons,
     portalLink: appUrl ? new URL("/portal", appUrl).toString() : "",
-    manageLink: manageUrl,
+    manageLink: recipient === payload.realtor.email ? manageUrl : null,
     googleCalendarLink: calendarLink,
     calendarDownloadLink,
-    invoiceLink: invoiceUrl,
+    invoiceLink: payload.realtor.booking_email ? null : invoiceUrl,
     companyName: payload.organization.name,
   });
-  const cc = ccRecipientsFor(payload.realtor.email, payload.realtor.delivery_cc_emails);
+  const cc = payload.realtor.booking_email || process.env.REALTOR_COMMUNICATION_PREFERENCES === "1" ? [] : ccRecipientsFor(recipient, payload.realtor.delivery_cc_emails);
   return dispatchEmailMutation({
     organizationId,
     jobType,
     claim,
     timeoutMs,
     mutation: sendEmail({
-      to: payload.realtor.email,
+      to: recipient,
       ...(cc.length > 0 ? { cc } : {}),
       subject: email.subject,
       organizationId: payload.organization_id,

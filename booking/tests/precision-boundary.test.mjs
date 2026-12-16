@@ -89,6 +89,9 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f=>!studioWorkspacePaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingAuditUiPaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingDesignUiPaths.includes(f) || Object.hasOwn(changes,f))
+    // New account management and the separately pinned admin contact description.
+    .filter(f => !['app/portal/account/page.tsx', 'app/portal/account/ContactForm.tsx',
+      'app/admin/realtors/RealtorProfileCard.tsx'].includes(f))
     // Listing cards now use the rebooking form, checked against the pre-maintenance release.
     .filter(f => f !== 'app/portal/page.tsx')
     .filter(f=>!['app/DownloadSessionBoundary.tsx','app/_components/SiteHeaderMobileMenu.tsx','app/auth/no-workspace/page.tsx','app/admin/bookings/[id]/LifecycleNotices.tsx','app/portal/book/RebookForm.tsx'].includes(f))

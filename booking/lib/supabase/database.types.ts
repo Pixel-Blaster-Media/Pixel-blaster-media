@@ -1303,6 +1303,18 @@ export interface Database {
         Relationships: [];
       };
       profiles: ProfilesTable;
+      realtor_email_preferences: {
+        Row: {organization_id:string;profile_id:string;channel:"booking" | "delivery" | "billing" | "delivery_cc";method_id:string};
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      realtor_login_methods: {
+        Row: { id: string; organization_id: string; profile_id: string; kind: "email" | "phone"; identifier: string; verified_at: string; can_login: boolean };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       organizations: OrganizationsTable;
       organization_members: OrganizationMembersTable;
       beta_company_invites: BetaCompanyInvitesTable;
@@ -1366,6 +1378,26 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      booking_email_routes: {
+        Args: {p_org:string; p_booking:string};
+        Returns: Json;
+      };
+      save_realtor_preferences: {
+        Args: {p_org:string; p_owner:string; p_choices:Json};
+        Returns: boolean;
+      };
+      resolve_realtor_login: {
+        Args: { p_org: string; p_kind: string; p_identifier: string };
+        Returns: { id: string; email: string }[];
+      };
+      begin_realtor_method: {
+        Args: { p_org: string; p_owner: string; p_id: string; p_kind: string; p_identifier: string; p_proof: string; p_login: boolean };
+        Returns: boolean;
+      };
+      finish_realtor_method: {
+        Args: { p_org: string; p_owner: string; p_id: string; p_proof: string };
+        Returns: string;
+      };
       change_booking_with_lifecycle_notices: {
         Args: { p_organization_id: string; p_booking_id: string; p_expected_version: number; p_event: string; p_initiator: string; p_notices: Json; p_scheduled_at: string | null; p_scheduled_ends_at: string | null };
         Returns: Json;

@@ -188,8 +188,7 @@ export default function RealtorProfileCard({
                   placeholder={"905-555-1234\n647-555-9876"}
                 />
                 <p className="mt-1 text-[11px] text-realtor-muted">
-                  One per line. Any of these numbers can trigger welcome-back
-                  booking recognition.
+                  Contact only. Agents must verify extra sign-in numbers in their own account settings.
                 </p>
               </Field>
               <Field label="Brokerage">

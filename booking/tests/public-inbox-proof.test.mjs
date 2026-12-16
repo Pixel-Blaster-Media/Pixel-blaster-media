@@ -259,3 +259,35 @@ test("public submission rejects services already covered by a bundle before cust
   assert.deepEqual(f.effects, []);
   assert.deepEqual(f.inbox, []);
 });
+
+for (const mode of ['verified', 'wrong password', 'different owner', 'lookup unavailable']) {
+  test('a second login email in Your details cannot create a duplicate account — ' + mode, async t => {
+    const prior = process.env.REALTOR_CONTACT_METHODS;
+    process.env.REALTOR_CONTACT_METHODS = '1';
+    t.after(() => {
+      if (prior === undefined) delete process.env.REALTOR_CONTACT_METHODS;
+      else process.env.REALTOR_CONTACT_METHODS = prior;
+    });
+    const f = fixture();
+    f.form.set('contact_email','second@example.test');
+    const lookups = [], attempts = [];
+    f.mocks['@/lib/realtors/sign-in-methods'] = { resolveLogin: async (...args) => {
+      lookups.push(args);
+      if (mode === 'lookup unavailable') throw new Error('test outage');
+      return { id: mode === 'different owner' ? 'unrelated' : 'user-1', email: 'controlled@example.test' };
+    }};
+    f.mocks['@/lib/auth/set-session-cookie'].signInWithPasswordREST = async (email, password) => {
+      attempts.push([email,password]);
+      return mode === 'wrong password' ? {ok:false,status:400,error:'invalid_credentials'} :
+        {ok:true,tokens:{access_token:'fake',refresh_token:'fake'}};
+    };
+    const result = await f.action(null,f.form);
+    assert.deepEqual(lookups,[[org,'email','second@example.test']]);
+    assert.deepEqual(attempts,mode === 'lookup unavailable' ? [] : [['controlled@example.test','controlled-password']]);
+    assert.equal(result.ok,mode === 'verified');
+    assert.deepEqual(f.inbox,[]);
+    assert.equal(f.effects.includes('identity'),false);
+    if (mode !== 'verified') assert.deepEqual(f.effects,[]);
+    else assert.ok(f.effects.includes('booking') && f.effects.includes('cookie'));
+  });
+}

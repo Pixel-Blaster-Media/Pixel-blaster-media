@@ -16,6 +16,7 @@ export interface BookingIntegrationPayload {
     full_name: string;
     phone: string | null;
     brokerage: string | null;
+    booking_email?: string;
     delivery_cc_emails: string[];
   };
   property: {
@@ -90,6 +91,7 @@ export function parseBookingIntegrationPayload(
     !nullableEmail(organization.admin_notification_email) ||
     !uuid(realtor.id) ||
     !email(realtor.email) ||
+    (realtor.booking_email !== undefined && !email(realtor.booking_email)) ||
     !nonEmpty(realtor.full_name) ||
     !nullableString(realtor.phone) ||
     !nullableString(realtor.brokerage) ||

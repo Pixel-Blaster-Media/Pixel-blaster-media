@@ -83,6 +83,7 @@ export default async function PortalIndex({
         <a href={retryHref} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline">
           Retry
         </a>
+        <SettingsLink />
       </section>
     );
   }
@@ -151,6 +152,7 @@ export default async function PortalIndex({
       </div>
 
       <div className="flex flex-wrap gap-2">
+        <SettingsLink />
         <PortalTab href="/portal" active={!archivedView}>
           Active listings
         </PortalTab>
@@ -335,6 +337,14 @@ function formatDate(iso: string): string {
   }).format(new Date(iso));
 }
 
+function SettingsLink() {
+  return process.env.REALTOR_CONTACT_METHODS === "1" ? (
+    <Link href="/portal/account" prefetch={false} className="inline-flex min-h-11 items-center px-2 text-sm font-semibold text-realtor-primary-dark underline underline-offset-4">
+      Account settings
+    </Link>
+  ) : null;
+}
+
 function EmptyState({ archivedView }: { archivedView: boolean }) {
   return (
     <div className="realtor-elevated-panel mx-auto max-w-lg rounded-3xl border border-dashed border-realtor-primary/15 p-8 text-center">
@@ -357,6 +367,7 @@ function EmptyState({ archivedView }: { archivedView: boolean }) {
       >
         {archivedView ? "Back to active listings" : "Book a shoot"}
       </a>
+      <SettingsLink />
     </div>
   );
 }
