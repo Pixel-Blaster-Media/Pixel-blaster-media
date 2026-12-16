@@ -1,7 +1,7 @@
 import VendorInvites from "./VendorInvites";
 import { getVendorInvitePanelData, loadVendorContacts } from "@/lib/booking/vendor-invite-server";
 import Link from "next/link";
-import LifecycleNotices from "./LifecycleNotices";
+import LifecycleNotices, { loadLifecycleNotices } from "./LifecycleNotices";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -244,20 +244,26 @@ export default async function BookingDetailPage({
 
   if (bookErr || !booking) notFound();
 
-  const privateShootNotes = activeTabId === "details" ? await loadBookingInternalNote({
-    organizationId: admin.organizationId,
-    bookingId: booking.id,
-    actorId: admin.userId,
-  }) : { notes: null, revision: 0 };
-
-  const { data: deliveryNotification } = activeTabId === "delivery" ? await getServiceSupabase()
-    .from("booking_notifications")
-    .select("sent_at")
-    .eq("booking_id", booking.id)
-    .eq("kind", "delivery_ready")
-    .order("sent_at", { ascending: false })
-    .limit(1)
-    .maybeSingle<BookingNotificationRow>() : { data: null };
+  // Every read below depends on a verified booking, but not on another panel.
+  const [privateShootNotes, { data: deliveryNotification }, vendorContacts, vendorInvites, notices] =
+    await Promise.all([
+      activeTabId === "details" ? loadBookingInternalNote({
+        organizationId: admin.organizationId,
+        bookingId: booking.id,
+        actorId: admin.userId,
+      }) : { notes: null, revision: 0 },
+      activeTabId === "delivery" ? getServiceSupabase()
+        .from("booking_notifications")
+        .select("sent_at")
+        .eq("booking_id", booking.id)
+        .eq("kind", "delivery_ready")
+        .order("sent_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<BookingNotificationRow>() : { data: null },
+      loadVendorContacts(admin.organizationId),
+      getVendorInvitePanelData(admin.organizationId, booking).catch(() => null),
+      loadLifecycleNotices(booking.id),
+    ]);
 
   const property = booking.properties;
   const profile = booking.profiles;
@@ -317,11 +323,6 @@ export default async function BookingDetailPage({
       ])
       .filter((url): url is string => Boolean(url)),
   );
-
-  const [vendorContacts, vendorInvites] = await Promise.all([
-    loadVendorContacts(admin.organizationId),
-    getVendorInvitePanelData({ organizationId: admin.organizationId, bookingId: booking.id }).catch(() => null),
-  ]);
 
   return (
     <div className="precision-shoot-workspace space-y-6">
@@ -428,7 +429,7 @@ export default async function BookingDetailPage({
         </div>
       </header>
 
-      <LifecycleNotices bookingId={booking.id} />
+      <LifecycleNotices result={notices} />
       {vendorInvites !== null && <VendorInvites bookingId={booking.id} contacts={vendorContacts ?? []}
         invites={vendorInvites} canAdd={booking.status !== "cancelled" && Boolean(booking.scheduled_at && booking.scheduled_ends_at)} />}
       <BookingWorkspaceTabs

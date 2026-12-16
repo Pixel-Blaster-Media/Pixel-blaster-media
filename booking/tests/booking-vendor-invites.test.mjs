@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { loadSource, resultQuery } from "./helpers/source-module.mjs";
 import { readVendorInput, vendorEventId, vendorEventInput, vendorFingerprint } from "../lib/booking/vendor-invite-core.ts";
 import { insertGoogleCalendarEvent, updateGoogleCalendarEvent, deleteGoogleCalendarEventStrict } from "../lib/integrations/google-calendar/event-mutation-core.ts";
 
@@ -14,6 +15,29 @@ const booking = {
   unit_number: "5", properties: { street_address: "1 Example St", city: "Hamilton", province: "ON" },
   client_notes: "PRIVATE", price: 900, profile: { email: "client@example.invalid" },
 };
+
+test("the vendor panel uses the current shoot and only reads invites scoped to that booking", async () => {
+  const tables = [], calls = [];
+  const row = { ...vendor, sent_fingerprint: vendorFingerprint(vendorEventInput(booking, vendor)) };
+  const { getVendorInvitePanelData } = loadSource("lib/booking/vendor-invite-server.ts", {
+    "@/lib/supabase/server": { getServiceSupabase: () => ({ from(table) {
+      tables.push(table);
+      return resultQuery({ data: [row], error: null }, calls);
+    } }) },
+    "@/lib/integrations/google-calendar/client": {},
+    "./vendor-invite-core": { vendorFingerprint, vendorEventInput },
+  });
+  const schedule = { ...booking, id: "shoot-a" };
+  const invites = await getVendorInvitePanelData("org-a", schedule);
+  assert.deepEqual(tables, ["booking_vendor_invites"]);
+  assert.deepEqual(calls.filter(([op]) => op === "eq"), [
+    ["eq", "organization_id", "org-a"], ["eq", "booking_id", "shoot-a"],
+  ]);
+  assert.equal(invites[0].status, "invited");
+  assert.doesNotMatch(JSON.stringify(invites), /PRIVATE|client@example/);
+  const moved = await getVendorInvitePanelData("org-a", { ...schedule, unit_number: "6" });
+  assert.equal(moved[0].status, "pending");
+});
 
 test("optional form input normalizes a saved contact and rejects unsafe inputs", () => {
   const form = new FormData();

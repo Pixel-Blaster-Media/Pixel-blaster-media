@@ -1,0 +1,24 @@
+{
+  "pixel": {
+    "primary": "#161614",
+    "primary-light": "#3a3936",
+    "primary-dark": "#111110",
+    "accent": "#c23620",
+    "border": "#cecdc7"
+  },
+  "surfaces": {
+    "bg": "#f7f6f2",
+    "bg-soft": "#f1f0ec",
+    "surface": "#ffffff",
+    "surface-muted": "#f1f0ec",
+    "text": "#161614",
+    "muted": "#60605b",
+    "blush": "#dfb8aa"
+  },
+  "tenantFallback": {
+    "primary": "#3f7356",
+    "primary-light": "#7fa684",
+    "primary-dark": "#3b5f49",
+    "accent": "#c7b17a"
+  }
+}

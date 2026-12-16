@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Metadata only: photographs continue to be served by the existing website.
@@ -30,12 +30,29 @@ for (const [key, collection] of Object.entries(portfolio.collections)) {
     url: `${origin}#gallery/${collection.slug}`, count: sections.reduce((n, s) => n + s.photos.length, 0), sections,
   };
 }
-const output = JSON.stringify(galleries, null, 2) + '\n';
-const target = new URL('../lib/booking/website-galleries.generated.json', import.meta.url);
-if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== output) throw Error('Website gallery metadata is stale. Run node scripts/sync-website-galleries.mjs from booking/.');
-  console.log('Booking gallery metadata matches all six website collections.');
-} else {
-  writeFileSync(target, output);
-  console.log(`Updated ${fileURLToPath(target)} (metadata only; no image copies).`);
+// Keep the six labels and links on the picker. Each collection's photo
+// metadata is a separate build input loaded only when its dialog opens.
+const root = new URL('../lib/booking/', import.meta.url);
+const check = process.argv.includes('--check');
+const index = {};
+if (!check) mkdirSync(new URL('website-gallery-sections/', root), {recursive: true});
+
+function sync(name, data) {
+  const target = new URL(name, root);
+  const output = JSON.stringify(data, null, 2) + '\n';
+  if (check) {
+    if (readFileSync(target, 'utf8') !== output) {
+      throw Error(name + ' is stale. Run node scripts/sync-website-galleries.mjs from booking/.');
+    }
+  } else {
+    writeFileSync(target, output);
+    console.log(`Updated ${fileURLToPath(target)} (metadata only; no image copies).`);
+  }
 }
+
+for (const [slug, { sections, ...summary }] of Object.entries(galleries)) {
+  index[slug] = summary;
+  sync(`website-gallery-sections/${slug}.json`, sections);
+}
+sync('website-galleries.generated.json', index);
+if (check) console.log('Booking gallery metadata matches all six website collections.');

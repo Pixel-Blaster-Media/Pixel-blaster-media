@@ -1,0 +1,142 @@
+{
+  "app/auth/password/PasswordSignInForm.tsx": [
+    [
+      "\nexport default function PasswordSignInForm({ next }: { next?: string }) {\n  const realtor = next?.startsWith(\"/auth/continue?audience=realtor&\");\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n",
+      "\nexport default function PasswordSignInForm({ next }: { next?: string }) {\n  const [state, formAction] = useActionState(signInWithPassword, initial);\n\n"
+    ],
+    [
+      "      <label className=\"block\">\n        <span className=\"text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n          {realtor ? \"Phone number or email\" : \"Email\"}\n        </span>\n        <input\n          type={realtor ? \"text\" : \"email\"}\n          name=\"email\"\n          autoComplete={realtor ? \"username\" : \"email\"}\n          autoCapitalize=\"none\"\n          spellCheck={false}\n          required\n          className=\"realtor-field mt-1 min-h-11 w-full rounded-xl px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary\"\n",
+      "      <label className=\"block\">\n        <span className=\"text-xs font-medium uppercase tracking-wider text-realtor-muted\">\n          Email\n        </span>\n        <input\n          type=\"email\"\n          name=\"email\"\n          autoComplete=\"email\"\n          required\n          className=\"realtor-field mt-1 min-h-11 w-full rounded-xl px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-realtor-primary\"\n"
+    ]
+  ],
+  "app/book/_components/BookingBrandHeader.tsx": [
+    [
+      "import { heroSrcSet } from \"@/lib/booking/hero\";\nimport { getCurrentUser } from \"@/lib/auth/current-user\";\nimport Masthead from \"../_editorial/Masthead\";\nimport type { ReactNode } from \"react\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\n",
+      "import { heroSrcSet } from \"@/lib/booking/hero\";\nimport type { ReactNode } from \"react\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\n"
+    ],
+    [
+      "}\n\nexport default async function BookingBrandHeader({\n  organization,\n  compact = false,\n",
+      "}\n\nexport default function BookingBrandHeader({\n  organization,\n  compact = false,\n"
+    ],
+    [
+      "  compact?: boolean;\n}) {\n  if (organization.id === DEFAULT_ORGANIZATION_ID) {\n    const user = await getCurrentUser();\n    const account = user?.role === \"admin\" ? \"admin\" : user?.role === \"realtor\" ? \"realtor\" : \"guest\";\n    return <Masthead compact={compact} account={account} />;\n  }\n  const mainImageUrl = organization.bookingHeroImageUrl ?? organization.bookingHeroSecondaryImageUrl;\n  const logoUrl = organization.logoUrl;\n",
+      "  compact?: boolean;\n}) {\n  const mainImageUrl = organization.bookingHeroImageUrl ?? organization.bookingHeroSecondaryImageUrl;\n  const logoUrl = organization.logoUrl;\n"
+    ]
+  ],
+  "app/book/_components/BookingTotalBar.tsx": [
+    [
+      "import { useLayoutEffect, useRef } from \"react\";\nimport Link from \"next/link\";\nimport OrderCover from \"../_editorial/OrderCover\";\nimport { bookingDurationMinutes, overageSummary, getCatalogItemPrice, type CatalogPricingItem } from \"@/lib/booking/quote\";\nexport interface BookingTotalItem extends CatalogPricingItem {\n",
+      "import { useLayoutEffect, useRef } from \"react\";\nimport Link from \"next/link\";\nimport { bookingDurationMinutes, overageSummary, getCatalogItemPrice, type CatalogPricingItem } from \"@/lib/booking/quote\";\nexport interface BookingTotalItem extends CatalogPricingItem {\n"
+    ],
+    [
+      "\n  return (\n    <>\n      {sticky && <aside className=\"pbm-recap\" aria-label=\"Your shoot\">\n        <OrderCover slug={selected[0].slug} title={selected[0].name} />\n        <div className=\"pbm-recap-lines\">\n          <p>{formatMinutes(totalMinutes)} on site</p>\n          {rows.map(({ item, price }) => <p key={item.slug}>\n            <span>{item.name}</span><span>${(price.totalPriceCents / 100).toLocaleString(\"en-CA\")}</span>\n          </p>)}\n          <p><span>Estimated total</span><strong>${(totalCents / 100).toLocaleString(\"en-CA\")} CAD</strong></p>\n          <small>Pay after the shoot</small>\n        </div>\n      </aside>}\n    <div\n      className={\n        (sticky ? \"sticky bottom-[max(0px,env(safe-area-inset-bottom))] z-20 \" : \"\") +\n        \"pbm-total precision-panel mt-5 rounded-2xl border border-realtor-primary/15 bg-realtor-surface/95 px-3 py-3 shadow-lg shadow-realtor-primary/5 backdrop-blur md:static md:rounded-3xl md:p-4\"\n      }\n    >\n",
+      "\n  return (\n    <div\n      className={\n        (sticky ? \"sticky bottom-[max(0px,env(safe-area-inset-bottom))] z-20 \" : \"\") +\n        \"precision-panel mt-5 rounded-2xl border border-realtor-primary/15 bg-realtor-surface/95 px-3 py-3 shadow-lg shadow-realtor-primary/5 backdrop-blur md:static md:rounded-3xl md:p-4\"\n      }\n    >\n"
+    ],
+    [
+      "      </div>\n    </div>\n    </>\n  );\n}\n",
+      "      </div>\n    </div>\n  );\n}\n"
+    ]
+  ],
+  "app/book/_components/PackageAccordion.tsx": [
+    [
+      "import { getCatalogSampleGroups } from \"@/lib/booking/catalog-sample-groups\";\nimport { coveredByPackage, distinctServices, isAddonEligible } from \"@/lib/booking/catalog-rules\";\nimport Picker from \"../_editorial/Picker\";\nimport BookingTotalBar from \"./BookingTotalBar\";\nimport { packageDescriptionLines } from \"./package-description\";\n",
+      "import { getCatalogSampleGroups } from \"@/lib/booking/catalog-sample-groups\";\nimport { coveredByPackage, distinctServices, isAddonEligible } from \"@/lib/booking/catalog-rules\";\nimport BookingTotalBar from \"./BookingTotalBar\";\nimport { packageDescriptionLines } from \"./package-description\";\n"
+    ],
+    [
+      "/** URL-driven selection, with independent native details and example accordions. */\nexport default function PackageAccordion({\n  editorial = false,\n  bundles,\n  aLaCarte,\n",
+      "/** URL-driven selection, with independent native details and example accordions. */\nexport default function PackageAccordion({\n  bundles,\n  aLaCarte,\n"
+    ],
+    [
+      "  includeBasement,\n}: {\n  editorial?: boolean;\n  bundles: CatalogItemDTO[];\n  aLaCarte: CatalogItemDTO[];\n",
+      "  includeBasement,\n}: {\n  bundles: CatalogItemDTO[];\n  aLaCarte: CatalogItemDTO[];\n"
+    ],
+    [
+      "    ? `/book/property?${continueQuery}`\n    : \"/book/property\";\n\n  if (editorial) {\n    return <div className=\"booking-refresh-picker\">\n      <Picker bundles={bundles} singles={aLaCarte} extras={visibleAddons}\n        selected={[...selectedSlugs, ...selectedAddOnSlugs]} bundle={selectedBundle} sqft={squareFootage}\n        toggle={item => {\n          if (item.kind === \"bundle\") selectBundle(item.slug);\n          else if (item.kind === \"addon\") toggleAddon(item.slug);\n          else toggleALaCarte(item.slug);\n        }}\n        details={item => <PackageDetails item={item} expanded />}\n      />\n      <BookingTotalBar notice={selection?.notice} items={[...bundles, ...aLaCarte, ...addons]}\n        selectedSlugs={selectedSlugs} selectedAddOnSlugs={selectedAddOnSlugs} squareFootage={squareFootage}\n        includeBasement={includeBasement} href={continueHref} ctaLabel=\"Continue\" selectionSummary\n        note={squareFootage ? undefined : \"Pay after the shoot\"} />\n    </div>;\n  }\n\n  return (\n",
+      "    ? `/book/property?${continueQuery}`\n    : \"/book/property\";\n\n  return (\n"
+    ],
+    [
+      "  | { kind: \"photos\"; photos: PhotoSample[]; index: number };\n\nfunction PackageDetails({ item, label = \"Package details\", desktopDefaultOpen = false, expanded = false }: {\n  expanded?: boolean;\n  item: CatalogItemDTO;\n  label?: string;\n",
+      "  | { kind: \"photos\"; photos: PhotoSample[]; index: number };\n\nfunction PackageDetails({ item, label = \"Package details\", desktopDefaultOpen = false }: {\n  item: CatalogItemDTO;\n  label?: string;\n"
+    ],
+    [
+      "      {disclosure(\"booking-refresh-details booking-refresh-details-desktop\", true)}\n      {disclosure(\"booking-refresh-details booking-refresh-details-mobile\")}\n    </> : disclosure(\"booking-refresh-details\", expanded)}\n    <dialog ref={player} className=\"booking-refresh-sample-dialog\" aria-labelledby={playerTitle}\n      onKeyDown={event => {\n",
+      "      {disclosure(\"booking-refresh-details booking-refresh-details-desktop\", true)}\n      {disclosure(\"booking-refresh-details booking-refresh-details-mobile\")}\n    </> : disclosure(\"booking-refresh-details\")}\n    <dialog ref={player} className=\"booking-refresh-sample-dialog\" aria-labelledby={playerTitle}\n      onKeyDown={event => {\n"
+    ]
+  ],
+  "app/book/confirm/ConfirmForm.tsx": [
+    [
+      "        <ReturningClient draft={state.draftId} org={state.organizationSlug ?? \"\"} initialLogin={email || phone} />\n      )}\n      <form action={formAction} noValidate className=\"space-y-5 pbm-contact-form\">\n        {formState?.errors || formState?.verificationRequired ? (\n          <div\n",
+      "        <ReturningClient draft={state.draftId} org={state.organizationSlug ?? \"\"} initialLogin={email || phone} />\n      )}\n      <form action={formAction} noValidate className=\"space-y-5\">\n        {formState?.errors || formState?.verificationRequired ? (\n          <div\n"
+    ]
+  ],
+  "app/book/confirm/ReturningClient.tsx": [
+    [
+      "}) {\n  const dialog = useRef<HTMLDialogElement>(null);\n  const [identifier, setIdentifier] = useState(\"\");\n  const [login, setLogin] = useState(\"\");\n  const [result, signIn, pending] = useActionState(signInForBooking, null);\n",
+      "}) {\n  const dialog = useRef<HTMLDialogElement>(null);\n  const [login, setLogin] = useState(\"\");\n  const [result, signIn, pending] = useActionState(signInForBooking, null);\n"
+    ],
+    [
+      "\n  return (\n    <div className=\"realtor-warm-panel pbm-returning rounded-3xl p-4 md:p-5\">\n      <p className=\"font-semibold text-realtor-text\">Booked with us before?</p>\n      <p className=\"mt-1 text-sm text-realtor-muted\">\n        Sign in with your phone or email and password to use your saved details.\n      </p>\n      <form className=\"mt-3 flex flex-wrap items-end gap-2\" onSubmit={event => {\n        event.preventDefault();\n        const value = identifier.trim() || initialLogin;\n        setLogin(value);\n        dialog.current?.showModal();\n        dialog.current?.querySelector<HTMLInputElement>(value ? \"[name=login_password]\" : \"[name=login]\")?.focus();\n      }}>\n        <label className=\"min-w-0 flex-auto text-sm\">\n          Phone number or email\n          <input className={fieldStyle} type=\"text\" autoComplete=\"username\" autoCapitalize=\"none\"\n            maxLength={254} placeholder=\"(905) 555-0123\" value={identifier} onChange={event => setIdentifier(event.target.value)}/>\n        </label>\n        <button type=\"submit\" className=\"min-h-12 grow rounded-full bg-realtor-primary px-4 py-3 text-sm font-semibold text-white\">\n          Sign in &amp; use my details\n        </button>\n      </form>\n      <dialog ref={dialog} aria-labelledby=\"booking-sign-in\" className=\"fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl bg-realtor-surface p-5 text-realtor-text shadow-xl backdrop:bg-black/40\"\n        onClose={event => event.currentTarget.querySelector(\"form\")?.reset()}>\n",
+      "\n  return (\n    <div className=\"realtor-warm-panel rounded-3xl p-4 md:p-5\">\n      <p className=\"font-semibold text-realtor-text\">Booked with us before?</p>\n      <p className=\"mt-1 text-sm text-realtor-muted\">\n        Sign in with your phone or email and password to use your saved details.\n      </p>\n      <button type=\"button\" className=\"mt-3 min-h-12 w-full rounded-full bg-realtor-primary px-4 py-3 text-sm font-semibold text-white\"\n        onClick={() => { setLogin(initialLogin); dialog.current?.showModal(); }}>\n        Sign in &amp; use my details\n      </button>\n      <dialog ref={dialog} aria-labelledby=\"booking-sign-in\" className=\"fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-3xl bg-realtor-surface p-5 text-realtor-text shadow-xl backdrop:bg-black/40\"\n        onClose={event => event.currentTarget.querySelector(\"form\")?.reset()}>\n"
+    ]
+  ],
+  "app/book/confirm/page.tsx": [
+    [
+      "import type { UserRole } from \"@/lib/supabase/database.types\";\n\nimport OrderCover from \"../_editorial/OrderCover\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n",
+      "import type { UserRole } from \"@/lib/supabase/database.types\";\n\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n"
+    ],
+    [
+      "        ) : null}\n\n        <section className=\"pbm-step-title\">\n          {organization.id === DEFAULT_ORGANIZATION_ID ? <>\n            <h2>Review + confirm</h2>\n            <h1>Your <em>shoot</em></h1>\n          </> : <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">Review + confirm</h1>}\n          {profile ? (\n            <p className=\"mt-1 text-sm text-realtor-muted\">\n              <strong className=\"pbm-welcome\" role=\"status\">Welcome back{profile.fullName ? \", \" + profile.fullName.split(\" \")[0] : \"\"}!</strong>{\" \"}\n              Signed in as{\" \"}\n              <span className=\"text-realtor-text\">\n",
+      "        ) : null}\n\n        <section>\n          <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n            Review + confirm\n          </h1>\n          {profile ? (\n            <p className=\"mt-1 text-sm text-realtor-muted\">\n              Signed in as{\" \"}\n              <span className=\"text-realtor-text\">\n"
+    ],
+    [
+      "\n        {/* Summary first so customers confirm their existing choice before add-ons. */}\n        <section className=\"pbm-review realtor-elevated-panel rounded-3xl p-4 text-sm md:p-5\">\n          {organization.id === DEFAULT_ORGANIZATION_ID && selectedItems.length > 0 &&\n            <OrderCover slug={selectedItems[0].slug} title={selectedItems[0].name} />}\n          <div className=\"flex flex-wrap items-start justify-between gap-3 border-b border-realtor-primary/10 pb-4\">\n            <div>\n",
+      "\n        {/* Summary first so customers confirm their existing choice before add-ons. */}\n        <section className=\"realtor-elevated-panel rounded-3xl p-4 text-sm md:p-5\">\n          <div className=\"flex flex-wrap items-start justify-between gap-3 border-b border-realtor-primary/10 pb-4\">\n            <div>\n"
+    ]
+  ],
+  "app/book/layout.tsx": [
+    [
+      "import type { ReactNode } from \"react\";\nimport BookingContactProvider from \"./_components/BookingContact\";\nimport \"./_editorial/booking.css\";\nimport \"./booking-refresh.css\";\n\n",
+      "import type { ReactNode } from \"react\";\nimport BookingContactProvider from \"./_components/BookingContact\";\nimport \"./booking-refresh.css\";\n\n"
+    ]
+  ],
+  "app/book/page.tsx": [
+    [
+      "import { readPublicWizardState, loadPrivateWizardState } from \"@/lib/booking/wizard-draft\";\nimport { distinctServices } from \"@/lib/booking/catalog-rules\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\nimport type { Metadata } from \"next\";\nimport { notFound } from \"next/navigation\";\n",
+      "import { readPublicWizardState, loadPrivateWizardState } from \"@/lib/booking/wizard-draft\";\nimport { distinctServices } from \"@/lib/booking/catalog-rules\";\nimport type { Metadata } from \"next\";\nimport { notFound } from \"next/navigation\";\n"
+    ],
+    [
+      "      ) : null}\n\n      {organization.id !== DEFAULT_ORGANIZATION_ID && <div className=\"space-y-1 text-sm text-realtor-muted\">\n        <p>Pay after the shoot. Have your portal password ready or create one and verify your email by code.</p>\n        <details>\n",
+      "      ) : null}\n\n      <div className=\"space-y-1 text-sm text-realtor-muted\">\n        <p>Pay after the shoot. Have your portal password ready or create one and verify your email by code.</p>\n        <details>\n"
+    ],
+    [
+      "          </p>\n        </details>\n      </div>}\n\n      <PackageAccordion\n        editorial={organization.id === DEFAULT_ORGANIZATION_ID}\n        key={JSON.stringify([organization.id, state.draftId, selectedSlugs, selectedAddOnSlugs])}\n        bundles={bundles}\n",
+      "          </p>\n        </details>\n      </div>\n\n      <PackageAccordion\n        key={JSON.stringify([organization.id, state.draftId, selectedSlugs, selectedAddOnSlugs])}\n        bundles={bundles}\n"
+    ]
+  ],
+  "app/book/property/page.tsx": [
+    [
+      "import { resolvePublicBookingOrganization } from \"@/lib/organizations/public-booking\";\n\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n",
+      "import { resolvePublicBookingOrganization } from \"@/lib/organizations/public-booking\";\n\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n"
+    ],
+    [
+      "      <Stepper current={2} state={scopedState} />\n\n      <section className=\"pbm-step-title\">\n        {organization.id === DEFAULT_ORGANIZATION_ID ? <>\n          <h2>Tell us about the property</h2>\n          <h1>The <em>listing</em></h1>\n        </> : <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">Tell us about the property</h1>}\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n          Start typing — we&apos;ll suggest full addresses. Add unit /\n",
+      "      <Stepper current={2} state={scopedState} />\n\n      <section>\n        <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          Tell us about the property\n        </h1>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n          Start typing — we&apos;ll suggest full addresses. Add unit /\n"
+    ]
+  ],
+  "app/book/schedule/page.tsx": [
+    [
+      "\nimport BookingTotalBar from \"../_components/BookingTotalBar\";\nimport { DEFAULT_ORGANIZATION_ID } from \"@/lib/organizations/default\";\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n",
+      "\nimport BookingTotalBar from \"../_components/BookingTotalBar\";\nimport BookingBrandHeader, {\n  BookingBrandFrame,\n"
+    ],
+    [
+      "      <Stepper current={3} state={{ ...scopedState, slot: selectedSlot }} />\n\n      <section className=\"pbm-step-title\">\n        {organization.id === DEFAULT_ORGANIZATION_ID ? <>\n          <h2>When works for you?</h2>\n          <h1>Date <em>&amp; time</em></h1>\n        </> : <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">When works for you?</h1>}\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n          A dot marks a day with openings. Pick a day to see the times, then\n",
+      "      <Stepper current={3} state={{ ...scopedState, slot: selectedSlot }} />\n\n      <section>\n        <h1 className=\"text-lg font-semibold text-realtor-text md:text-xl\">\n          When works for you?\n        </h1>\n        <p className=\"mt-1 text-sm text-realtor-muted\">\n          A dot marks a day with openings. Pick a day to see the times, then\n"
+    ]
+  ],
+  "app/portal/page.tsx": [
+    [
+      "        <div>\n          <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n            Welcome back{user.fullName ? \", \" + user.fullName.trim().split(/\\s+/)[0] : \"\"}\n          </p>\n          <h1 className=\"mt-1 text-3xl font-bold text-realtor-text\">My <em>listings</em></h1>\n          <p className=\"mt-2 max-w-2xl text-sm text-realtor-muted\">\n            Open a listing to grab photos, tours, floor plans, video links, and\n",
+      "        <div>\n          <p className=\"text-xs uppercase tracking-[0.2em] text-realtor-primary\">\n            Realtor portal\n          </p>\n          <h1 className=\"mt-1 text-3xl font-bold text-realtor-text\">My listings</h1>\n          <p className=\"mt-2 max-w-2xl text-sm text-realtor-muted\">\n            Open a listing to grab photos, tours, floor plans, video links, and\n"
+    ]
+  ]
+}

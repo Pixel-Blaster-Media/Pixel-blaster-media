@@ -203,7 +203,8 @@ test("every stored-booking writer uses the convergent canonical service", () => 
     realCallCounts(new Set(["syncStoredBookingGoogleCalendarEvent"])),
     {
       "app/admin/bookings/[id]/actions.ts#syncStoredBookingGoogleCalendarEvent": 1,
-      "app/admin/calendar/actions.ts#syncStoredBookingGoogleCalendarEvent": 2,
+      // Rescheduling syncs immediately. Creation goes through the dispatcher below.
+      "app/admin/calendar/actions.ts#syncStoredBookingGoogleCalendarEvent": 1,
       "app/admin/inbox/[id]/actions.ts#syncStoredBookingGoogleCalendarEvent": 1,
       "app/book/manage/[token]/actions.ts#syncStoredBookingGoogleCalendarEvent": 1,
       "lib/booking/cancel.ts#syncStoredBookingGoogleCalendarEvent": 1,
@@ -211,6 +212,18 @@ test("every stored-booking writer uses the convergent canonical service", () => 
       "lib/integrations/dispatcher.ts#syncStoredBookingGoogleCalendarEvent": 1,
     },
   );
+});
+
+test("admin shoot creation queues calendar sync while rescheduling updates the saved event", () => {
+  const path = join(bookingRoot, "app/admin/calendar/actions.ts");
+  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true);
+  const body = name => source.statements.find(node =>
+    ts.isFunctionDeclaration(node) && node.name?.text === name,
+  ).body.getText(source);
+  const create = body("createAdminShoot");
+  assert.match(create, /await dispatchBookingIntegrationJobs\(/);
+  assert.doesNotMatch(create, /syncStoredBookingGoogleCalendarEvent\(/);
+  assert.match(body("rescheduleCalendarShoot"), /await syncStoredBookingGoogleCalendarEvent\(/);
 });
 
 test("the canonical service alone reloads snapshots and owns compensated sync", () => {

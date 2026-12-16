@@ -2,7 +2,7 @@ import "server-only";
 
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
-import { projectActiveCatalogExamples } from "./catalog-examples-projection";
+import { projectActiveCatalogExamples, type PublicCatalogExampleSource, type PublicCatalogExamplePlacement } from "./catalog-examples-projection";
 import type { CatalogItemExampleDTO } from "./catalog-dto";
 
 export type CatalogItemExampleRow =
@@ -31,19 +31,19 @@ export async function getActiveCatalogExamples(
     await Promise.all([
       supabase
         .from("catalog_item_examples")
-        .select("*")
+        .select("id, organization_id, catalog_item_id, title, description, kind, source_type, external_url, stream_uid, video_width, video_height, sample_group_key, sample_group_label, status, active, display_order")
         .eq("organization_id", organizationId)
         .eq("active", true)
         .eq("status", "ready")
         .order("display_order", { ascending: true })
-        .returns<CatalogItemExampleRow[]>(),
+        .returns<PublicCatalogExampleSource[]>(),
       supabase
         .from("catalog_item_example_placements")
-        .select("*")
+        .select("id, organization_id, catalog_item_id, source_example_id, title, description, display_order, active")
         .eq("organization_id", organizationId)
         .eq("active", true)
         .order("display_order", { ascending: true })
-        .returns<CatalogItemExamplePlacementRow[]>(),
+        .returns<PublicCatalogExamplePlacement[]>(),
     ]);
   if (examplesError) throw new Error(`Failed to load catalog examples: ${examplesError.message}`);
   if (placementsError) throw new Error(`Failed to load shared catalog videos: ${placementsError.message}`);

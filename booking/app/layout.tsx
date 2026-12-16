@@ -14,6 +14,7 @@ import {
   loadOrganizationBrand,
   organizationThemeStyle,
 } from "@/lib/organizations/branding";
+import theme from "../theme.json";
 import "./globals.css";
 import "./precision-skin.css";
 
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   colorScheme: "light",
-  themeColor: "#fbfcfa",
+  themeColor: theme.surfaces.bg,
   viewportFit: "cover",
 };
 

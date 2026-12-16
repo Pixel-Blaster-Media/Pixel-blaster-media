@@ -11,7 +11,7 @@ const actionsSource = readFileSync(
   "utf8",
 );
 const navigationSource = readFileSync(
-  new URL("../app/admin/AdminBottomNav.tsx", import.meta.url),
+  new URL("../app/admin/AdminWorkspace.tsx", import.meta.url),
   "utf8",
 );
 const bookingActionsSource = readFileSync(

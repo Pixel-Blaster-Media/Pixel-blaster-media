@@ -24,7 +24,8 @@ export default async function CheckEmailPage({
         , we sent a sign-in link. Open the newest link in this same browser on this device within an hour.
       </p>
       <p className="text-sm text-realtor-muted">
-        Don't see it? Check spam, or email{" "}
+        Missing the email? Check Spam or Junk and mark the message as not spam
+        if you find it there. For help, email{" "}
         <a
           href="mailto:Info@PixelBlasterMedia.com"
           className="text-realtor-primary underline"

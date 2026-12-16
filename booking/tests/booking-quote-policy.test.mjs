@@ -70,6 +70,7 @@ test('server multiselect totals include independent line fees and basement only 
 
 test('actual running-total component shows the agreed fee and once-only basement time', () => {
   const Total = loadSource('app/book/_components/BookingTotalBar.tsx', {
+    '../_editorial/OrderCover': {default: () => null},
   'next/link': { default: ({ prefetch, ...props }) => React.createElement('a', props) },
     '@/lib/booking/quote': quote, 'react/jsx-runtime': jsxRuntime, react: React,
   }).default;
@@ -101,6 +102,7 @@ test('changing a package keeps the private draft but invalidates the old time sl
   let destination;
   const draft = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const Picker = loadSource('app/book/_components/PackageAccordion.tsx', {
+    '../_editorial/Picker': {default: () => null},
     ...galleryDependencies,
     'react/jsx-runtime': jsxRuntime,
     react: { useMemo: fn=>fn(), useState: initial=>[initial===null?null:true,()=>{}], useEffect:()=>{}, useRef:()=>({current:null}) },

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import theme from "../theme.json";
 
 /**
  * Web app manifest — makes the platform installable from the browser
@@ -15,8 +16,8 @@ export default function manifest(): MetadataRoute.Manifest {
       "Real estate media booking, delivery, and client portals.",
     start_url: "/admin/calendar",
     display: "standalone",
-    background_color: "#f4f7f2",
-    theme_color: "#3f7356",
+    background_color: theme.surfaces.bg,
+    theme_color: theme.pixel.primary,
     icons: [
       {
         src: "/icons/icon-192.png",

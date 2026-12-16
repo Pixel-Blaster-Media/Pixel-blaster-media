@@ -1,6 +1,8 @@
 import "server-only";
 
-import type { CSSProperties } from "react";
+import { cache, type CSSProperties } from "react";
+
+import theme from "../../theme.json";
 
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -27,10 +29,12 @@ interface OrganizationBrandRow {
 
 type ThemeStyle = CSSProperties & Record<`--${string}`, string>;
 
-const DEFAULT_PRIMARY = "#3f7356";
-const DEFAULT_ACCENT = "#c7b17a";
+const DEFAULT_PRIMARY = theme.tenantFallback.primary;
+const DEFAULT_ACCENT = theme.tenantFallback.accent;
 
-export async function loadOrganizationBrand(
+// The root and workspace layouts can ask for the same studio in one render.
+// Share that work only within the current request and organization.
+export const loadOrganizationBrand = cache(async function loadOrganizationBrand(
   organizationId: string,
 ): Promise<OrganizationBrand | null> {
   const service = getServiceSupabase();
@@ -53,7 +57,7 @@ export async function loadOrganizationBrand(
     bookingHeroImageUrl: data.booking_hero_image_url,
     bookingHeroSecondaryImageUrl: data.booking_hero_secondary_image_url,
   };
-}
+});
 
 export function organizationThemeStyle(
   brand: Pick<OrganizationBrand, "primaryColor" | "accentColor">,

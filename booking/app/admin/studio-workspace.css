@@ -1,18 +1,7 @@
-/* Studio Workspace is scoped to authenticated admin layout. Other tenants keep
-   their resolved brand; public booking, realtor and listing skins are unchanged. */
+/* The workspace owns its layout. Colours come from the shared app theme. */
 .studio-workspace.pixel-app-skin {
-  --realtor-bg:#faf9f6; --realtor-bg-rgb:250 249 246;
-  --realtor-bg-soft:#f0f3f1; --realtor-bg-soft-rgb:240 243 241;
-  --realtor-surface:#fff; --realtor-surface-rgb:255 255 255;
-  --realtor-text:#22252a; --realtor-text-rgb:34 37 42;
-  --realtor-muted:#59616b; --realtor-muted-rgb:89 97 107;
-  --realtor-border:#d7dddc; --studio-nav-height:76px;
+  --studio-nav-height:76px;
   min-height:100dvh; background:var(--realtor-bg); color:var(--realtor-text);
-}
-.studio-workspace.pixel-app-skin[data-pixel-default-palette="true"] {
-  --realtor-primary:#1a7f8e !important; --realtor-primary-rgb:26 127 142 !important;
-  --realtor-primary-light:#14717f !important; --realtor-primary-light-rgb:20 113 127 !important;
-  --realtor-primary-dark:#075f6c !important; --realtor-primary-dark-rgb:7 95 108 !important;
 }
 body:has(.studio-workspace) :is(.site-header,.site-footer) {display:none}
 body:has(.studio-workspace) .site-main {max-width:none;margin:0;padding:0}
@@ -69,7 +58,7 @@ body:has(.studio-workspace) .site-main {max-width:none;margin:0;padding:0}
 .studio-shoot-footer a {min-height:44px;display:flex;align-items:center;flex-shrink:0;font-size:13px;font-weight:700;color:var(--realtor-primary-dark)}
 .studio-weather {display:flex;align-items:center;gap:5px;min-height:40px;font-size:11px;line-height:1.4;color:var(--realtor-muted);max-width:300px;width:100%}
 .studio-weather span {display:block}
-.studio-weather-placeholder {background:linear-gradient(90deg,#f0f3f1,#fafbf9,#f0f3f1);border-radius:5px;padding:5px 8px}
+.studio-weather-placeholder {background:linear-gradient(90deg,var(--realtor-bg-soft),#fafbf9,var(--realtor-bg-soft));border-radius:5px;padding:5px 8px}
 .studio-booking-search {padding:0;background:transparent;border:0;box-shadow:none}
 .studio-booking-search input {border-radius:7px;background:white}
 .studio-booking-search button {border-radius:7px}
@@ -113,7 +102,7 @@ body:has(.studio-workspace) .site-main {max-width:none;margin:0;padding:0}
   .studio-sidebar,.studio-breadcrumb{display:none}.studio-main{margin:0}.studio-mobile-brand{display:block;min-width:0}.studio-topbar{padding:18px 20px;min-height:78px;gap:12px;flex-wrap:wrap}.studio-global-search{width:100%;min-height:44px}.studio-content{padding:24px 18px calc(100px + env(safe-area-inset-bottom))}
   .studio-bottom-nav{position:fixed;inset:auto 0 0;display:grid;grid-template-columns:repeat(5,1fr);border-top:1px solid var(--realtor-border);background:#fff;padding:8px 12px calc(8px + env(safe-area-inset-bottom));z-index:210}
   .studio-bottom-nav > a,.studio-more > summary{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;min-height:52px;font-size:10px;color:var(--realtor-muted);list-style:none;cursor:pointer}.studio-more > summary::-webkit-details-marker{display:none}.studio-bottom-nav a[aria-current="page"]{color:var(--realtor-primary-dark);font-weight:750}
-  .studio-more-menu{position:absolute;bottom:calc(100% + 8px);right:14px;width:230px;padding:8px;border:1px solid var(--realtor-border);border-radius:10px;background:white;box-shadow:0 12px 35px #22252a20}
+  .studio-more-menu{position:absolute;bottom:calc(100% + 8px);right:14px;width:230px;padding:8px;border:1px solid var(--realtor-border);border-radius:10px;background:white;box-shadow:0 12px 35px rgb(var(--realtor-text-rgb) / 0.125)}
   .studio-workspace [data-admin-page-heading] h1 {font-size:32px}.studio-stats{padding:18px 0}.studio-stats>div{padding:0 12px}.studio-stats dt{font-size:10px}.studio-stats dd{font-size:25px}
   .studio-shoot-card{padding:16px}.studio-shoot-footer{align-items:flex-start}.studio-today-layout{gap:24px}.studio-booking-row{padding:18px;gap:12px}.studio-booking-row > :first-child{grid-column:1/-1}.studio-booking-row > :nth-child(2){grid-column:1}.studio-booking-row > :nth-child(3){text-align:right}.studio-booking-actions{flex-wrap:wrap}
   .studio-editor-section{padding:18px}.studio-editor-section > legend{font-size:19px}.studio-editor-actions{position:fixed;left:0;right:0;bottom:calc(69px + env(safe-area-inset-bottom));padding:10px 18px;border-top:1px solid var(--realtor-border);background:white;z-index:170}.studio-editor-form{padding-bottom:68px}.studio-editor-actions>p{max-width:110px;font-size:11px}.studio-editor-summary{display:none}
@@ -132,6 +121,4 @@ body:has(.studio-workspace) .site-main {max-width:none;margin:0;padding:0}
 @media(max-width:767px){.studio-calendar-timeline{max-height:62dvh;min-height:340px}.studio-calendar-scroll-status{font-size:11px}}
 
 .studio-workspace [data-admin-page-heading] > div > div:first-child > p:first-child {color:var(--realtor-primary-dark)!important}
-.studio-workspace.pixel-app-skin.admin-earth[data-pixel-default-palette="true"] :is(.precision-calendar-confirmed,.precision-calendar-drag) {border-color:#8cbfc6;background:#e7f2f2;color:#22252a;border-left-color:#1a7f8e}
-.studio-workspace.pixel-app-skin.admin-earth[data-pixel-default-palette="true"] .precision-calendar-confirmed:hover {background:#d9ecec}
 .studio-weather {flex-wrap:wrap}

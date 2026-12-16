@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 
 import { loadEnvConfig } from "@next/env";
 import { createClient } from "@supabase/supabase-js";

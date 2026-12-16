@@ -1,4 +1,3 @@
-import type { Viewport } from "next";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/require-user";
@@ -7,11 +6,6 @@ import {
   loadOrganizationBrand,
   organizationThemeStyle,
 } from "@/lib/organizations/branding";
-
-export const viewport: Viewport = {
-  colorScheme: "light",
-  themeColor: "#fbfcfa",
-};
 
 export default async function PortalLayout({
   children,

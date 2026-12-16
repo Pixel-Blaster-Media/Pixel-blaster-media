@@ -24,6 +24,34 @@ realtors, and delivery settings.
 - **Vercel** for hosting (zero-config, set the project root to `booking/`)
 - Server-side wrappers for **iGUIDE**, **Fotello**, **QuickBooks**, **Google Calendar**, **Resend**, and **OpenAI**
 
+## Changing the booking theme
+
+Edit [theme.json](./theme.json) once. The `pixel` group sets Pixel Blaster’s
+brand colours. Use `primary` for buttons, `primary-light` for hover and
+`primary-dark` for links on tinted backgrounds. The `surfaces` group sets
+shared backgrounds and text. Tailwind derives the RGB values for opacity
+utilities. Use classes such as `bg-realtor-primary` and `text-realtor-muted`
+in new components. Keep shared control styles in `app/precision-skin.css`.
+
+The app chooses branding by organization ID. A public booking can belong to
+a different studio than the signed-in account. Preserve the markers in the
+layouts and `BookingBrandFrame`. The `tenantFallback` group covers unresolved
+studio colours. Calendar source and status colours have separate meanings.
+The marketing site, public listing designs and email templates are independent.
+
+Run `npm run theme:sync` from `booking/` to refresh the inline colours in the
+offline schedule and its service worker cache version. Development and
+production builds run this automatically. Include the updated static files
+with the theme change. The installed app picks them up when it reconnects.
+
+Run `npm test` and `npm run build`. To check actual colours and studio
+isolation in Chrome, run the following from `booking/` with Chrome installed.
+
+```sh
+PIXEL_BROWSER_TOOLS="$PWD/node_modules" node tests/precision-palette.browser.mjs
+PIXEL_BROWSER_TOOLS="$PWD/node_modules" node tests/calendar-palette.browser.mjs
+```
+
 ## Product Areas
 
 | Area | State |
@@ -337,9 +365,9 @@ The integration outbox recovery route is intentionally fail-closed. Apply and ve
 
 Invite-only beta company onboarding is documented in [`docs/BETA_ONBOARDING.md`](docs/BETA_ONBOARDING.md). Apply and verify migration `20260720120000` before deploying the compatible invitation UI. Unrestricted company signup remains disabled, and new beta companies remain hidden until platform activation.
 
-The main marketing site (`/index.html`, `/style.css`, etc. at the repo
-root) is **not** part of this Vercel project — it continues to deploy
-however it does today, untouched.
+The public website deploys separately from this booking app. Its root
+`index.html` loads `styles.css`, `portfolio.js`, `marketing.js` and `enquiry.js`.
+See [the deployment guide](../DEPLOYMENT.md) for the two projects.
 
 ### Linking from the main site
 

@@ -32,12 +32,12 @@ export async function checkWizardEdits(page, origin) {
   };
   const chooseTime = async () => {
     await page.waitForURL(/\/book\/schedule/);
-    await heading("When works for you?");
+    await heading("Date & time");
     assert.equal(query().has("slot"), false);
     await button(/— \d+ available times?/).first().click();
     await button(/ at .*\(America\/Toronto\)/).first().click();
     await page.waitForURL(/\/book\/confirm/);
-    await heading("Review + confirm");
+    await heading("Your shoot");
     assert.match(await page.locator("body").innerText(), /Eastern time/);
   };
 
@@ -54,14 +54,14 @@ export async function checkWizardEdits(page, origin) {
   await button("Add service: Aerial Photography").click();
   assert.equal(query().get("services"), "residential_photography,aerial_photography");
   await summary.getByRole("link", {name:"Continue"}).click();
-  await heading("Tell us about the property");
+  await heading("The listing");
   assert.equal(query().get("services"), "residential_photography,aerial_photography");
   await page.goBack();
   await summary.waitFor();
   assert.equal(query().get("services"), "residential_photography,aerial_photography");
   assert.match(await summary.innerText(), /\$400/);
   await page.goForward();
-  await heading("Tell us about the property");
+  await heading("The listing");
   await page.goBack();
   await page.reload();
   assert.match(await summary.innerText(), /\$400/);
@@ -70,14 +70,20 @@ export async function checkWizardEdits(page, origin) {
   assert.match(await summary.innerText(), /\$200/);
   assert.match(await summary.innerText(), /1h/);
   await button("Add service: iGuide + Measurements").click();
+  await button(/Back to packages/).click();
   await button("Choose package: The Blue Print").click();
   assert.equal(query().get("services"), "blue_print");
+  await button("À la carte").click();
   assert.equal(await button(/Residential Photography included/).isDisabled(), true);
   assert.match(await summary.innerText(), /\$350/);
 
-  await button("Choose package: Social Media Special").click();
+  await button("Compare packages").click();
+  await page.getByRole("dialog", {name:"Compare packages"}).waitFor();
+  await button("Select Social Media Special").click();
+  assert.equal(query().get("services"), "social_media_special");
+  assert.equal(await button("Selected Social Media Special").getAttribute("aria-pressed"), "true");
   await summary.getByRole("link", {name: "Continue"}).click();
-  await heading("Tell us about the property");
+  await heading("The listing");
   await field("address").fill("11 Synthetic Street");
   await field("city").fill("Hamilton");
   await field("sqft").fill("3200");
@@ -85,7 +91,7 @@ export async function checkWizardEdits(page, origin) {
   await chooseTime();
   assert.match(await page.locator("body").innerText(), /\$730/);
   await page.getByRole("link", {name: "Property", exact: true}).click();
-  await heading("Tell us about the property");
+  await heading("The listing");
   await field("address").fill("");
   await button("Confirm").press("Enter");
   await page.locator("form").getByRole("alert").waitFor();
@@ -111,7 +117,7 @@ export async function checkWizardEdits(page, origin) {
   assert.match(await page.locator("body").innerText(), /\$690/);
 
   await page.goto(origin + "/book/property?org=pixelblastermedia&services=blue_print");
-  await heading("Tell us about the property");
+  await heading("The listing");
   await field("address").fill("33 Synthetic Street");
   await field("city").fill("Hamilton");
   await field("sqft").fill("3200");

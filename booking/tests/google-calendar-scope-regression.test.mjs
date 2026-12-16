@@ -727,7 +727,11 @@ test("connected calendars can re-consent without disconnecting first", () => {
 test("external calendar sources reuse the primary connection token", () => {
   assert.match(
     calendarClientSource,
-    /const tokenSource = rows\.find\(\(row\) => row\.write_bookings\) \?\? rows\[0\]/,
+    /const primary = rows\.find\(\(row\) => row\.write_bookings\)/,
+  );
+  assert.match(
+    calendarClientSource,
+    /const tokenSource = primary \?\? \(filtered \? await getGoogleCalendarConnection\(/,
   );
   assert.match(
     calendarClientSource,
@@ -755,7 +759,7 @@ test("empty source filters return before refreshing the primary token", () => {
     rowsIndex,
   );
   const primaryIndex = calendarClientSource.indexOf(
-    "const primaryTokenSource = await getGoogleCalendarConnection",
+    "await getGoogleCalendarConnection({",
     rowsIndex,
   );
   assert.ok(rowsIndex >= 0 && emptyIndex > rowsIndex && primaryIndex > emptyIndex);

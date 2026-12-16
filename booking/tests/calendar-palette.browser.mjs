@@ -13,9 +13,11 @@ const { build } = require(path.join(tools, 'esbuild'));
 const { chromium } = require(path.join(tools, 'playwright'));
 require('tsx/cjs');
 const config = require('../tailwind.config.ts').default;
+const { pixel, surfaces } = require('../theme.json');
+const cssColor = hex => 'rgb(' + hex.slice(1).match(/../g).map(octet => parseInt(octet, 16)).join(', ') + ')';
 config.content = [source + '/app/**/*.{ts,tsx}'];
 const css = (await require('postcss')([require('tailwindcss')(config), require('autoprefixer')]).process(
-  fs.readFileSync(source + '/app/globals.css', 'utf8') + '\n' + fs.readFileSync(source + '/app/precision-skin.css', 'utf8'), { from: source + '/app/globals.css' })).css;
+  fs.readFileSync(source + '/app/globals.css', 'utf8') + '\n' + fs.readFileSync(source + '/app/precision-skin.css', 'utf8') + '\n' + fs.readFileSync(source + '/app/admin/studio-workspace.css', 'utf8'), { from: source + '/app/globals.css' })).css;
 const statuses = ['Confirmed', 'Requested', 'Shot', 'Editing', 'Delivered', 'Cancelled', 'Pending'];
 // Match page.tsx calendarStatusPill; Pending is a defensive unknown label,
 // while Cancelled is deliberately excluded by the live page query.
@@ -29,13 +31,13 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import Calendar from './app/admin/calendar/CalendarWeekView';
 const days=Array.from({length:7},(_,i)=>({key:'2026-09-'+(13+i),dateInput:'2026-09-'+(13+i),label:'Sep '+(13+i),shortLabel:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i],enabled:true,workStartMinutes:540,workEndMinutes:1020}));
 const f=window.fixture;
-createRoot(document.getElementById('root')).render(<div className={f.app?'pixel-app-skin admin-earth realtor-theme realtor-backdrop':'admin-earth realtor-theme realtor-backdrop'} data-pixel-default-palette={f.defaultOrg?true:undefined} style={f.custom?{'--realtor-primary':'#993366','--realtor-primary-rgb':'153 51 102'}:{}}><aside style={{fontSize:12,padding:8}}>LOCAL REAL CALENDAR FIXTURE · Fictional data · No submissions</aside><Calendar days={days} items={f.items} catalogItems={[]} navigation={{previousHref:'/fixture',todayHref:'/fixture',nextHref:'/fixture',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<span>Fixture sources</span>}/></div>);
+createRoot(document.getElementById('root')).render(<div className={f.app?'pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop':'admin-earth realtor-theme realtor-backdrop'} data-pixel-default-palette={f.defaultOrg?true:undefined} style={f.custom?{'--realtor-primary':'#993366','--realtor-primary-rgb':'153 51 102'}:{}}><aside style={{fontSize:12,padding:8}}>LOCAL REAL CALENDAR FIXTURE · Fictional data · No submissions</aside><Calendar days={days} items={f.items} catalogItems={[]} navigation={{previousHref:'/fixture',todayHref:'/fixture',nextHref:'/fixture',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<span>Fixture sources</span>}/></div>);
 `,resolveDir:source,loader:'tsx'},bundle:true,write:false,metafile:true,format:'iife',platform:'browser',jsx:'automatic',tsconfig:source+'/tsconfig.json',plugins:[{name:'readonly-boundaries',setup(b){
   b.onResolve({filter:/AddressAutocomplete$/},a=>({path:a.path,namespace:'address'}));
   b.onLoad({filter:/.*/,namespace:'address'},()=>({contents:'export default function AddressAutocomplete(){return null}'}));
   b.onResolve({filter:/^next\/|\/actions$/},a=>({path:a.path,namespace:'boundary'}));
   b.onLoad({filter:/.*/,namespace:'boundary'},a=>({contents:a.path==='next/link'?'import React from "react";export default function Link({children,...props}){return React.createElement("a",props,children)}':`export const useRouter=()=>({refresh(){}});const denied=()=>{window.deniedActions=(window.deniedActions||0)+1;throw Error('No fixture writes')};export const updateBookingAddressFromCalendar=denied,updateBookingServicesFromCalendar=denied,addCalendarBlock=denied,deleteCalendarBlock=denied,updateCalendarBlock=denied,createAdminShoot=denied,moveCalendarBlock=denied,rescheduleCalendarShoot=denied,searchRealtors=denied;`,resolveDir:source}));
-  b.onLoad({filter:/\.[jt]sx?$/},a=>{if(a.path.startsWith(source+'/')&&!a.path.includes('/node_modules/')&&!['app/admin/calendar/CalendarWeekView.tsx','lib/booking/timezone.ts','lib/booking/catalog-rules.ts'].includes(path.relative(source,a.path)))throw Error('Non-allowlisted module '+a.path);});
+  b.onLoad({filter:/\.[jt]sx?$/},a=>{if(a.path.startsWith(source+'/')&&!a.path.includes('/node_modules/')&&!['app/admin/calendar/CalendarWeekView.tsx','lib/booking/timezone.ts','lib/booking/catalog-rules.ts','lib/booking/quote.ts','lib/booking/calendar-week-range.ts','app/admin/calendar/useContinuousCalendar.ts','app/admin/VendorFields.tsx'].includes(path.relative(source,a.path)))throw Error('Non-allowlisted module '+a.path);});
 }}]});
 const evidence = process.env.PIXEL_CALENDAR_EVIDENCE;
 const baseline = Boolean(process.env.PIXEL_CALENDAR_BASELINE);
@@ -52,6 +54,7 @@ function contrast(fg,bg,opacity=1){
 try {
  for(const width of [390,1440,320]) for(const variant of ['default','custom','unknown','nonapp','root-only']){
   const page=await browser.newPage({viewport:{width,height:1000}});
+  await page.clock.setFixedTime(new Date('2026-09-13T12:00:00Z'));
   const external=[];page.on('request',r=>external.push(r.url()));
   await page.route('**/*',r=>r.abort());
   await page.setContent('<div id="root"></div>');
@@ -73,9 +76,9 @@ try {
   if(variant!=='default')check(confirmed?.bg==='rgb(220, 233, 220)',`${width}/${variant}: legacy tenant/nonapp confirmed fill unchanged`);
   for(const [status,bg] of Object.entries({Requested:'rgb(233, 238, 246)',Shot:'rgb(231, 238, 241)',Editing:'rgb(243, 237, 223)',Delivered:'rgb(239, 238, 233)',Cancelled:'rgb(220, 233, 220)',Pending:'rgb(220, 233, 220)'}))check(cards.find(c=>c.text.includes(status+' fixture'))?.bg===bg,`${width}/${variant}: ${status} surface unchanged`);
   if(!baseline&&variant==='default'){
-   check(confirmed?.bg==='rgb(232, 242, 255)',`${width}: confirmed light blue, got ${confirmed?.bg}`);
-   check(confirmed?.left==='rgb(8, 102, 216)',`${width}: crisp blue edge`);
-   check(confirmed?.color==='rgb(23, 50, 77)',`${width}: deep blue text`);
+   check(confirmed?.bg==='rgb(231, 242, 242)',`${width}: confirmed studio tint, got ${confirmed?.bg}`);
+   check(confirmed?.left===cssColor(pixel.primary),`${width}: shared primary edge`);
+   check(confirmed?.color===cssColor(surfaces.text),`${width}: shared text colour`);
    const block=cards.find(c=>c.text.includes('Blocked fixture'));
    check(block?.bg==='rgb(239, 242, 246)',`${width}: cool gray block, got ${block?.bg}`);
    for(const card of [confirmed,block]){
@@ -103,12 +106,15 @@ try {
   const target=page.getByText('Confirmed fixture',{exact:true}).filter({visible:true}).first();
   await target.hover();await page.waitForTimeout(200);
   const hover=await target.evaluate(e=>{const s=getComputedStyle(e.closest('button'));return s.backgroundColor});
-  if(!baseline&&variant==='default')check(hover==='rgb(220, 235, 255)',`${width}: hover tint ${hover}`);
+  if(!baseline&&variant==='default')check(hover==='rgb(217, 236, 236)',`${width}: hover tint ${hover}`);
   const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
   check(!overflow,`${width}/${variant}: document overflow`);
   check(external.length===0,`${width}/${variant}: no external requests`);
   results.push({width,variant,cards,controls,hover,overflow,external});
   await page.getByRole('button',{name:'agenda',exact:true}).filter({visible:true}).click();
+  // Hovering a horizontally scrolled event can change the visible day.
+  // Agenda follows the selected day, so explicitly pick the fixture date.
+  if(width < 768) await page.locator('[data-calendar-today]').filter({visible:true}).click();
   const agenda=[];
   for(const fixture of fixtures){
    const row=page.getByText(fixture.title,{exact:true}).filter({visible:true});
@@ -124,10 +130,10 @@ try {
    const box=await target.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y+box.height/2+48,{steps:10});
    const ghost=page.locator('[aria-hidden="true"]').filter({hasText:'Move here'});
    await ghost.waitFor();
-   const drag=await ghost.evaluate(e=>{const s=getComputedStyle(e);return {radius:s.borderRadius,bg:s.backgroundColor,border:s.borderColor,color:s.color,geometry:[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight],children:Array.from(e.querySelectorAll('p')).map(p=>({text:p.textContent,color:getComputedStyle(p).color}))}});
+   const drag=await ghost.evaluate(e=>{const s=getComputedStyle(e);return {radius:s.borderRadius,bg:s.backgroundColor,border:s.borderColor,left:s.borderLeftColor,color:s.color,geometry:[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight],children:Array.from(e.querySelectorAll('p')).map(p=>({text:p.textContent,color:getComputedStyle(p).color}))}});
    check(baseline||drag.radius===(variant==='default'?'4px':'12px'),`${width}/${variant}: drag corner radius ${drag.radius}`);
    if(!baseline&&variant==='default'){
-    check(drag.bg==='rgb(232, 242, 255)','drag blue tint');check(drag.border==='rgb(8, 102, 216)','drag blue edge');
+    check(drag.bg==='rgb(231, 242, 242)','drag studio tint');check(drag.left===cssColor(pixel.primary),'drag primary edge');
     check(drag.children.every(c=>contrast(c.color,drag.bg)>=4.5),'drag text contrast');
    }
    if(variant!=='default')check(drag.bg==='rgba(232, 241, 232, 0.95)','nondefault drag palette unchanged');

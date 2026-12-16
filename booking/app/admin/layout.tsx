@@ -1,5 +1,3 @@
-import type { Viewport } from "next";
-
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 import {
@@ -11,12 +9,6 @@ import AdminAssistant from "./AdminAssistant";
 import AdminWorkspace from "./AdminWorkspace";
 import { signOut } from "@/lib/auth/sign-out";
 import "./studio-workspace.css";
-
-export const viewport: Viewport = {
-  colorScheme: "light",
-  themeColor: "#fbfcfa",
-  viewportFit: "cover",
-};
 
 export default async function AdminLayout({
   children,

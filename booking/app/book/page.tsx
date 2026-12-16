@@ -1,5 +1,6 @@
 import { readPublicWizardState, loadPrivateWizardState } from "@/lib/booking/wizard-draft";
 import { distinctServices } from "@/lib/booking/catalog-rules";
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -102,7 +103,7 @@ export default async function BookStep1Page({
         />
       ) : null}
 
-      <div className="space-y-1 text-sm text-realtor-muted">
+      {organization.id !== DEFAULT_ORGANIZATION_ID && <div className="space-y-1 text-sm text-realtor-muted">
         <p>Pay after the shoot. Have your portal password ready or create one and verify your email by code.</p>
         <details>
           <summary className="cursor-pointer font-semibold text-realtor-text underline underline-offset-2">How size and travel affect your estimate</summary>
@@ -111,9 +112,10 @@ export default async function BookStep1Page({
             {organization.slug === "pixelblastermedia" ? "Travel within about 30 km of our Hamilton service area is included. We review fees for longer trips before invoicing." : null}
           </p>
         </details>
-      </div>
+      </div>}
 
       <PackageAccordion
+        editorial={organization.id === DEFAULT_ORGANIZATION_ID}
         key={JSON.stringify([organization.id, state.draftId, selectedSlugs, selectedAddOnSlugs])}
         bundles={bundles}
         aLaCarte={aLaCarte}

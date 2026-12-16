@@ -75,7 +75,7 @@ function plugin(server = false) { return { name: 'isolated-providers', setup(b) 
   b.onResolve({ filter: /\.css$/ }, a => ({ path: a.path, namespace: 'empty' }));
   b.onResolve({ filter: /^(next\/|server-only$|@\/lib\/auth\/|@\/lib\/supabase\/server$|@\/lib\/booking\/internal-shoot-notes-server$|@\/lib\/integrations\/credentials$)/ }, a => ({ path: a.path, namespace: 'fixture' }));
   b.onResolve({ filter: /^(\.\/weather)$/ }, a => ({ path: a.path, namespace: 'fixture' }));
-  b.onResolve({ filter: /(?:^|\/)actions$/ }, a => {
+  b.onResolve({ filter: /(?:^|\/)(?:vendor-)?actions$/ }, a => {
     const real = a.path.startsWith('@/') ? path.join(root, a.path.slice(2)) : path.resolve(path.dirname(a.importer), a.path);
     return { path: real, namespace: 'actions' };
   });

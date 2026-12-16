@@ -12,9 +12,6 @@ import {
 } from "@/lib/booking/availability";
 import { syncStoredBookingGoogleCalendarEvent } from "@/lib/booking/calendar-event-service";
 import { syncRealtorCalendarEventsBestEffort } from "@/lib/booking/realtor-calendar-fanout";
-import { ccRecipientsFor } from "@/lib/email/recipients";
-import { sendEmail } from "@/lib/email/resend";
-import { getOrganizationEmailSettings } from "@/lib/email/settings";
 import { dispatchBookingIntegrationJobs } from "@/lib/integrations/dispatcher";
 
 import { attachVendor, syncBookingVendorInvites } from "@/lib/booking/vendor-invite-server";
@@ -55,10 +52,6 @@ interface ProfileSearchRow {
   full_name: string | null;
   phone: string | null;
   brokerage: string | null;
-}
-
-interface InsertedRow {
-  id: string;
 }
 
 export async function updateCalendarSourcePreferences(
@@ -722,106 +715,6 @@ async function findOrCreateRealtor(args: {
   };
 }
 
-async function findOrCreateProperty(args: {
-  organizationId: string;
-  ownerId: string;
-  streetAddress: string;
-  city: string;
-  province: string;
-  postalCode: string;
-}): Promise<string | null> {
-  const supabase = getServiceSupabase();
-  const { data: existing } = await supabase
-    .from("properties")
-    .select("id")
-    .eq("organization_id", args.organizationId)
-    .eq("owner_id", args.ownerId)
-    .eq("street_address", args.streetAddress)
-    .limit(1)
-    .maybeSingle<InsertedRow>();
-  if (existing?.id) return existing.id;
-
-  const { data: created, error } = await supabase
-    .from("properties")
-    .insert({
-      organization_id: args.organizationId,
-      owner_id: args.ownerId,
-      street_address: args.streetAddress,
-      city: args.city || null,
-      province: args.province || null,
-      postal_code: args.postalCode || null,
-    })
-    .select("id")
-    .single<InsertedRow>();
-
-  if (error || !created) {
-    console.error("[admin-calendar] property insert failed");
-    return null;
-  }
-  return created.id;
-}
-
-async function createGoogleEventBestEffort(args: {
-  organizationId: string;
-  bookingId: string;
-}): Promise<boolean> {
-  try {
-    const result = await syncStoredBookingGoogleCalendarEvent({
-      organizationId: args.organizationId,
-      bookingId: args.bookingId,
-    });
-    return result.ok;
-  } catch {
-    console.warn("[admin-calendar] google calendar event create failed");
-    return false;
-  }
-}
-
-async function sendConfirmationBestEffort(args: {
-  email: string;
-  ccEmails: string[];
-  organizationId: string;
-  name: string;
-  streetAddress: string;
-  scheduledAt: Date;
-  services: string;
-}): Promise<boolean> {
-  try {
-    const whenLabel = new Intl.DateTimeFormat("en-US", {
-      timeZone: BUSINESS_TZ,
-      dateStyle: "full",
-      timeStyle: "short",
-    }).format(args.scheduledAt);
-    const emailSettings = await getOrganizationEmailSettings(args.organizationId);
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-    const result = await sendEmail({
-      to: args.email,
-      ...(args.ccEmails.length > 0 ? { cc: args.ccEmails } : {}),
-      subject: `Booking confirmed - ${args.streetAddress}`,
-      organizationId: args.organizationId,
-      html: `
-        <p>Hi ${escapeHtml(args.name)},</p>
-        <p>Your shoot is booked and on our calendar.</p>
-        <p>
-          <strong>Address:</strong> ${escapeHtml(args.streetAddress)}<br>
-          <strong>When:</strong> ${escapeHtml(whenLabel)}<br>
-          <strong>Services:</strong> ${escapeHtml(args.services)}
-        </p>
-        ${
-          appUrl
-            ? `<p>You can view this booking in your portal: <a href="${appUrl}/portal">${appUrl}/portal</a></p>`
-            : ""
-        }
-        <p>— ${escapeHtml(emailSettings.organizationName)}</p>
-      `,
-    });
-    return result.ok && !result.skipped;
-  } catch {
-    console.warn("[admin-calendar] confirmation email failed");
-    return false;
-  }
-}
-
 function combineWarnings(
   ...warnings: Array<string | null | undefined | false>
 ): string | undefined {
@@ -842,13 +735,4 @@ function parseOptionalInt(value: string): number | null {
   if (!value) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : null;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

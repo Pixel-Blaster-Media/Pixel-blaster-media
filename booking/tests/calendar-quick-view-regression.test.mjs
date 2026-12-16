@@ -14,7 +14,7 @@ const calendarPagePath = new URL(
   "../app/admin/calendar/page.tsx",
   import.meta.url,
 );
-const bottomNavPath = new URL("../app/admin/AdminBottomNav.tsx", import.meta.url);
+const bottomNavPath = new URL("../app/admin/studio-workspace.css", import.meta.url);
 const bookingActionsPath = new URL(
   "../app/admin/bookings/[id]/actions.ts",
   import.meta.url,
@@ -173,7 +173,7 @@ test("calendar surfaces use the shared warm workspace palette", () => {
 });
 
 test("mobile admin navigation stays visible without covering calendar bottom sheets", () => {
-  assert.match(bottomNavSource, /z-\[210\]/);
+  assert.match(bottomNavSource, /\.studio-bottom-nav\s*\{[^}]*position:\s*fixed[^}]*z-index:\s*210\b/);
   const reservedNavOffsets = calendarSource.match(
     /bottom-\[calc\(6rem\+env\(safe-area-inset-bottom\)\)\]/g,
   );

@@ -1,12 +1,16 @@
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-export default async function LifecycleNotices({ bookingId }: { bookingId: string }) {
+export async function loadLifecycleNotices(bookingId: string) {
   const admin = await requireAdmin();
-  const { data, error } = await getServiceSupabase().from("booking_lifecycle_notices")
+  return getServiceSupabase().from("booking_lifecycle_notices")
     .select("id, event, recipient, status, created_at")
     .eq("organization_id", admin.organizationId).eq("booking_id", bookingId)
     .order("created_at", { ascending: false }).limit(10);
+}
+
+export default function LifecycleNotices({ result }: { result: Awaited<ReturnType<typeof loadLifecycleNotices>> }) {
+  const { data, error } = result;
   if (error) return <p role="status" className="text-sm text-amber-800">Booking notification status is temporarily unavailable.</p>;
   if (!data?.length) return null;
   const needsAttention = data.some((notice) => notice.status === "dead_letter");

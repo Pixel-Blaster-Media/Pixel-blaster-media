@@ -51,8 +51,8 @@ test("free text stays out of notification content and the team retains a booking
   assert.doesNotMatch(source("lib/integrations/dispatcher.ts"), /payload\.booking\.client_notes/);
 });
 
-function availabilityFixture({another=false, block=false, otherEvent=false, near=false}={}) {
-  const now = Date.parse(near ? "2026-12-16T01:00:00Z" : "2026-12-14T15:00:00Z");
+function availabilityFixture({another=false, block=false, otherEvent=false, near=false, instant}={}) {
+  const now = Date.parse(instant ?? (near ? "2026-12-16T01:00:00Z" : "2026-12-14T15:00:00Z"));
   class Clock extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
@@ -134,4 +134,23 @@ test("marketing links use the sole indexable entry page without a redirect", () 
   assert.match(source("../sitemap.xml"), /<loc>https:\/\/pixelblastermedia\.com\/book<\/loc>/);
   assert.match(source("app/book/page.tsx"), /robots: \{ index: true/);
   assert.match(source("app/book/layout.tsx"), /robots: \{ index: false/);
+});
+
+test("the 28 dates shown to realtors stay consecutive across both Toronto clock changes", async () => {
+  for (const [instant, firstDay, lastDay] of [
+    // The next full hour is midnight on the day the clocks turn back.
+    ["2026-11-01T03:15:00Z", "2026-11-01", "2026-11-28"],
+    // The next full hour is 11 pm on the eve of the spring change.
+    ["2026-03-08T03:10:00Z", "2026-03-07", "2026-04-03"],
+  ]) {
+    const {display} = availabilityFixture({instant});
+    const days = await display.loadSlotsForNextDays(60, 28, {organizationId:"org"});
+    assert.equal(days.length, 28);
+    assert.equal(days[0].dateKey, firstDay);
+    assert.equal(days.at(-1).dateKey, lastDay);
+    const dates = days.map(day => Date.parse(day.dateKey));
+    for (let i = 1; i < dates.length; i++) {
+      assert.equal(dates[i] - dates[i-1], 86400000);
+    }
+  }
 });

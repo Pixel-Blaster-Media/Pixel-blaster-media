@@ -55,6 +55,7 @@ try{
    for(let n=0;n<8;n++){
     await page.keyboard.press('Tab');assert.equal(await dialog.evaluate(el=>el.contains(document.activeElement)),true,'focus stays in modal');
    }
+   await expect(dialog.locator('img')).toHaveCount(gallery.count);
    for(const img of await dialog.locator('img').all()){
     await img.scrollIntoViewIfNeeded();await expect.poll(()=>img.evaluate(el=>el.complete&&el.naturalWidth>0)).toBe(true);
    }

@@ -14,10 +14,6 @@ import {
 import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
-const EMAIL_JOB_TYPES: readonly IntegrationJobType[] = [
-  "email.booking.confirmation",
-  "email.admin.new_booking",
-];
 const RECONCILIATION_CATEGORIES = [
   "provider_confirmed_completed",
   "provider_confirmed_absent",

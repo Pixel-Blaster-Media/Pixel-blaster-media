@@ -89,7 +89,7 @@ export default async function SignInPage({
           <p className="mt-1">
             Your realtor account is created when you book your first shoot.
           </p>
-          <Link href="/book" className="mt-2 inline-flex font-semibold text-realtor-primary underline">
+          <Link href="/book" className="mt-2 inline-flex min-h-11 items-center font-semibold text-realtor-primary-dark underline">
             Book a shoot
           </Link>
         </aside>

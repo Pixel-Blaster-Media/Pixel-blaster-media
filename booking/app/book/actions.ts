@@ -372,8 +372,6 @@ export async function createPublicBooking(
   });
   if (!authResult.ok) return authResult.result;
   const userId = authResult.userId;
-  const userEmail = authResult.email;
-  const userDisplayName = authResult.fullName ?? authResult.email;
   const organizationId = authResult.organizationId;
   let signedInToPortal = authResult.signedInToPortal;
 
@@ -528,7 +526,6 @@ interface ResolveUserOk {
   ok: true;
   userId: string;
   email: string;
-  fullName: string | null;
   organizationId: string;
   signedInToPortal: boolean;
   newlyCreated: boolean;
@@ -569,12 +566,11 @@ async function resolveUser(params: {
     const userId = sessionUser.id;
     const { data: profile, error: sessionProfileError } = await supabase
       .from("profiles")
-      .select("id, email, full_name, organization_id, archived_at, role")
+      .select("id, email, organization_id, archived_at, role")
       .eq("id", userId)
       .maybeSingle<{
         id: string;
         email: string;
-        full_name: string | null;
         organization_id: string | null;
         archived_at: string | null;
         role: "admin" | "realtor";
@@ -615,7 +611,6 @@ async function resolveUser(params: {
       ok: true,
       userId: profile.id,
       email: profile.email,
-      fullName: profile.full_name,
       organizationId: profile.organization_id ?? DEFAULT_ORGANIZATION_ID,
       signedInToPortal: true,
       newlyCreated: false,
@@ -681,12 +676,11 @@ async function resolveUser(params: {
     const userId = verifiedUser.id;
     const { data: profile } = await service
       .from("profiles")
-      .select("id, email, full_name, organization_id, archived_at, role")
+      .select("id, email, organization_id, archived_at, role")
       .eq("id", userId)
       .maybeSingle<{
         id: string;
         email: string;
-        full_name: string | null;
         organization_id: string | null;
         archived_at: string | null;
         role: "admin" | "realtor";
@@ -728,7 +722,6 @@ async function resolveUser(params: {
       ok: true,
       userId: profile.id,
       email: profile.email,
-      fullName: profile.full_name ?? params.contactName,
       organizationId: profile.organization_id ?? DEFAULT_ORGANIZATION_ID,
       signedInToPortal: true,
       newlyCreated: false,
@@ -807,7 +800,6 @@ async function resolveUser(params: {
     ok: true,
     userId: newUserId,
     email: params.contactEmail,
-    fullName: params.contactName,
     organizationId: params.organizationId,
     signedInToPortal: true,
     newlyCreated: true,

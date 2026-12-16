@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import * as jsxRuntime from 'react/jsx-runtime';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -11,6 +12,7 @@ const wizard = loadSource('lib/booking/wizard-state.ts');
 const groups = loadSource('lib/booking/catalog-sample-groups.ts');
 const description = loadSource('app/book/_components/package-description.ts');
 const Total = loadSource('app/book/_components/BookingTotalBar.tsx', {
+    '../_editorial/OrderCover': {default: () => null},
   'next/link': { default: ({ prefetch, ...props }) => React.createElement('a', props) },
   '@/lib/booking/quote': quote, 'react/jsx-runtime': jsxRuntime, react: React,
 }).default;
@@ -28,6 +30,12 @@ const sample = (extra = {}) => ({
 });
 const Query = React.createContext(null);
 const Picker = loadSource('app/book/_components/PackageAccordion.tsx', {
+  '../_editorial/Picker': loadSource('app/book/_editorial/Picker.tsx', {
+    react: React, 'react/jsx-runtime': jsxRuntime,
+    './Icon': loadSource('app/book/_editorial/Icon.tsx', {'react/jsx-runtime': jsxRuntime}),
+    './cards.json': {default: JSON.parse(readFileSync(new URL('../app/book/_editorial/cards.json', import.meta.url), 'utf8'))},
+    '@/lib/booking/quote': quote, '@/lib/booking/catalog-rules': loadSource('lib/booking/catalog-rules.ts'),
+  }),
   ...galleryDependencies,
   react: React, 'react/jsx-runtime': jsxRuntime,
   'next/navigation': {useRouter: () => ({replace() { throw Error('render must not change selection'); }}), useSearchParams: () => React.useContext(Query)},
@@ -188,4 +196,16 @@ test('recognized configured iGUIDE links offer an on-site tour without preloadin
  const html=render([item({examples:[sample({id:'tour',title:'Floor plan',kind:'interactive',embed_url:'https://youriguide.com/existing_tour?pano=5',external_url:'https://youriguide.com/existing_tour?pano=5'})]})]);
  assert.match(html,/opens iGUIDE tour/);
  assert.doesNotMatch(html,/<iframe|youriguide\.com/);
+});
+
+test('editorial picker uses live prices, actual package keys and the shared cart', () => {
+  const slugs = ['blue_print','social_media_special','social_media_plus','ultimate','signature_property_campaign'];
+  const packages = slugs.map((slug, index) => item({slug,id:slug,name:slug,price_cents: (551+index)*100}));
+  const html = render(packages, {editorial:true, selectedSlugs:['social_media_plus'], aLaCarte:[item({kind:'a_la_carte',slug:'tour'})]});
+  assert.equal(new Set([...html.matchAll(/<img[^>]+src="(\/book\/editorial\/[^"]+)"/g)].map(m => m[1])).size,5);
+  for(let i=0;i<5;i++)assert.ok(html.includes('$'+(551+i)));
+  assert.match(html,/Selected social_media_plus/);
+  assert.match(html,/Build a custom order/);
+  assert.match(html,/Compare packages/);
+  assert.match(html,/\/book\/property\?services=social_media_plus/);
 });

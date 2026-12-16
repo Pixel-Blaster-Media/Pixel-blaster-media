@@ -1,0 +1,52 @@
+[
+  {
+    "title": "Products in use",
+    "photos": [
+      {
+        "id": "5",
+        "alt": "A man seated on a mattress in a softly lit bedroom",
+        "width": 6048,
+        "height": 4024,
+        "src": "https://pixelblastermedia.com/assets/portfolio/lifestyle-bedroom-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/lifestyle-bedroom-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/lifestyle-bedroom-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/lifestyle-bedroom-1800.webp 1800w"
+      },
+      {
+        "id": "2",
+        "alt": "A man demonstrating a mattress beside a bedroom window",
+        "width": 3018,
+        "height": 4536,
+        "src": "https://pixelblastermedia.com/assets/portfolio/lifestyle-product-detail-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/lifestyle-product-detail-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/lifestyle-product-detail-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/lifestyle-product-detail-1800.webp 1800w"
+      }
+    ]
+  },
+  {
+    "title": "Sport & movement",
+    "photos": [
+      {
+        "id": "17",
+        "alt": "An ice-hockey player photographed against a red brick wall",
+        "width": 6048,
+        "height": 4024,
+        "src": "https://pixelblastermedia.com/assets/portfolio/sport-portrait-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/sport-portrait-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/sport-portrait-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/sport-portrait-1800.webp 1800w"
+      },
+      {
+        "id": "19",
+        "alt": "An ice-hockey player viewed from behind on a rink",
+        "width": 6048,
+        "height": 4024,
+        "src": "https://pixelblastermedia.com/assets/portfolio/sport-on-ice-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/sport-on-ice-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/sport-on-ice-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/sport-on-ice-1800.webp 1800w"
+      },
+      {
+        "id": "18",
+        "alt": "An athlete training on rings in a gym",
+        "width": 6048,
+        "height": 3402,
+        "src": "https://pixelblastermedia.com/assets/portfolio/sport-training-1800.webp",
+        "srcSet": "https://pixelblastermedia.com/assets/portfolio/sport-training-640.webp 640w, https://pixelblastermedia.com/assets/portfolio/sport-training-1200.webp 1200w, https://pixelblastermedia.com/assets/portfolio/sport-training-1800.webp 1800w"
+      }
+    ]
+  }
+]

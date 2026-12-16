@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import {beforeBookingDesignUi,bookingDesignUiPaths} from './helpers/booking-design-ui-boundary.mjs';
@@ -8,7 +8,7 @@ import {beforeBookingAuditUi,bookingAuditUiPaths} from './helpers/booking-audit-
 import {beforeStudioWorkspace,studioWorkspacePaths} from './helpers/studio-workspace-boundary.mjs';
 import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './helpers/customer-booking-notice-ui-boundary.mjs';
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
-import { accessChanges, beforeAccessUi, beforeDecemberBookingUi } from './helpers/booking-december-ui-boundary.mjs';
+import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
 const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'))));
 const changes = {
@@ -43,6 +43,13 @@ test('logout form lifecycle markers preserve the exact previous presentation',()
  for(const file of ['app/_components/SiteHeaderMobileMenu.tsx','app/auth/no-workspace/page.tsx'])assert.equal(read(file).replace(' data-pixel-logout',''),execFileSync('git',['show',`ee376dac2e4cfe6eb23a52aa1f61611d3c083442:booking/${file}`],{cwd:new URL('..',import.meta.url),encoding:'utf8'}));
 });
 for (const file of ['app/layout.tsx', 'app/admin/layout.tsx', 'app/portal/layout.tsx', 'app/book/_components/BookingBrandHeader.tsx']) changes[file].push([identityImport, '']);
+test('shared theme preserves every other byte of the released components', () => {
+  const cwd = new URL('..', import.meta.url);
+  for (const file of Object.keys(themeChanges)) {
+    assert.equal(beforeThemeUi(file, readFileSync(new URL(file, cwd), 'utf8')),
+      execFileSync('git', ['show', `0b34d9727a402720d9ccf96c4b1e2f8bd5c36363:booking/${file}`], {cwd, encoding:'utf8'}), file);
+  }
+});
 test('booking access changes preserve every other byte from the published release', () => {
   const cwd = new URL('..', import.meta.url);
   for (const file of Object.keys(accessChanges)) {
@@ -56,6 +63,10 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   // Finals UI and ConfirmForm's separately tested OTP lifecycle fix are not
   // part of the earlier presentation-only release.
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
+    // Only the newly themed surfaces verified against the release above.
+    .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
+    // The editorial catalogue has separate interaction and pricing checks.
+    .filter(f => !['Icon','Picker','Masthead','OrderCover'].some(name => f === 'app/book/_editorial/' + name + '.tsx'))
     // New sign-in controls and the exact auth changes checked above.
     .filter(f => !['app/book/confirm/ReturningClient.tsx', 'app/auth/password-updated/BookingNotice.tsx'].includes(f))
     .filter(f => !f.startsWith('app/auth/') || !Object.hasOwn(accessChanges, f))
@@ -63,6 +74,9 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f => !['app/book/success/page.tsx', 'app/book/_components/BookingContact.tsx'].includes(f))
     // New functional gallery viewer has dedicated URL, validation and browser coverage.
     .filter(f => f !== 'components/WebsiteGalleryDialog.tsx')
+    // Retired components are outside the old skin only while absent.
+    .filter(f => !['app/start/StartCompanyForm.tsx', 'app/auth/oauth/OAuthButtons.tsx', 'app/admin/AdminBottomNav.tsx'].includes(f)
+      || existsSync(new URL(f, cwd)))
     .filter(f => !['app/admin/VendorFields.tsx','app/admin/bookings/[id]/VendorInvites.tsx','app/admin/calendar/page.tsx'].includes(f))
     .filter(f => !customerBookingNoticeUiPaths.includes(f))
     // The resumable uploader is a new functional component, covered by its
@@ -75,6 +89,8 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f=>!studioWorkspacePaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingAuditUiPaths.includes(f) || Object.hasOwn(changes,f))
     .filter(f=>!bookingDesignUiPaths.includes(f) || Object.hasOwn(changes,f))
+    // Listing cards now use the rebooking form, checked against the pre-maintenance release.
+    .filter(f => f !== 'app/portal/page.tsx')
     .filter(f=>!['app/DownloadSessionBoundary.tsx','app/_components/SiteHeaderMobileMenu.tsx','app/auth/no-workspace/page.tsx','app/admin/bookings/[id]/LifecycleNotices.tsx','app/portal/book/RebookForm.tsx'].includes(f))
     .filter(f => !['app/portal/[propertyId]/page.tsx', 'components/media/PhotoFinalsWorkspace.tsx', 'components/media/ResumableDownload.tsx', 'components/media/FinalsGallery.tsx', 'components/media/FinalsNavigationOwner.tsx', 'app/book/confirm/ConfirmForm.tsx'].includes(f));
   assert.deepEqual(presentationFiles.sort(), Object.keys(changes).sort());

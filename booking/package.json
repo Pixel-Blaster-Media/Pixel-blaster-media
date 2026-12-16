@@ -4,8 +4,10 @@
   "private": true,
   "description": "Pixel Blaster Media booking & client delivery portal (iGuide + Fotello integrations).",
   "scripts": {
+    "theme:sync": "node scripts/sync-offline-theme.mjs",
+    "predev": "npm run theme:sync",
     "dev": "next dev -p 3000",
-    "prebuild": "node scripts/verify-booking-login-link.mjs",
+    "prebuild": "npm run theme:sync && node scripts/verify-booking-login-link.mjs",
     "build": "next build",
     "start": "next start -p 3000",
     "test": "node --test tests/*.test.mjs",

@@ -158,7 +158,7 @@ test("reschedule preserves duration, validates availability, excludes itself and
 test("admin notice status is tenant-scoped, private and honest about provider acceptance", async () => {
   const calls = [];
   const require = createRequire(import.meta.url);
-  const Component = loadSource("app/admin/bookings/[id]/LifecycleNotices.tsx", {
+  const { default: Component, loadLifecycleNotices } = loadSource("app/admin/bookings/[id]/LifecycleNotices.tsx", {
     "react/jsx-runtime": require("react/jsx-runtime"),
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ organizationId: "org-a" }) },
     "@/lib/supabase/server": { getServiceSupabase: () => ({ from(table) {
@@ -168,8 +168,8 @@ test("admin notice status is tenant-scoped, private and honest about provider ac
         { id: "b", event: "cancelled", recipient: "admin", status: "dead_letter" },
       ], error: null }, calls);
     } }) },
-  }).default;
-  const html = renderToStaticMarkup(await Component({ bookingId: "booking-a" }));
+  });
+  const html = renderToStaticMarkup(Component({ result: await loadLifecycleNotices("booking-a") }));
   assert.ok(calls.some(([method,key,value]) => method === "eq" && key === "organization_id" && value === "org-a"));
   assert.ok(calls.some(([method,key,value]) => method === "eq" && key === "booking_id" && value === "booking-a"));
   assert.equal(calls.find(([method]) => method === "select")[1].includes("payload"), false);

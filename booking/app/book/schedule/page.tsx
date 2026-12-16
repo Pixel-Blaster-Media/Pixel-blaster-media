@@ -15,6 +15,7 @@ import {
 import { resolvePublicBookingOrganization } from "@/lib/organizations/public-booking";
 
 import BookingTotalBar from "../_components/BookingTotalBar";
+import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 import BookingBrandHeader, {
   BookingBrandFrame,
 } from "../_components/BookingBrandHeader";
@@ -43,7 +44,12 @@ export default async function BookStep3Page({
 
   // Compute slot duration from selected items (same logic as the
   // unified action) so the grid only shows times that fit.
-  const catalog = await getActiveCatalog({ organizationId: organization.id });
+  // Start the studio notice lookup alongside the catalog. Availability uses
+  // the same request-scoped read when computing the earliest opening.
+  const [catalog, noticeRequired] = await Promise.all([
+    getActiveCatalog({ organizationId: organization.id }),
+    requiresCustomerBookingNotice(organization.id),
+  ]);
   if (needsCartReview(catalog, scopedState)) {
     const review = serializeWizardState({ ...scopedState, slot: null });
     review.set("selection_notice", "addon_changed");
@@ -69,7 +75,6 @@ export default async function BookStep3Page({
   const daysOfSlots = await loadSlotsForNextDays(duration, 28, {
     organizationId: organization.id,
   });
-  const noticeRequired = await requiresCustomerBookingNotice(organization.id);
   const selectedSlot = daysOfSlots.some((day) => day.slots.some((slot) => slot.start === scopedState.slot))
     ? scopedState.slot : null;
 
@@ -78,13 +83,14 @@ export default async function BookStep3Page({
       <BookingBrandHeader organization={organization} compact />
       <Stepper current={3} state={{ ...scopedState, slot: selectedSlot }} />
 
-      <section>
-        <h1 className="text-lg font-semibold text-realtor-text md:text-xl">
-          When works for you?
-        </h1>
+      <section className="pbm-step-title">
+        {organization.id === DEFAULT_ORGANIZATION_ID ? <>
+          <h2>When works for you?</h2>
+          <h1>Date <em>&amp; time</em></h1>
+        </> : <h1 className="text-lg font-semibold text-realtor-text md:text-xl">When works for you?</h1>}
         <p className="mt-1 text-sm text-realtor-muted">
-          Days with a green dot have openings. Pick a day to see its open
-          times, then pick a time to move on.
+          A dot marks a day with openings. Pick a day to see the times, then
+          choose a time to continue.
         </p>
         {noticeRequired ? <p className="mt-2 text-sm text-realtor-muted">
           Please book at least 24 hours ahead. Times are shown in Eastern Time.

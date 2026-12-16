@@ -98,7 +98,7 @@ test("booking sign-in requires a matching active draft, a single realtor and ver
     },
     limit(count) { assert.equal(count, 2); return { data: Array(matches).fill(client) }; },
   };
-  const { signInForBooking } = load(resolve(root, "app/book/confirm/sign-in.ts"), {
+  const { signInForBooking, signInForPortalPhone } = load(resolve(root, "app/book/confirm/sign-in.ts"), {
     "@/lib/auth/set-session-cookie": {
       signInWithPasswordREST: async () => passwordOk ? success : { ok: false, status: 400 },
       setSupabaseSessionCookie: async (...args) => installed.push(args),
@@ -115,16 +115,22 @@ test("booking sign-in requires a matching active draft, a single realtor and ver
     form.set("login", key); form.set("login_password", "only-local");
     return signInForBooking(null, form);
   };
+  const portal = () => signInForPortalPhone("9055550123", "only-local");
   matches = 0;
   const missing = await login();
+  assert.deepEqual(await portal(), missing);
+  assert.deepEqual(await signInForPortalPhone(client.email, "only-local"), missing);
+  assert.deepEqual(await signInForPortalPhone("9055550123", ""), missing);
   assert.equal(missing.ok, false);
-  matches = 2; assert.deepEqual(await login(), missing);
-  matches = 1; id = "other"; assert.deepEqual(await login(), missing);
-  id = client.id; passwordOk = false; assert.deepEqual(await login(), missing);
+  matches = 2; assert.deepEqual(await login(), missing); assert.deepEqual(await portal(), missing);
+  matches = 1; id = "other"; assert.deepEqual(await login(), missing); assert.deepEqual(await portal(), missing);
+  id = client.id; passwordOk = false; assert.deepEqual(await login(), missing); assert.deepEqual(await portal(), missing);
   passwordOk = true; draft = false; assert.equal((await login()).ok, false);
   assert.equal(installed.length, 0);
   draft = true;
   assert.deepEqual(await login(), { ok: true });
   assert.deepEqual(await login(client.email), { ok: true });
   assert.equal(installed.length, 2);
+  assert.deepEqual(await portal(), { ok: true });
+  assert.equal(installed.length, 3);
 });

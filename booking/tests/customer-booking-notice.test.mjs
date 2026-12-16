@@ -158,6 +158,7 @@ test('customer schedule explains enabled notice and removes a stale selected slo
   const item = { slug: 'photo', duration_minutes: 60, price_cents: 10000 };
   for (const offered of [false, true]) {
     const Schedule = loadSource('app/book/schedule/page.tsx', {
+      '@/lib/organizations/default': { DEFAULT_ORGANIZATION_ID: 'pixel' },
       'react/jsx-runtime': jsxRuntime,
       '@/lib/booking/quote': loadSource('lib/booking/quote.ts'),
       '@/lib/booking/wizard-draft': { readPublicWizardState: () => state, loadPrivateWizardState: async () => state },

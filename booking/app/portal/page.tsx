@@ -1,17 +1,18 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 
+import { latestPortalBooking } from "@/lib/booking/latest-portal-booking";
 import { BOOKING_STATUSES } from "@/lib/booking/booking-status";
 import { BUSINESS_TZ } from "@/lib/booking/availability";
 import { requireUser } from "@/lib/auth/require-user";
 import { getServerSupabase } from "@/lib/supabase/server";
 import type {
   BookingStatus,
-  DeliverableSource,
   DeliverableType,
 } from "@/lib/supabase/database.types";
 
 import ArchiveListingButton from "./ArchiveListingButton";
+import RebookForm from "./book/RebookForm";
 
 export const metadata: Metadata = { title: "My listings" };
 export const dynamic = "force-dynamic";
@@ -26,9 +27,6 @@ interface PropertyRow {
     id: string;
     status: BookingStatus;
     scheduled_at: string | null;
-    services: string[];
-    add_ons: string[];
-    square_footage: number | null;
     created_at: string;
   }[];
 }
@@ -36,15 +34,12 @@ interface PropertyRow {
 interface DeliverableRow {
   property_id: string;
   type: DeliverableType;
-  source: DeliverableSource;
   ready_at: string | null;
   thumbnail_url: string | null;
-  created_at: string;
 }
 
 interface PropertyMediaSummary {
   readyCount: number;
-  pendingCount: number;
   hasPhotos: boolean;
   hasTour: boolean;
   hasFloorPlan: boolean;
@@ -66,7 +61,7 @@ export default async function PortalIndex({
   let query = supabase
     .from("properties")
     .select(
-      "id, street_address, city, postal_code, archived_at, bookings(id, status, scheduled_at, services, add_ons, square_footage, created_at)",
+      "id, street_address, city, postal_code, archived_at, bookings(id, status, scheduled_at, created_at)",
     )
     .eq("owner_id", user.userId)
     .eq("organization_id", user.organizationId)
@@ -74,28 +69,45 @@ export default async function PortalIndex({
   query = archivedView
     ? query.not("archived_at", "is", null)
     : query.is("archived_at", null);
-  const { data: properties } = await query.returns<PropertyRow[]>();
+  const { data: properties, error: listingsError } = await query.returns<PropertyRow[]>();
+  const retryHref = archivedView ? "/portal?archived=1" : "/portal";
+  if (listingsError || !properties) {
+    return (
+      <section className="realtor-elevated-panel space-y-4 rounded-3xl p-6" role="alert">
+        <h1 className="text-xl font-semibold text-realtor-text">
+          We couldn’t load your {archivedView ? "archived " : ""}listings
+        </h1>
+        <p className="text-sm text-realtor-muted">
+          Your bookings haven’t changed. Please try again in a moment.
+        </p>
+        <a href={retryHref} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline">
+          Retry
+        </a>
+      </section>
+    );
+  }
+  if (properties.length === 0) {
+    return <EmptyState archivedView={archivedView} />;
+  }
 
-  // Pull media summary separately to keep the primary property select simple.
-  const propertyIds = (properties ?? []).map((p) => p.id);
+  // Media may be unavailable even when the listing itself loaded.
+  const { data: deliverables, error: mediaError } = await supabase
+    .from("deliverables")
+    .select("property_id, type, ready_at, thumbnail_url")
+    .in("property_id", properties.map((p) => p.id))
+    .order("created_at", { ascending: false })
+    .returns<DeliverableRow[]>();
+  const mediaUnavailable = Boolean(mediaError || !deliverables);
   const thumbnails = new Map<string, string>();
   const mediaByProperty = new Map<string, PropertyMediaSummary>();
-  if (propertyIds.length > 0) {
-    const { data: deliverables } = await supabase
-      .from("deliverables")
-      .select("property_id, type, source, ready_at, thumbnail_url, created_at")
-      .in("property_id", propertyIds)
-      .order("created_at", { ascending: false })
-      .returns<DeliverableRow[]>();
-
-    for (const d of deliverables ?? []) {
+  if (!mediaUnavailable && deliverables) {
+    for (const d of deliverables) {
       if (d.thumbnail_url && !thumbnails.has(d.property_id)) {
         thumbnails.set(d.property_id, d.thumbnail_url);
       }
       const current =
         mediaByProperty.get(d.property_id) ?? emptyMediaSummary();
       if (d.ready_at) current.readyCount += 1;
-      else current.pendingCount += 1;
       if (d.ready_at && d.type === "photo_gallery") current.hasPhotos = true;
       if (d.ready_at && d.type === "virtual_tour") current.hasTour = true;
       if (d.ready_at && d.type === "floor_plan") current.hasFloorPlan = true;
@@ -104,14 +116,6 @@ export default async function PortalIndex({
       }
       mediaByProperty.set(d.property_id, current);
     }
-  }
-
-  if (!properties || properties.length === 0) {
-    return (
-      <div className="realtor-theme">
-        <EmptyState archivedView={archivedView} />
-      </div>
-    );
   }
 
   return (
@@ -130,9 +134,9 @@ export default async function PortalIndex({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs uppercase tracking-[0.2em] text-realtor-primary">
-            Realtor portal
+            Welcome back{user.fullName ? ", " + user.fullName.trim().split(/\s+/)[0] : ""}
           </p>
-          <h1 className="mt-1 text-3xl font-bold text-realtor-text">My listings</h1>
+          <h1 className="mt-1 text-3xl font-bold text-realtor-text">My <em>listings</em></h1>
           <p className="mt-2 max-w-2xl text-sm text-realtor-muted">
             Open a listing to grab photos, tours, floor plans, video links, and
             property website links in one place.
@@ -155,9 +159,16 @@ export default async function PortalIndex({
         </PortalTab>
       </div>
 
+      {mediaUnavailable ? (
+        <p role="alert" className="text-sm text-realtor-text">
+          We couldn’t load media previews. Open a listing to check its files or{" "}
+          <a href={retryHref} className="font-semibold underline">retry</a>.
+        </p>
+      ) : null}
+
       <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {properties.map((p) => {
-          const latestBooking = pickLatestBooking(p.bookings);
+          const latestBooking = latestPortalBooking(p.bookings);
           const meta = latestBooking
             ? BOOKING_STATUSES[latestBooking.status]
             : null;
@@ -166,7 +177,6 @@ export default async function PortalIndex({
           const dateLabel = latestBooking?.scheduled_at
             ? formatDate(latestBooking.scheduled_at)
             : null;
-          const similarHref = buildSimilarBookingHref(p, latestBooking);
 
           return (
             <li key={p.id}>
@@ -185,7 +195,7 @@ export default async function PortalIndex({
                     />
                   ) : (
                     <div className="flex h-full items-center justify-center text-xs text-realtor-muted">
-                      No preview yet
+                      {mediaUnavailable ? "Open listing" : "No preview yet"}
                     </div>
                   )}
                   <div className="absolute inset-0 flex items-center justify-center bg-realtor-text/0 transition duration-200 group-hover:bg-realtor-text/32">
@@ -220,19 +230,22 @@ export default async function PortalIndex({
                       ) : null}
                     </div>
                   ) : null}
-                  <MediaChips media={media} />
-                  <p className="mt-auto rounded-2xl border border-realtor-primary/10 bg-realtor-surface-muted/70 px-3 py-2 text-xs text-realtor-muted">
-                    {media.readyCount > 0
-                      ? `${media.readyCount} media item${media.readyCount === 1 ? "" : "s"} ready`
-                      : "Media will appear here after delivery."}
-                  </p>
+                  {mediaUnavailable ? null : (
+                    <>
+                      <MediaChips media={media} />
+                      <p className="mt-auto rounded-2xl border border-realtor-primary/10 bg-realtor-surface-muted/70 px-3 py-2 text-xs text-realtor-muted">
+                        {media.readyCount > 0
+                          ? `${media.readyCount} media item${media.readyCount === 1 ? "" : "s"} ready`
+                          : "Media will appear here after delivery."}
+                      </p>
+                    </>
+                  )}
                   <div className="flex flex-wrap items-center gap-2 border-t border-realtor-primary/10 pt-3">
-                    <Link
-                      href={similarHref}
-                      className="rounded-full bg-realtor-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-realtor-primary/15 transition hover:bg-realtor-primary-light"
-                    >
-                      Book similar shoot
-                    </Link>
+                    <RebookForm
+                      propertyId={p.id}
+                      bookingId={latestBooking?.id}
+                      buttonClassName="rounded-full bg-realtor-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-realtor-primary/15 transition hover:bg-realtor-primary-light"
+                    />
                     <ArchiveListingButton
                       propertyId={p.id}
                       archived={Boolean(p.archived_at)}
@@ -275,7 +288,6 @@ function PortalTab({
 function emptyMediaSummary(): PropertyMediaSummary {
   return {
     readyCount: 0,
-    pendingCount: 0,
     hasPhotos: false,
     hasTour: false,
     hasFloorPlan: false,
@@ -323,25 +335,6 @@ function formatDate(iso: string): string {
   }).format(new Date(iso));
 }
 
-function buildSimilarBookingHref(
-  property: PropertyRow,
-  booking: PropertyRow["bookings"][number] | null,
-): string {
-  const params = new URLSearchParams();
-  params.set("repeat", "1");
-  params.set("from_property", property.id);
-  if (booking?.services.length) params.set("services", booking.services.join(","));
-  if (booking?.add_ons.length) params.set("add_ons", booking.add_ons.join(","));
-  params.set("street_address", property.street_address);
-  if (property.city) params.set("city", property.city);
-  if (property.postal_code) params.set("postal_code", property.postal_code);
-  if (booking?.square_footage) {
-    params.set("square_footage", String(booking.square_footage));
-  }
-  const qs = params.toString();
-  return qs ? `/portal/book?${qs}` : "/portal/book";
-}
-
 function EmptyState({ archivedView }: { archivedView: boolean }) {
   return (
     <div className="realtor-elevated-panel mx-auto max-w-lg rounded-3xl border border-dashed border-realtor-primary/15 p-8 text-center">
@@ -359,25 +352,11 @@ function EmptyState({ archivedView }: { archivedView: boolean }) {
           : "Once we've confirmed a shoot for you, it'll show up as a listing with photos, virtual tour, and floor plan — all in one place."}
       </p>
       <a
-        href={archivedView ? "/portal" : "/book"}
+        href={archivedView ? "/portal" : "/portal/book"}
         className="mt-6 inline-block rounded-full bg-realtor-primary px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-realtor-primary/20 transition hover:bg-realtor-primary-light"
       >
         {archivedView ? "Back to active listings" : "Book a shoot"}
       </a>
     </div>
   );
-}
-
-function pickLatestBooking(
-  bookings: PropertyRow["bookings"],
-): PropertyRow["bookings"][number] | null {
-  if (!bookings || bookings.length === 0) return null;
-  // Prefer scheduled_at, fall back to created_at.
-  return [...bookings].sort((a, b) => {
-    const aT =
-      new Date(a.scheduled_at ?? a.created_at).getTime() || 0;
-    const bT =
-      new Date(b.scheduled_at ?? b.created_at).getTime() || 0;
-    return bT - aT;
-  })[0];
 }

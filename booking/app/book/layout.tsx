@@ -1,7 +1,8 @@
-import type { Metadata, Viewport } from "next";
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import BookingContactProvider from "./_components/BookingContact";
+import "./_editorial/booking.css";
 import "./booking-refresh.css";
 
 export const metadata: Metadata = {
@@ -10,11 +11,6 @@ export const metadata: Metadata = {
     "Book real estate photography, video, iGuide virtual tours, and floor plans online with Pixel Blaster Media — serving Hamilton and the Greater Toronto Area.",
   // Only the service picker opts into search indexing.
   robots: { index: false, follow: false },
-};
-
-export const viewport: Viewport = {
-  colorScheme: "light",
-  themeColor: "#fbfcfa",
 };
 
 export default function BookLayout({ children }: { children: ReactNode }) {
@@ -27,7 +23,7 @@ export default function BookLayout({ children }: { children: ReactNode }) {
           <Link
             prefetch={false}
             href="/auth/sign-in?audience=realtor&next=/portal"
-            className="ml-1.5 font-semibold text-realtor-primary hover:underline"
+            className="ml-1.5 inline-flex min-h-11 items-center font-semibold text-realtor-primary-dark hover:underline"
           >
             Open client portal
           </Link>

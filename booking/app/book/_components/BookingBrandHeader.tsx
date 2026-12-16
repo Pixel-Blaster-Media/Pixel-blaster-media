@@ -1,4 +1,6 @@
 import { heroSrcSet } from "@/lib/booking/hero";
+import { getCurrentUser } from "@/lib/auth/current-user";
+import Masthead from "../_editorial/Masthead";
 import type { ReactNode } from "react";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
 
@@ -22,13 +24,18 @@ export function BookingBrandFrame({
   );
 }
 
-export default function BookingBrandHeader({
+export default async function BookingBrandHeader({
   organization,
   compact = false,
 }: {
   organization: OrganizationBrand;
   compact?: boolean;
 }) {
+  if (organization.id === DEFAULT_ORGANIZATION_ID) {
+    const user = await getCurrentUser();
+    const account = user?.role === "admin" ? "admin" : user?.role === "realtor" ? "realtor" : "guest";
+    return <Masthead compact={compact} account={account} />;
+  }
   const mainImageUrl = organization.bookingHeroImageUrl ?? organization.bookingHeroSecondaryImageUrl;
   const logoUrl = organization.logoUrl;
 

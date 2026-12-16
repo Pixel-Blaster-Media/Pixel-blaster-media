@@ -60,6 +60,7 @@ const counts = {
   memberships: 0,
   serviceRole: 0,
   todayPageBookings: 0,
+  organizationBrands: 0,
 };
 const events = {
   refreshActors: [],
@@ -235,6 +236,9 @@ const fakeSupabase = http.createServer(async (request, response) => {
         "modeled organization inventory must use the service-role client",
       );
       const select = url.searchParams.get("select") ?? "";
+      if (select.includes("primary_color") && select.includes("booking_hero_image_url")) {
+        counts.organizationBrands += 1;
+      }
       if (select.includes("lifecycle_status")) return json(response, 200, []);
       return json(response, 200, {
         id: actors.primary.organizationId,
@@ -457,6 +461,8 @@ try {
     profiles: 1,
     memberships: 1,
   });
+  assert.equal(counts.organizationBrands - beforeFreshProtected.organizationBrands, 1,
+    "the root and admin layouts share one studio branding query per render");
   assert.equal(freshProtected.setCookieCount, 0);
   scenarios.fresh_protected_request = {
     refresh: 0,
@@ -517,6 +523,8 @@ try {
     path: "/admin/today",
   });
   assert.equal(persistedFollowUp.response.status, 200);
+  assert.equal(counts.organizationBrands - beforePersistedFollowUp.organizationBrands, 1,
+    "a new request must read its own studio branding");
   assert.deepEqual(scalarCounts(difference(beforePersistedFollowUp)), {
     refresh: 0,
     authUser: 1,

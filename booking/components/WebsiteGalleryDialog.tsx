@@ -1,7 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { WebsiteGallery, WebsiteGalleryPhoto } from "@/lib/booking/website-galleries";
+import {
+  loadGallerySections,
+  type WebsiteGallery,
+  type WebsiteGalleryPhoto,
+  type WebsiteGallerySection,
+} from "@/lib/booking/website-galleries";
 import "./website-gallery.css";
 
 export default function WebsiteGalleryDialog({ gallery, returnFocus, onClose, contextLabel }: {
@@ -13,6 +18,18 @@ export default function WebsiteGalleryDialog({ gallery, returnFocus, onClose, co
   const dialog = useRef<HTMLDialogElement>(null);
   const headings = useRef<(HTMLHeadingElement | null)[]>([]);
   const id = useId();
+  const [load, setLoad] = useState<{ slug: string; sections: WebsiteGallerySection[] | null }>();
+  const sections = load?.slug === gallery.slug ? load.sections : undefined;
+  useEffect(() => {
+    let active = true;
+    const slug = gallery.slug;
+    loadGallerySections(slug).then(
+      sections => { if (active) setLoad({ slug, sections }); },
+      () => { if (active) setLoad({ slug, sections: null }); },
+    );
+    return () => { active = false; };
+  }, [gallery.slug]);
+
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -55,13 +72,15 @@ export default function WebsiteGalleryDialog({ gallery, returnFocus, onClose, co
     </header>
     <div className="website-gallery-body">
       <p className="website-gallery-description">{gallery.description}</p>
-      {gallery.sections.length > 1 ? <nav className="website-gallery-jumps" aria-label="Gallery sections">
-        {gallery.sections.map((section, index) => <button key={section.title} type="button" onClick={() => {
+      {sections === undefined ? <p role="status">Loading photos…</p> : null}
+      {sections === null ? <p role="alert">Photos couldn’t load. Open the gallery on the website below.</p> : null}
+      {sections && sections.length > 1 ? <nav className="website-gallery-jumps" aria-label="Gallery sections">
+        {sections.map((section, index) => <button key={section.title} type="button" onClick={() => {
           headings.current[index]?.focus({ preventScroll: true });
           headings.current[index]?.scrollIntoView({ block: "start" });
         }}>{section.title}</button>)}
       </nav> : null}
-      {gallery.sections.map((section, sectionIndex) => <section key={section.title} className="website-gallery-section" aria-labelledby={`${id}-section-${sectionIndex}`}>
+      {sections?.map((section, sectionIndex) => <section key={section.title} className="website-gallery-section" aria-labelledby={`${id}-section-${sectionIndex}`}>
         <h3 id={`${id}-section-${sectionIndex}`} tabIndex={-1} ref={element => { headings.current[sectionIndex] = element; }}>{section.title}</h3>
         <div className="website-gallery-grid">
           {section.photos.map((photo, index) => <GalleryPhoto key={photo.id} photo={photo}

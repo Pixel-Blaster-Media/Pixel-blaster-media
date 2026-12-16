@@ -22,7 +22,7 @@ test('calendar exposes full date, available/unavailable state and updates presse
  try {
  const available=button(r,'Wednesday, September 30, 2026 — 1 available time');
  assert.equal(available.props.disabled,false);assert.equal(available.props['aria-pressed'],false);
- assert.equal(button(r,'Tuesday, September 29, 2026 — No available times').props.disabled,true);
+ assert.equal(button(r,'Tuesday, September 29, 2026 — Outside the online booking window').props.disabled,true);
  await act(async()=>available.props.onClick());
  assert.equal(button(r,'Wednesday, September 30, 2026 — 1 available time').props['aria-pressed'],true);
  assert.match(JSON.stringify(r.toJSON()),/America\/Toronto/);
@@ -70,4 +70,14 @@ test("no openings offer the studio contact", async () => {
   const { renderer: r } = await mount(null, [{dateKey:"2026-12-31", slots:[]}]);
   try { assert.equal(r.root.findByType("a").props.href, "mailto:team@example.invalid"); }
   finally { await act(async () => r.unmount()); }
+});
+
+test('only dates checked by the studio can report no remaining times', async () => {
+  const days = [...daysOfSlots, {dateKey:'2026-10-02',slots:[]}];
+  const {renderer:r} = await mount(days[1].slots[0].start,days);
+  try {
+    assert.equal(button(r,'Friday, October 2, 2026 — No available times').props.disabled,true);
+    assert.equal(button(r,'Saturday, October 3, 2026 — Outside the online booking window').props.disabled,true);
+    assert.match(JSON.stringify(r.toJSON()),/Friday, October 2, 2026/);
+  } finally { await act(async()=>r.unmount()); }
 });
