@@ -8,6 +8,7 @@ import keys from "../lib/media/storage/keys.ts";
 const {currentFinalsDto, finalObjectResponse} = finals;
 const {buildDerivativeKey, buildPackageKey} = keys;
 import http from "../lib/media/photo-studio/http.ts";
+import options from "../lib/media/photo-studio/options.ts";
 const {createPhotoStudioHandler} = http;
 
 const id = "b7bf2fce-1e48-4fe3-8a6d-0ff3e4443200", bookingId = "2ebda44d-cd63-4a4e-aac8-db8859070e40";
@@ -285,7 +286,7 @@ test("only known staging rooms reach a paid request and the room guides the rend
   const input={...defaults,mode:"stage",style:"Traditional",room:"Bedroom",source:{bookingId,imageId:id}};
   for (const change of [
     {room:"Bedroom. Remove the wall"}, {room:["Bedroom"]}, {room:null},
-    {room:"Kitchen"}, {mode:"declutter", style:null},
+    {room:"Garage"}, {room:"Kitchen. Replace cabinets"}, {mode:"declutter", style:null},
   ]) assert.equal((await handler(post({...input,...change}),id)).status,400);
   assert.ok(calls.every(step=>step==="authorize"));
   const result=await handler(post(input),id);
@@ -294,6 +295,27 @@ test("only known staging rooms reach a paid request and the room guides the rend
   assert.match(prompt,/door swings and walking paths clear/);
   assert.equal(calls.filter(x=>x==="reserve").length,1);
   assert.equal(result.headers.get("X-Photo-Disclosure"),"virtually staged");
+});
+
+test("every room and style pair sends its furnishing plan through the single-photo gallery route", async()=>{
+  const prompts=[];
+  const {handler,calls}=harness({galleryPresetsOnly:()=>true, claimRequest:async()=>"ok",
+    getEditor:async()=>async(_bytes,text)=>{prompts.push(text);return raw},
+  });
+  for(const room of options.ROOM_TYPES)for(const style of options.PHOTO_STUDIO_STYLES){
+    const request=post({...defaults,mode:"stage",room,style,source:{bookingId,imageId:id}});
+    const result=await handler(request,id);
+    assert.equal(result.status,200,room+" / "+style);
+    assert.equal(result.headers.get("X-Photo-Disclosure"),"virtually staged");
+    const prompt=prompts.at(-1);
+    assert.ok(prompt.includes(room.toLowerCase()));
+    assert.ok(prompt.includes(style));
+    assert.ok(prompt.includes(options.ROOM_DESCRIPTIONS[room]));
+    assert.match(prompt,/Preserve all walls/);
+    assert.match(prompt,/Never hide or repair defects/);
+  }
+  assert.equal(new Set(prompts).size,52);
+  assert.equal(calls.filter(step=>step==="reserve").length,52);
 });
 
 test("the download survives an unavailable gallery, and a working gallery signs only the labelled output", async () => {

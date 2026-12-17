@@ -93,8 +93,7 @@ export function createStageRoomHandler(deps: Dependencies) {
       const original = await preparePhoto(await boundedPhotoBytes(source, PHOTO_STUDIO_SOURCE_BYTES));
       const edit = await deps.editor(principal);
       if (!edit) return fail(503, "The image editor is unavailable.", false);
-      const prompt = photoEditPrompt({mode: "stage", style, room, instruction: "", referenceJpeg: reference?.referenceJpeg}) +
-        (reference ? " This is the same " + room.toLowerCase() + " in the " + style + " style. Never mirror the layout, move occluded items into view, repair damage or hide defects. Preserve all doors, window glass, views and permanent features exactly." : "");
+      const prompt = photoEditPrompt({mode: "stage", style, room, instruction: "", referenceJpeg: reference?.referenceJpeg});
       if (request.signal.aborted) return fail(409, "Request cancelled before rendering.", false);
       const claim = await deps.claim(principal, claimId(batchId, imageId));
       if (claim === "duplicate") return fail(409, "This angle was already submitted. It will not run twice.", false);

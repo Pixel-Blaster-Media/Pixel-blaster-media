@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
 
 import {useEffect, useRef, useState} from "react";
-import {PHOTO_STUDIO_STYLES as styles, ROOM_TYPES, type Room} from "../../lib/media/photo-studio/options";
+import {PHOTO_STUDIO_STYLES as styles, ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample} from "../../lib/media/photo-studio/options";
 import {ArrowLeftRight, Check, Download, GalleryHorizontalEnd, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 
 const MAX_JPEG = 3_000_000;
@@ -12,7 +12,7 @@ type Original =
   | {kind: "upload"; file: File; url: string};
 type Result = {file: Blob; url: string; receipt?: string; saveUntil?: number; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
 type Gallery = {id: string; url: string}[];
-type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void};
+type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void};
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureGallery = [{id: "67c32a06-8037-4936-ab6f-e5a6f6ef930b", url:"/listing-studio-sample/original.jpg"}];
 const button = "min-h-11 rounded-xl border border-realtor-primary/20 px-4 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
@@ -73,10 +73,10 @@ function MatchedAngleReview({originalUrl, matchedUrl, busy}: {originalUrl: strin
 export default function PhotoStudio(props: StudioProps) {
   return <Studio key={props.propertyId + ":" + (props.bookingId ?? "") + ":" + (props.initialGalleryImageId ?? "")} {...props}/>;
 }
-function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved}: StudioProps) {
+function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved}: StudioProps) {
   const selected = initialGalleryImageId && imageIdPattern.test(initialGalleryImageId)
     ? fixturePreview
-      ? fixtureGallery.find(i => i.id === initialGalleryImageId)
+      ? example ? {id:initialGalleryImageId, url:example.originalUrl} : fixtureGallery.find(i => i.id === initialGalleryImageId)
       : bookingId && imageIdPattern.test(bookingId)
         ? {id: initialGalleryImageId, url: `/api/photo-finals/${bookingId}?image=${initialGalleryImageId}`}
         : null
@@ -91,7 +91,7 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
   const [angleConfirmed, setAngleConfirmed] = useState(false);
   const [roomLayout, setRoomLayout] = useState("");
   const [mode, setMode] = useState<Mode>(presetsOnly ? "stage" : "declutter");
-  const [room, setRoom] = useState<Room>("Living room");
+  const [room, setRoom] = useState<Room>(fixturePreview && example ? example.room : "Living room");
   const [style, setStyle] = useState<(typeof styles)[number]>(styles[0]);
   const [instruction, setInstruction] = useState("");
   const [confirmed, setConfirmed] = useState(Boolean(presetsOnly && fixturePreview));
@@ -342,27 +342,32 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
             : "Keep the original and make a separate, labelled copy."}</p>
         </div>
         {!result ? <>
-          <fieldset disabled={busy || fixturePreview} className="space-y-4">
+          <fieldset disabled={busy} className="space-y-4">
             <legend className="sr-only">Choose an edit</legend>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-realtor-surface-muted p-1">
+            {!fixturePreview && <div className="grid grid-cols-2 gap-1 rounded-lg bg-realtor-surface-muted p-1">
               {([["stage","Virtual Stage"],["declutter","Declutter"]] as const).map(([value,label])=>
                 <button type="button" key={value} className="min-h-11 rounded-md text-sm font-medium aria-pressed:bg-white aria-pressed:shadow-sm"
                   aria-pressed={mode===value} onClick={()=>{setMode(value);setConfirmed(false);setMessage("");}}>{label}</button>)}
-            </div>
+            </div>}
             {mode==="stage" ? <>
               <label className="block space-y-1.5 text-sm font-medium"><span>Room</span>
-                <select className={picker} value={room} onChange={e=>{setRoom(e.target.value as Room);setConfirmed(false);}}>
+                <select className={picker} value={room} disabled={fixturePreview && !example} onChange={e=>{
+                  const next=e.target.value as Room;
+                  if(fixturePreview && example) example.choose(next);
+                  else {setRoom(next);setConfirmed(false);}
+                }}>
                   {ROOM_TYPES.map(name=><option key={name}>{name}</option>)}
                 </select>
               </label>
-              <label className="block space-y-1.5 text-sm font-medium"><span>Furnishing style</span>
+              <p aria-live="polite" className="text-sm leading-5 text-realtor-muted">{ROOM_DESCRIPTIONS[room]}</p>
+              {!fixturePreview && <label className="block space-y-1.5 text-sm font-medium"><span>Furnishing style</span>
                 <select className={picker} value={style} onChange={e=>{setStyle(e.target.value as typeof style);setConfirmed(false);}}>
                   {styles.map(name=><option key={name}>{name}</option>)}
                 </select>
-              </label>
+              </label>}
             </> : <p className="text-sm">Remove movable clutter and personal items. Keep furniture, fixtures and signs of wear.</p>}
           </fieldset>
-          {fixturePreview ? <p className="text-sm leading-5 text-realtor-muted">This example uses a saved edit of a fictional room. You can compare, save and download it without using credits.</p> :
+          {fixturePreview ? <p className="text-sm leading-5 text-realtor-muted">This example uses a pre-rendered edit in the Warm modern style. You can compare, save and download it without using credits.</p> :
           <label className="flex items-start gap-2.5 text-sm leading-5">
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>

@@ -2,11 +2,12 @@
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeftRight, Check, CheckCircle2, Download, Images, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
-import {PHOTO_STUDIO_STYLES, ROOM_TYPES, type Room, type Style} from "../../lib/media/photo-studio/options";
+import {PHOTO_STUDIO_STYLES, ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
 import {saveRoomPhoto, stageAngle, type RoomPhoto, type RoomPlan, type RoomResult} from "../../lib/media/photo-studio/room-client";
 
 type Props = {
   propertyId: string; bookingId: string; items: RoomPhoto[]; fixturePreview?: boolean;
+  example?: RoomExample;
   onCopySaved?: (id: string) => void;
 };
 const control = "inline-flex w-full min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-offset-2";
@@ -22,10 +23,10 @@ export default function StageRoom(props: Props) {
   return props.items.length >= 3 ? <RoomSession key={key} {...props}/> : null;
 }
 
-function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCopySaved}: Props) {
+function RoomSession({propertyId, bookingId, items, fixturePreview: sample, example, onCopySaved}: Props) {
   const root = sample ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
   const [ids, setIds] = useState<string[]>(() => sample ? items.slice(0, 3).map(i => i.id) : []);
-  const [room, setRoom] = useState<Room>("Living room");
+  const [room, setRoom] = useState<Room>(sample && example ? example.room : "Living room");
   const [style, setStyle] = useState<Style>("Warm modern");
   const [consent, setConsent] = useState(!!sample);
   const [plan, setPlan] = useState<RoomPlan>();
@@ -63,6 +64,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCo
   const unsaved = approved.filter(id => !results[id].saved);
   const pending = ids.slice(1).filter(id => !results[id] && !failed.includes(id));
   const done = Object.keys(results).length;
+  const limit = Math.min(items.length, 5);
   const ready = ids.length >= 3 && consent;
   const ratio = geometry[photo.url], editedRatio = current && geometry[current.url];
   const comparable = ratio > 0 && editedRatio > 0 && Math.abs(editedRatio / ratio - 1) <= 0.01;
@@ -201,8 +203,8 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCo
         </div>
       </div>}
       <div className="flex items-center justify-between gap-2 text-sm">
-        <p className="font-semibold">{plan ? "Room photos" : "Select 3–5 angles"}</p>
-        <p className="text-stone-600" aria-live="polite">{plan ? approved.length + " of " + ids.length + " approved" : ids.length + " of 5 selected"}</p>
+        <p className="font-semibold">{plan ? "Room photos" : limit === 3 ? "Select 3 angles" : "Select 3–" + limit + " angles"}</p>
+        <p className="text-stone-600" aria-live="polite">{plan ? approved.length + " of " + ids.length + " approved" : ids.length + " of " + limit + " selected"}</p>
       </div>
       <div className="grid max-h-72 grid-cols-5 gap-1.5 overflow-y-auto p-1 sm:gap-3" aria-label="Room photos">
         {display.map(({id, url}) => {
@@ -227,25 +229,30 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCo
       <div className="space-y-1.5">
         <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#a63821]">{plan ? room + " · " + style : "Stage a Room"}</p>
         <h2 className="font-serif text-[28px] leading-tight tracking-tight">{phase}</h2>
-        <p className={small}>{!plan ? "Pick photos of the same room. Start with the widest view to set the furniture and layout." :
+        <p className={small}>{!plan ? "Choose photos of the same space. Start with the widest view to set the layout." :
           !anchor?.approved ? "Compare the two views. Check walls, windows, doors, finishes and visible defects before you approve." :
           matching && done === 1 ? "Each angle will use this approved photo as its furnishing reference. Keep this page open while staging." :
           "Check each edit against its original and the first view. Leave out any angle with changes to the room or furniture placement."}</p>
       </div>
 
       {!plan && <>
-        <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm font-medium">Room type
-            <select className={select} value={room} disabled={sample} onChange={e => setRoom(e.target.value as Room)}>
+        <div className="space-y-1.5">
+          <label className="block text-sm font-medium">Room type
+            <select className={select} value={room} disabled={sample && !example} onChange={e => {
+              const next = e.target.value as Room;
+              if (sample && example) example.choose(next);
+              else { setRoom(next); setConsent(false); }
+            }}>
               {ROOM_TYPES.map(name => <option key={name}>{name}</option>)}
             </select>
           </label>
-          <label className="text-sm font-medium">Style
-            <select className={select} value={style} disabled={sample} onChange={e => setStyle(e.target.value as Style)}>
-              {PHOTO_STUDIO_STYLES.map(name => <option key={name}>{name}</option>)}
-            </select>
-          </label>
+          <p aria-live="polite" className={small}>{ROOM_DESCRIPTIONS[room]}</p>
         </div>
+        {!sample && <label className="block text-sm font-medium">Style
+          <select className={select} value={style} onChange={e => { setStyle(e.target.value as Style); setConsent(false); }}>
+            {PHOTO_STUDIO_STYLES.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>}
         <label className="block text-sm font-medium">Reference photo
           <select className={select} disabled={!first} value={first || ""} onChange={e => {
             const id = e.target.value;
@@ -264,7 +271,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCo
         </div>
         {!sample && <label className="flex gap-2 text-sm leading-5">
           <input type="checkbox" checked={consent} className="mt-1 h-4 w-4 shrink-0" onChange={e => setConsent(e.target.checked)}/>
-          These are the same room. I have permission to send the selected photos to the AI editor. Failed renders can use a credit.
+          These photos show the same space. I have permission to send them to the AI editor. Failed renders can use a credit.
         </label>}
         <button type="button" className={primary} disabled={!ready} onClick={generate}><WandSparkles size={17}/>Stage first angle · 1 credit</button>
       </>}
@@ -305,7 +312,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, onCo
         </div>}
         <button type="button" onClick={clear} className="inline-flex min-h-10 items-center gap-2 text-sm text-stone-700 underline"><RotateCcw size={14}/>Start over</button>
       </>}
-      {sample && <p className="text-xs leading-5 text-stone-600">This free demo uses five pre-rendered views of one fictional living room. The style is fixed and no credits are spent.</p>}
+      {sample && <p className="text-xs leading-5 text-stone-600">This free demo uses {items.length} pre-rendered views in the Warm modern style. No credits are spent.</p>}
     </div>
   </section>;
 }

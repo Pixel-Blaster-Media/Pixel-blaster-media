@@ -4,6 +4,7 @@ import {randomBytes, randomUUID} from "node:crypto";
 import sharp from "sharp";
 import room from "../lib/media/photo-studio/room.ts";
 import core from "../lib/media/photo-studio/core.ts";
+import options from "../lib/media/photo-studio/options.ts";
 import {createGalleryCopies, sha} from "../lib/media/photo-studio/gallery-copy.mjs";
 
 const uid = () => randomUUID();
@@ -13,7 +14,7 @@ const scope = {propertyId: uid(), bookingId: uid(), releaseId: uid(), actorId: u
 const images = await Promise.all(ids.map((_, i) => sharp({
   create:{width:480, height:320, channels:3, background:{r:150,g:100,b:i * 40}},
 }).jpeg().toBuffer()));
-function setup() {
+function setup(preset={}) {
   const state = {enabled:true, gallery:true, now:2000, scope, sessionId:uid(), ids, spent:0, reads:0, calls:[],
     claims:new Set(), storage:new Map(), quota:"ok", source:true};
   const copies = createGalleryCopies({secret:randomBytes(32), now:()=>state.now, store:{
@@ -37,7 +38,7 @@ function setup() {
       return jpeg;
     },
   });
-  const start = {confirmed:true,room:"Living room",style:"Warm modern",ids:ids.slice(0,5),imageId:ids[0],batchId:uid(),bookingId:scope.bookingId};
+  const start = {confirmed:true,room:"Living room",style:"Warm modern",ids:ids.slice(0,5),imageId:ids[0],batchId:uid(),bookingId:scope.bookingId,...preset};
   const run = (input=start,from=origin,property=scope.propertyId) => stage(new Request(origin+"/room", {
     method:"POST",headers:{origin:from,"Content-Type":"application/json","X-Listing-Studio-Request":uid()},body:JSON.stringify(input),
   }),property);
@@ -51,6 +52,49 @@ function setup() {
   }
   return {state, start, run, reference, copies};
 }
+
+test("all 52 room and style pairs retain their safeguards, approval and reference across angles",async()=>{
+  const checks={
+    "Living room": /fireplace clearances/,
+    "Bedroom": /access to closets and exits/,
+    "Dining room": /circulation space around the table/,
+    "Home office": /built-in cabinetry or wiring/,
+    "Family room": /media wiring/,
+    "Nursery": /firm, flat mattress and fitted sheet.*No loose bedding/,
+    "Kids’ bedroom": /Avoid raised beds/,
+    "Basement / rec room": /egress windows, stairs, panels and utility access/,
+    "Kitchen": /Preserve all cabinets, countertops, appliances.*Never add an island/,
+    "Patio / backyard": /Preserve the landscaping.*Do not add paving/,
+    "Condo / open concept": /living and dining zones.*Never add partitions/,
+    "Home gym": /actual ceiling height.*permanent flooring/,
+    "Luxury primary bedroom": /access to closets and the ensuite/,
+  };
+  assert.deepEqual([...options.ROOM_TYPES],Object.keys(checks));
+  assert.deepEqual([...options.PHOTO_STUDIO_STYLES],["Warm modern","Scandinavian","Contemporary","Traditional"]);
+  for(const room of options.ROOM_TYPES)for(const style of options.PHOTO_STUDIO_STYLES){
+    const {reference,run,state}=setup({room,style,ids:ids.slice(0,3)});
+    const match=await reference();
+    const other=room==="Kitchen"?"Home gym":"Kitchen";
+    assert.equal((await run({...match,room:other})).status,409);
+    assert.equal(state.spent,1);
+    for(const imageId of match.ids.slice(1)){
+      const result=await run({...match,imageId});
+      assert.equal(result.status,200,room+" / "+style);
+      assert.equal(result.headers.get("X-Photo-Disclosure"),"virtually staged");
+    }
+    assert.equal(state.spent,3);
+    for(const [i,call] of state.calls.entries()){
+      assert.match(call.prompt,checks[room]);
+      assert.ok(call.prompt.includes(room.toLowerCase()));
+      assert.ok(call.prompt.includes(style));
+      assert.equal(call.prompt.includes(options.ROOM_DESCRIPTIONS[room]),i===0);
+      if(i){
+        assert.match(call.prompt,/Do not introduce new items/);
+        assert.deepEqual(call.reference,Buffer.from(match.referenceJpeg,"base64"));
+      }
+    }
+  }
+});
 
 test("five gallery views use one identical reviewed first frame and separate signed, labelled saves",async()=>{
   const {state, run, reference, copies} = setup();
