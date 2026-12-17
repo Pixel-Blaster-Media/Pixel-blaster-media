@@ -95,6 +95,7 @@ async function load(admin: Admin, booking: string): Promise<Scan | null> {
     !original ||
     typeof original !== "object" ||
     Array.isArray(original) ||
+    original.pbmPackage === "photos" ||
     original.id !== job.iguide_id ||
     original.workOrderId !== job.work_order_id
   )

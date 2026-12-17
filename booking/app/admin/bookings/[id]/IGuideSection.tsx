@@ -1,10 +1,13 @@
 "use client";
 
+import IGuideSetup from "./IGuideSetup";
+import { formatAddress, type Order, type Setup } from "@/lib/integrations/iguide/setup";
 import IGuideScan from "./IGuideScan";
 import { useMemo, useState, useTransition } from "react";
 
 import {
   createIGuideForBooking,
+  loadIGuideSetup,
   checkIGuideUpload,
   listExistingIGuides,
   saveIGuideId,
@@ -41,6 +44,8 @@ export default function IGuideSection({
   initialPortalId: string | null;
   portalApiConfigured: boolean;
   job: {
+    package_type?: string | null;
+    order_address?: string | null;
     iguide_id: string;
     status: string;
     work_order_id: string | null;
@@ -58,7 +63,14 @@ export default function IGuideSection({
   const [inputValue, setInputValue] = useState("");
   const [savedId, setSavedId] = useState(initialIGuideId);
   const [portalId, setPortalId] = useState(initialPortalId);
-  const [created, setCreated] = useState<{ tour: string; order: string } | null>(null);
+  const [created, setCreated] = useState<{
+    tour: string;
+    order: string;
+    packageType: string;
+    address: string;
+  } | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [preparing, startPreparing] = useTransition();
   const [checking, startChecking] = useTransition();
   const [fileActive, setFileActive] = useState(false);
   const [submittedHere, setSubmittedHere] = useState(false);
@@ -136,30 +148,55 @@ export default function IGuideSection({
     });
   }
 
-  function onCreate() {
-    if (
-      !confirm(
-        "Create a Standard residential iGUIDE for " +
-          (scanAddress || "this booking") +
-          "? Use an existing tour if you already created one.",
-      )
-    ) {
-      return;
-    }
+  function prepare() {
+    setError(null);
+    setOkMessage(null);
+    setTourPickerOpen(false);
+    startPreparing(async () => {
+      try {
+        const result = await loadIGuideSetup(bookingId);
+        if (result.ok) setSetup(result.setup);
+        else setError(result.error);
+      } catch {
+        setError("Could not load iGUIDE settings. Try opening setup again.");
+      }
+    });
+  }
+
+  function onCreate(order: Order) {
+    if (creating || !setup) return;
     setError(null);
     setOkMessage(null);
     startCreating(async () => {
-      const res = await createIGuideForBooking(bookingId);
-      if (!res.ok) {
-        setError(res.error ?? "iGuide create failed.");
-        return;
+      try {
+        const res = await createIGuideForBooking(bookingId, order);
+        if (!res.ok) {
+          setError(res.error ?? "Could not create this iGUIDE.");
+          return;
+        }
+        setSetup(null);
+        if (res.portalId) {
+          setPortalId(res.portalId);
+          setCreated({
+            tour: res.portalId,
+            order: res.workOrderId ?? "",
+            packageType: order.values.type,
+            address: formatAddress(order.values.address),
+          });
+        }
+        if (res.iguideId) setSavedId(res.iguideId);
+        if (order.values.type === "photos")
+          setOkMessage(
+            "Photo gallery created. Use the linked iGUIDE to add photos, then sync this booking.",
+          );
+        else if (!scanAddress || !res.workOrderId)
+          setOkMessage("Tour created. Use this same job for the scan.");
+      } catch {
+        setSetup(null);
+        setError(
+          "Creation unconfirmed. Check the iGUIDE Portal and reload this booking before trying again.",
+        );
       }
-      if (res.portalId) setPortalId(res.portalId);
-      if (res.portalId && res.workOrderId)
-        setCreated({ tour: res.portalId, order: res.workOrderId });
-      if (res.iguideId) setSavedId(res.iguideId);
-      if (!scanAddress || !res.workOrderId)
-        setOkMessage("Tour created. Use this same job for the scan.");
     });
   }
 
@@ -220,7 +257,8 @@ export default function IGuideSection({
 
   const hasLink = Boolean(savedId || portalId);
   const canSave = inputValue.trim() !== "";
-  const canCreate = portalApiConfigured && !hasLink && !creating && !saving && !job && !cancelled;
+  const canCreate =
+    portalApiConfigured && !hasLink && !creating && !preparing && !saving && !job && !cancelled;
   const order =
     created?.tour === portalId
       ? created.order
@@ -229,7 +267,17 @@ export default function IGuideSection({
         : null;
   const phase =
     job?.iguide_id === portalId ? job.status : created?.tour === portalId ? "created" : undefined;
-  const linkedScan = scanAddress && order && portalId && phase && !cancelled && phase !== "ready";
+  const photoOnly = (created?.packageType ?? job?.package_type) === "photos";
+  const linkedAddress = created?.address || job?.order_address || scanAddress;
+  const linkedScan =
+    !photoOnly &&
+    scanAddress &&
+    linkedAddress &&
+    order &&
+    portalId &&
+    phase &&
+    !cancelled &&
+    phase !== "ready";
   function onCheck() {
     if (!portalId || !order) return;
     startChecking(async () => {
@@ -253,6 +301,25 @@ export default function IGuideSection({
     );
   }, [portalTours, tourSearch]);
 
+  if (setup && !hasLink && !cancelled)
+    return (
+      <div
+        id="iguide"
+        className="min-w-0 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-3 sm:p-4"
+      >
+        <IGuideSetup
+          setup={setup}
+          bookingId={bookingId}
+          busy={creating}
+          error={error}
+          onCancel={() => {
+            setSetup(null);
+            setError(null);
+          }}
+          onSubmit={onCreate}
+        />
+      </div>
+    );
   return (
     <div
       id="iguide"
@@ -263,7 +330,7 @@ export default function IGuideSection({
           <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
             iGUIDE · Booking linked
           </p>
-          <h2 className="break-words text-xl font-semibold text-realtor-text">{scanAddress}</h2>
+          <h2 className="break-words text-xl font-semibold text-realtor-text">{linkedAddress}</h2>
           <p className="break-all text-xs text-realtor-muted">
             Tour {portalId} · Work order {order}
           </p>
@@ -331,7 +398,7 @@ export default function IGuideSection({
                 <IGuideScan
                   key={portalId + ":" + order + ":" + phase}
                   bookingId={bookingId}
-                  address={scanAddress}
+                  address={linkedAddress}
                   tour={portalId}
                   order={order}
                   status={phase}
@@ -365,7 +432,7 @@ export default function IGuideSection({
       <fieldset
         hidden={!!linkedScan}
         className="min-w-0 space-y-4"
-        disabled={!!linkedScan || creating || cancelled}
+        disabled={!!linkedScan || preparing || creating || cancelled}
       >
         <div>
           <h2 className="text-sm font-semibold uppercase tracking-wider text-realtor-primary">
@@ -377,15 +444,17 @@ export default function IGuideSection({
             </p>
           )}
           <p className="mt-1 text-sm text-realtor-muted">
-            {cancelled
-              ? "This booking was cancelled."
-              : job && !hasLink
-                ? "An iGUIDE work order already exists. Check your Portal before changing the link."
-                : scanAddress && canCreate
-                  ? "Create a Standard residential tour here before you upload in PLANIX. Already uploaded? Choose your existing tour."
-                  : portalApiConfigured
-                    ? "Choose a tour or paste its link. Sync refreshes available media."
-                    : "Connect iGUIDE in Settings → Integrations to create a tour."}
+            {photoOnly && hasLink && !cancelled
+              ? "Photo gallery only. No PLANIX scan needed."
+              : cancelled
+                ? "This booking was cancelled."
+                : job && !hasLink
+                  ? "An iGUIDE work order already exists. Check your Portal before changing the link."
+                  : scanAddress && canCreate
+                    ? "Start here before uploading in PLANIX. Already have a tour? Choose it below."
+                    : portalApiConfigured
+                      ? "Choose a tour or paste its link. Sync refreshes available media."
+                      : "Connect iGUIDE in Settings → Integrations to create a tour."}
           </p>
         </div>
 
@@ -393,10 +462,10 @@ export default function IGuideSection({
           <button
             type="button"
             disabled={!canCreate}
-            onClick={onCreate}
+            onClick={prepare}
             className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
           >
-            {creating ? "Creating…" : "Create iGUIDE"}
+            {preparing ? "Loading setup…" : "Set up iGUIDE"}
           </button>
           <button
             type="button"

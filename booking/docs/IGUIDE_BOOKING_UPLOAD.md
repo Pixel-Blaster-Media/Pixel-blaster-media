@@ -2,18 +2,41 @@
 
 ## On shoot day
 
-1. In **Admin → Bookings → Media**, confirm the street, unit and city. For a new Canadian Standard residential shoot, choose **Create iGUIDE** once. Use this on shoot day because iGUIDE can delete a tour after two weeks without scan data.
+1. In **Admin → Bookings → Media**, choose **Set up iGUIDE**. Check the address, unit, realtor, package and property type. Tap **Review iGUIDE**, then **Create iGUIDE** once. Use this on shoot day because iGUIDE can delete a tour after two weeks without scan data.
 2. In PLANIX, finish or export the project as usual. Turn off the camera after exporting and use reliable Wi-Fi or cellular data. In **Projects**, tap **⋯ → Publish to Portal**. Sign into the same Portal account and select the existing iGUIDE for this property. Verify the address, unit and tour. If the tour is missing, check the account and work order before doing anything else.
 3. Keep the phone awake and PLANIX open until the project moves to **Uploaded**. Return to **Media → Check upload status**. A status check only reads the work order. Allow about ten minutes for a new upload to register.
 4. When iGUIDE publishes, its per-tour `ready` callback identifies the booking. Check the tour, floor plans and any supplied gallery or download links, then add the finished listing photographs in the normal workspace. Existing delivery and visibility rules still apply. A completed job with a delayed notification has a manual **Sync from iGUIDE** option.
 
-Already created the iGUIDE in PLANIX or need a different package? Choose **Choose existing iGUIDE** on an unlinked booking and verify the address and account. Do not create another tour. Selecting an independently created tour saves the link and tries a sync. If publishing is still pending, sync again once the tour is ready. This path does not register a new account-wide notification subscription.
+Already created the iGUIDE in PLANIX? Tap **Choose existing iGUIDE** on an unlinked booking and verify the address and account. Do not create another tour. Selecting an independently created tour saves the link and tries a sync. If publishing is still pending, sync again once the tour is ready. This path does not register a new account-wide notification subscription.
 
 The phone instructions appear for confirmed, shot and editing bookings with an address and a booking-created tour and work order. The direct file option is unnecessary for the PLANIX path. A website cannot pull a scan from inside the camera app.
+
+## Choosing settings
+
+**Standard residential** starts with RMS measurements, a public link and direct reports off. Check the package on the booking before confirming. iGUIDE pricing and account availability apply. No paid add-ons are requested.
+
+| Package | When to choose it |
+| --- | --- |
+| Standard | 3D tour and drafted plans |
+| Premium | More detailed plans and VR |
+| Radix | 3D tour with point cloud and no drafted plans |
+| Photos | Gallery only. Add photos in iGUIDE, then sync. Skip the PLANIX steps. |
+| Express Sketch | Insurance and restoration only. Automated floor plans and 3D tour. |
+
+**Edit address** changes only the provider order. Choose the parcel option for a property without a street number or name. Check the differences on the review screen before creating the job.
+
+**Branding** shows existing banners from your iGUIDE organization. A single matching realtor email suggests a banner. Multiple matches need a choice. Open Branding to check the name, brokerage, phone, email, website and social links. Edit the original banner in iGUIDE. No match or missing banner permissions still allows a tour without branding.
+
+**More options** holds the description, measurement standard, expiry at the end of the selected date in UTC, and public or private iGUIDE access. Commercial, insurance and construction jobs start private. A private viewer requires an iGUIDE sign-in. Visibility controls apply to the iGUIDE viewer. Check the booking's own delivery and public listing separately.
+
+Direct report emails, prepublication bypass and operator presets start off. A direct report could reach a realtor before the edited photos are ready. If you enable presets, iGUIDE may add recipients, viewers and editors from the account or banner. **Contacts, editors & viewers** offers team suggestions and accepts Portal IDs. Only private tours have a viewer list.
+
+**Remember for this realtor** saves the package, property type, measurement standard, visibility and banner on the job when you create it. The next setup uses the newest opted-in job for this organization and profile. Removing that job can remove the saved choice. Each job starts with fresh access lists, report settings, address, description, expiry and publishing options.
 
 ## Integration and verification
 
 - The existing Portal integration needs the organization's app ID, token, webhook secret and a reachable HTTPS `NEXT_PUBLIC_APP_URL`. Use `iguide.write` for creating the tour, `iguide.read` for work orders and assets, and `iguide.list` for the tour picker. Verify permissions in the operator's actual account.
+- Banner lookup uses `banner.list` with `filter.org=true`. Optional team suggestions use `user.account`. Verify the available branding, editor IDs, primary contact and report routing with the actual account before rollout.
 - Keep the webhook secret private. The per-tour callback uses the existing endpoint `/api/integrations/iguide/webhook`. Redact its query string in logs. An account-level `view.published` delivery uses a different receiver protocol and is outside this change.
 - The booking ID reserves a unique job before creation. The first release must agree with the saved organization, property, tour and initial work order. A cancelled or relinked booking fails closed. The separate fallback for unlinked bookings requires one exact normalized address with postal code and verified Portal account access. No new tables or dependencies are needed.
 - Validate with one authorized Standard residential shoot. Verify that the saved tour appears in PLANIX under the same account, then use it once. Check the work order, wait for the genuine release and reconcile available media on that booking. Check that no other property changed. Do not submit a second order to diagnose a delayed release.
@@ -28,6 +51,11 @@ Use a real exported Stitch `.tar` accessible from Files or Downloads. Choose the
 Transfers are limited to 4 GiB, use 8 MiB parts and sign each part for ten minutes. The server seals temporary upload credentials in the private job record using AES-GCM and checks part sizes and identifiers with S3. Treat signed URLs as secrets. The session has a 23-hour application window. Use Pause and Resume in the original tab. After a reload, the same operator can find and discard an unfinished upload. If credentials expired, the tab closed during final submission, or a discard is unconfirmed, reconcile with iGUIDE before another transfer. Switching off the flag prevents new and pending site transfer operations. It does not recall a submitted order.
 
 ## References
+
+- [Accepted creation settings](https://docs.youriguide.com/api/schemas/iguidecreateinput)
+- [Packages and industry types](https://docs.youriguide.com/guides/packages-and-industries)
+- [Organization banners](https://docs.youriguide.com/api/list-banners)
+- [Team lookup](https://docs.youriguide.com/api/list-subaccounts)
 
 - [iGUIDE phone publishing instructions](https://help.youriguide.com/hc/en-us/articles/27342235233042-How-to-Upload-and-Publish-an-iGuide)
 - [Missing Stitch Data and export locations](https://help.youriguide.com/hc/en-us/articles/39614218157842-Understanding-the-Missing-Stitch-Data-Tag)

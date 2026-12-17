@@ -18,6 +18,7 @@ const storage = loadSource(
   },
   { AbortSignal },
 );
+const choices = loadSource(lib + "setup.ts");
 const parse = loadSource(lib + "parse-id.ts");
 const bounded = loadSource("lib/security/bounded-json-body.ts", {}, { TextDecoder });
 const actionsPath = "app/admin/bookings/[id]/actions.ts";
@@ -50,10 +51,19 @@ function database(tables) {
       const rows = tables[name],
         filters = [];
       assert.ok(rows, name);
-      let patch,
+      let maximum,
+        projection,
+        sorting,
+        patch,
         remove = false;
       function query() {
         const matches = rows.filter((row) => filters.every((p) => p(row)));
+        if (sorting) matches.sort((a, b) => String(b[sorting]).localeCompare(String(a[sorting])));
+        if (maximum) matches.splice(maximum);
+        if (projection === "preset:raw_create_response->pbmPreferencesV1")
+          return matches.map((r) => ({
+            preset: structuredClone(r.raw_create_response.pbmPreferencesV1),
+          }));
         if (patch)
           for (const row of matches)
             Object.assign(row, structuredClone(patch), { updated_at: crypto.randomUUID() });
@@ -67,7 +77,16 @@ function database(tables) {
         );
       }
       const q = {
-        select() {
+        limit(n) {
+          maximum = n;
+          return q;
+        },
+        order(column) {
+          sorting = column;
+          return q;
+        },
+        select(fields) {
+          projection = fields;
           return q;
         },
         update(value) {
@@ -85,7 +104,11 @@ function database(tables) {
           return q;
         },
         eq(k, v) {
-          filters.push((row) => row[k] === v);
+          filters.push((row) =>
+            k === "raw_create_response->pbmPreferencesV1->>ownerId"
+              ? row.raw_create_response?.pbmPreferencesV1?.ownerId === v
+              : row[k] === v,
+          );
           return q;
         },
         neq(k, v) {
@@ -129,6 +152,16 @@ function setup(linked = true) {
     id: crypto.randomUUID(),
     status: "editing",
     property_id: "house",
+    owner_id: "agent1",
+    lifecycle_version: 3,
+    profiles: {
+      id: "agent1",
+      organization_id: org,
+      email: "realtor@example.invalid",
+      full_name: "Example Realtor",
+      brokerage: "Office",
+      phone: "555-0100",
+    },
     organization_id: org,
     iguide_portal_id: linked ? tour : null,
     iguide_id: null,
@@ -157,6 +190,7 @@ function setup(linked = true) {
     env,
     calls,
     admin: actor,
+    banners: [],
     ready: true,
     receipt: true,
     status: "empty",
@@ -167,6 +201,8 @@ function setup(linked = true) {
     },
   };
   const portal = {
+    listIGuideBanners: async () => structuredClone(f.banners),
+    listIGuidePeople: async () => [{ id: "u_agency", name: "Example Operator", hint: "" }],
     createIGuide: async (input) => {
       calls.push(["create", input]);
       return f.create;
@@ -208,6 +244,7 @@ function setup(linked = true) {
     "@/lib/supabase/server": { getServiceSupabase: () => db },
     "@/lib/organizations/default": { DEFAULT_ORGANIZATION_ID: org },
     "@/lib/integrations/credentials": { getCredential: async () => "example" },
+    "@/lib/integrations/iguide/setup": choices,
     "@/lib/integrations/iguide/parse-id": parse,
     "@/lib/integrations/iguide/portal-client": portal,
     "next/cache": { revalidatePath() {} },
@@ -253,6 +290,18 @@ function setup(linked = true) {
     assert.doesNotMatch(JSON.stringify(body), /private-secret-key|private-processing-token/);
     return { status: response.status, ...body };
   };
+  f.draft = async () => {
+    const response = await f.actions.loadIGuideSetup(book.id);
+    assert.equal(response.ok, true);
+    const { revision, initial: values, banners } = response.setup;
+    return {
+      revision,
+      values,
+      banner: banners.find((b) => b.id === values.bannerId) ?? null,
+      confirmed: true,
+    };
+  };
+  f.submit = (order) => f.actions.createIGuideForBooking(book.id, order);
   f.count = (op) => calls.filter(([name]) => name === op).length;
   return f;
 }
@@ -260,10 +309,8 @@ function setup(linked = true) {
 test("create once, register release, keep the unit, check the saved order without processing", async () => {
   const f = setup(false),
     id = f.book.id;
-  const results = await Promise.all([
-    f.actions.createIGuideForBooking(id),
-    f.actions.createIGuideForBooking(id),
-  ]);
+  const accepted = await f.draft();
+  const results = await Promise.all([f.submit(accepted), f.submit(accepted)]);
   assert.equal(results.filter((r) => r.ok).length, 1);
   assert.equal(f.count("create"), 1);
   const input = f.calls[0][1];
@@ -298,9 +345,9 @@ test("create once, register release, keep the unit, check the saved order withou
 test("lost create receipt blocks a second order, a definite rejection allows correction", async () => {
   for (const status of [0, 400]) {
     const f = setup(false);
+    const accepted = await f.draft();
     f.create = { ok: false, status };
-    for (let n = 0; n < 2; n++)
-      assert.equal((await f.actions.createIGuideForBooking(f.book.id)).ok, false);
+    for (let n = 0; n < 2; n++) assert.equal((await f.submit(accepted)).ok, false);
     assert.equal(f.count("create"), status === 400 ? 2 : 1);
     assert.equal(f.tables.iguide_jobs[0]?.status, status === 400 ? undefined : "needs_review");
   }
@@ -525,4 +572,226 @@ test("multipart verification rejects missing, truncated, reordered and undersize
   answer = { Parts: [first, last] };
   assert.equal((await read())[1].ETag, "two");
   store.close();
+});
+
+const banner = {
+  id: "b_agent",
+  name: "Example Realtor",
+  company: "Office",
+  emails: ["REALTOR@EXAMPLE.INVALID"],
+  phones: ["555-0100"],
+  social: [],
+  website: "",
+};
+test("setup starts with booking details, defaults reports off and matches only a unique organization banner", async () => {
+  const f = setup(false);
+  f.banners = [banner];
+  const request = await f.draft();
+  assert.equal(request.banner.id, banner.id);
+  assert.equal(request.values.address.unitNumber, "3");
+  assert.equal(request.values.address.streetNumber, "44");
+  assert.equal(request.values.type, "standard");
+  assert.equal(request.values.industry, "residential");
+  assert.equal(request.values.measurement, "rms");
+  assert.equal(request.values.sendReport, false);
+  assert.equal(request.values.applyDefaults, false);
+  f.banners.push({ ...banner, id: "b_other" });
+  assert.equal((await f.draft()).banner, null);
+  f.banners = null;
+  assert.equal((await f.draft()).values.bannerId, "");
+  assert.equal((await f.submit(request)).ok, false);
+  assert.equal(f.count("create"), 0);
+  const noBanner = await f.draft();
+  noBanner.values.recipients = "private@example.invalid";
+  assert.ok((await f.submit(noBanner)).ok);
+  const input = f.calls[0][1];
+  assert.equal(input.reportSubscribers, undefined);
+  assert.equal(input.applyDefaults, false);
+  assert.equal(input.defaultView.isProtected, false);
+  assert.equal(input.defaultView.bannerId, undefined);
+});
+
+test("all five packages support the appropriate controls, with region, parcel and deadline handling", () => {
+  const initial = choices.defaultForm(
+    choices.addressFor({ street_address: "2 Main", city: "Example" }, "1"),
+  );
+  const now = new Date("2026-12-01T10:00:00Z");
+  for (const type of ["standard", "premium", "photos", "radix", "express-sketch"]) {
+    for (const industry of ["residential", "commercial", "irc", "aec"]) {
+      const checked = choices.validateSetup({ ...initial, type, industry }, now);
+      assert.equal(checked.ok, type !== "express-sketch" || industry === "irc");
+      if (checked.ok) {
+        assert.equal(checked.payload.defaultView.measStd, type === "photos" ? undefined : "rms");
+        assert.equal(
+          checked.payload.skipPrepublish,
+          ["standard", "premium"].includes(type) ? false : undefined,
+        );
+      }
+    }
+  }
+  const parcel = choices.validateSetup(
+    { ...initial, address: { ...initial.address, noAddress: true }, expires: "2028-03-19" },
+    now,
+  );
+  assert.equal(parcel.payload.address.noAddress, true);
+  assert.equal(parcel.payload.address.streetName, undefined);
+  assert.equal(parcel.payload.address.streetNumber, undefined);
+  assert.equal(parcel.payload.defaultView.expiresAt, "2028-03-19T23:59:59.999Z");
+  for (const expires of ["2026-01-01", "2027-02-29", "2040-12-14", "later"])
+    assert.equal(choices.validateSetup({ ...initial, expires }, now).ok, false);
+});
+
+test("only reviewed provider fields go out, only explicitly selected preferences come back", async () => {
+  const f = setup(false);
+  f.banners = [banner];
+  const ask = await f.draft();
+  Object.assign(ask.values, {
+    type: "premium",
+    industry: "commercial",
+    measurement: "ansi",
+    protected: true,
+    description: "  Panoramic views  ",
+    remember: true,
+    viewers: "u_viewer",
+    editors: "u_staff,u_staff",
+    primaryContact: "u_primary",
+    skipPrepublish: true,
+    applyDefaults: true,
+    sendReport: true,
+    recipients: "owner@example.invalid,OWNER@example.invalid; office@example.invalid",
+    webhooks: [{ url: "https://bad.invalid" }],
+    addons: ["siteplan"],
+  });
+  assert.equal((await f.submit(ask)).ok, true);
+  const input = f.calls[0][1];
+  assert.equal(input.defaultView.bannerId, banner.id);
+  assert.equal(input.defaultView.description, "Panoramic views");
+  assert.equal(input.defaultView.isProtected, true);
+  assert.equal(input.defaultView.measStd, "ansi");
+  assert.equal(input.defaultView.viewers.join(), "u_viewer");
+  assert.equal(input.editors.join(), "u_staff");
+  assert.equal(input.primaryContact, "u_primary");
+  assert.equal(input.reportSubscribers.join(), "owner@example.invalid,office@example.invalid");
+  assert.equal(input.skipPrepublish, true);
+  assert.equal(input.applyDefaults, true);
+  assert.equal(new URL(input.webhooks[0].url).origin, origin);
+  assert.equal(input.addons, undefined);
+  const receipt = f.tables.iguide_jobs[0];
+  assert.doesNotMatch(
+    JSON.stringify(receipt),
+    /u_viewer|u_staff|u_primary|example.invalid|Panoramic/,
+  );
+  const second = setup(false);
+  second.banners = [banner];
+  second.tables.iguide_jobs.push(receipt);
+  const next = await second.draft();
+  assert.equal(next.values.type, "premium");
+  assert.equal(next.values.industry, "commercial");
+  assert.equal(next.values.measurement, "ansi");
+  assert.equal(next.values.protected, true);
+  assert.equal(next.values.bannerId, banner.id);
+  for (const key of ["sendReport", "applyDefaults", "skipPrepublish", "remember"])
+    assert.equal(next.values[key], false);
+  for (const key of [
+    "recipients",
+    "editors",
+    "viewers",
+    "primaryContact",
+    "description",
+    "expires",
+  ])
+    assert.equal(next.values[key], "");
+  second.banners = [];
+  assert.equal((await second.draft()).banner, null);
+  second.book.owner_id = second.book.profiles.id = "different";
+  assert.equal((await second.draft()).values.type, "standard");
+  second.book.owner_id = second.book.profiles.id = "agent1";
+  second.tables.iguide_jobs[0].organization_id = "other";
+  assert.equal((await second.draft()).values.type, "standard");
+});
+
+test("stale booking, changed banner, invalid fields and unconfirmed requests cannot create an order", async () => {
+  const f = setup(false);
+  f.banners = [banner];
+  const d = await f.draft();
+  assert.equal((await f.submit({ ...d, confirmed: false })).ok, false);
+  for (const bad of [
+    { sendReport: true, recipients: "bad" },
+    { type: "other" },
+    { type: "express-sketch" },
+    { industry: "all" },
+    { measurement: "unknown" },
+    { protected: false, viewers: "u_123" },
+    { primaryContact: "not an account" },
+    { editors: "user@example.invalid" },
+    { bannerId: "b_foreign" },
+    { type: "photos", skipPrepublish: true },
+    { address: { ...d.values.address, country: "Canada" } },
+  ]) {
+    assert.equal((await f.submit({ ...d, values: { ...d.values, ...bad } })).ok, false);
+  }
+  f.banners = [{ ...banner, company: "Changed" }];
+  assert.equal((await f.submit(d)).ok, false);
+  f.banners = [banner];
+  f.book.unit_number = "7";
+  assert.equal((await f.submit(d)).ok, false);
+  f.book.unit_number = "3";
+  f.book.status = "cancelled";
+  assert.equal((await f.submit(d)).ok, false);
+  f.book.status = "editing";
+  f.admin = { ...actor, organizationId: "other" };
+  assert.equal((await f.actions.loadIGuideSetup(f.book.id)).ok, false);
+  assert.equal(await f.actions.listIGuideTeam(f.book.id), null);
+  assert.equal((await f.submit(d)).ok, false);
+  assert.equal(f.count("create"), 0);
+  assert.equal(f.tables.iguide_jobs.length, 0);
+});
+
+test("Photos bookings can never request a scan permit", async () => {
+  const f = setup();
+  f.job.raw_create_response.pbmPackage = "photos";
+  assert.equal((await f.post("start", { size })).status, 409);
+  assert.equal(f.count("permit"), 0);
+});
+
+test("branding lookup requests only organization banners and team lookup exposes only account hints", async () => {
+  const paths = [];
+  const portal = loadSource(
+    lib + "portal-client.ts",
+    {
+      "./bounded-media": { readProviderBytes: async (r) => new Uint8Array(await r.arrayBuffer()) },
+      "@/lib/integrations/credentials": { getCredential: async () => "fixture" },
+      "@aws-sdk/client-s3": s3,
+    },
+    {
+      AbortSignal,
+      TextDecoder,
+      fetch: async (url) => {
+        const path = new URL(url);
+        paths.push(path.pathname + path.search);
+        if (path.pathname.endsWith("/banners"))
+          return Response.json([
+            {
+              id: "b_user",
+              fullname: "Alex",
+              company: "Team",
+              phones: [{ number: "123" }],
+              social: [{ link: "social.example.invalid" }],
+              emails: ["contact@example.invalid"],
+              settings: { private: "hidden" },
+            },
+          ]);
+        return Response.json([
+          { id: "u_actor", firstname: "Jordan", emailHint: "j***", email: "hidden" },
+        ]);
+      },
+    },
+  );
+  const banners = await portal.listIGuideBanners(actor);
+  const people = await portal.listIGuidePeople(actor);
+  assert.deepEqual(paths, ["/api/v1/banners?filter.org=true", "/api/v1/userinfo/subaccounts"]);
+  assert.equal(banners[0].phones[0], "123");
+  assert.equal(banners[0].social[0], "social.example.invalid");
+  assert.equal(people[0].hint, "j***");
+  assert.doesNotMatch(JSON.stringify({ banners, people }), /hidden/);
 });

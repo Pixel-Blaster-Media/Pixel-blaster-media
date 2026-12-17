@@ -80,7 +80,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
     // Only the newly themed surfaces verified against the release above.
     .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
-    // The two booking upload controls have a separate exact source check above.
+    // The booking upload and setup controls have a separate exact source check above.
     .filter(f => !uploadComponents.includes(f))
     // The editorial catalogue has separate interaction and pricing checks.
     .filter(f => !['Icon','Picker','Masthead','OrderCover'].some(name => f === 'app/book/_editorial/' + name + '.tsx'))

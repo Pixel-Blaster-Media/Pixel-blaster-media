@@ -126,6 +126,8 @@ interface DeliverableRow {
 }
 
 interface IGuideJobRow {
+  package_type: string | null;
+  order_address: string | null;
   iguide_id: string;
   status: string;
   work_order_id: string | null;
@@ -226,7 +228,7 @@ export default async function BookingDetailPage({
         .returns<DeliverableRow[]>(),
       activeTabId === "media" ? supabase
         .from("iguide_jobs")
-        .select("iguide_id, status, work_order_id, default_view_id, match_source")
+        .select("iguide_id, status, work_order_id, default_view_id, match_source, package_type:raw_create_response->>pbmPackage, order_address:raw_create_response->>pbmAddress")
         .eq("booking_id", id)
         .eq("organization_id", admin.organizationId)
         .maybeSingle<IGuideJobRow>() : Promise.resolve({ data: null }),

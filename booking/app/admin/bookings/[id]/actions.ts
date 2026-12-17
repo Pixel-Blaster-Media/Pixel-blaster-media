@@ -1,5 +1,17 @@
 "use server";
 
+import { createHash } from "node:crypto";
+import {
+  addressFor,
+  chooseBanner,
+  defaultForm,
+  formatAddress,
+  preferences,
+  savedDefaults,
+  validateSetup,
+  type Order,
+  type Setup,
+} from "@/lib/integrations/iguide/setup";
 import { BOOKING_QUOTE_CHANGED_MESSAGE } from "@/lib/booking/quote";
 
 import { revalidatePath } from "next/cache";
@@ -60,6 +72,8 @@ import {
 import {
   createIGuide as createIGuideInPortal,
   readStitchOrder,
+  listIGuideBanners,
+  listIGuidePeople,
   listIGuides,
 } from "@/lib/integrations/iguide/portal-client";
 import {
@@ -121,6 +135,8 @@ interface ExistingIGuideBookingRow {
 interface BookingForIGuideCreateRow {
   status: BookingStatus;
   id: string;
+  owner_id: string;
+  lifecycle_version: number;
   organization_id: string;
   property_id: string;
   unit_number: string | null;
@@ -133,6 +149,11 @@ interface BookingForIGuideCreateRow {
     postal_code: string | null;
   } | null;
   profiles: {
+    id: string;
+    organization_id: string;
+    full_name: string | null;
+    phone: string | null;
+    brokerage: string | null;
     email: string;
   } | null;
 }
@@ -1731,49 +1752,140 @@ export async function checkIGuideUpload(
   }
 }
 
-export async function createIGuideForBooking(bookingId: string): Promise<
-  ActionResult & {
-    iguideId?: string;
-    portalId?: string;
-    workOrderId?: string | null;
-  }
-> {
+const setupColumns =
+  "id,status,organization_id,property_id,owner_id,lifecycle_version,unit_number,iguide_id,iguide_portal_id,properties(street_address,city,province,postal_code),profiles(id,organization_id,full_name,email,phone,brokerage)";
+async function readSetupBooking(bookingId: string, organizationId: string) {
+  const { data, error } = await getServiceSupabase()
+    .from("bookings")
+    .select(setupColumns)
+    .eq("id", bookingId)
+    .eq("organization_id", organizationId)
+    .single<BookingForIGuideCreateRow>();
+  if (
+    error ||
+    !data ||
+    !data.properties ||
+    data.status === "cancelled" ||
+    data.iguide_id ||
+    data.iguide_portal_id ||
+    (data.profiles &&
+      (data.owner_id !== data.profiles.id || data.profiles.organization_id !== organizationId))
+  )
+    return null;
+  const address = addressFor(data.properties, data.unit_number);
+  const revision = createHash("sha256")
+    .update(
+      JSON.stringify([
+        organizationId,
+        data.id,
+        data.owner_id,
+        data.property_id,
+        data.lifecycle_version,
+        address,
+        data.profiles?.email,
+      ]),
+    )
+    .digest("hex");
+  return { booking: data, address, revision };
+}
+
+export async function loadIGuideSetup(
+  bookingId: string,
+): Promise<{ ok: true; setup: Setup } | { ok: false; error: string }> {
+  const admin = await requireAdminForBooking(bookingId);
+  const source = admin && (await readSetupBooking(bookingId, admin.organizationId));
+  if (!admin || !source)
+    return {
+      ok: false,
+      error: "This booking is unavailable or already linked. Reload to check its tour.",
+    };
+  const { booking, address, revision } = source;
+  const { organizationId } = admin;
+  const profile = booking.profiles;
+  // Query just the small preset on the most recent opted-in job. Never send the
+  // provider receipt or credentials to a browser, even for an active transfer.
+  const [saved, banners] = await Promise.all([
+    profile
+      ? getServiceSupabase()
+          .from("iguide_jobs")
+          .select("preset:raw_create_response->pbmPreferencesV1")
+          .eq("organization_id", organizationId)
+          .eq("raw_create_response->pbmPreferencesV1->>ownerId", profile.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle<{ preset: unknown }>()
+      : Promise.resolve({ data: null, error: null }),
+    listIGuideBanners({ organizationId }).catch(() => null),
+  ]);
+  const previous = savedDefaults(saved.data?.preset);
+  const email = profile?.email ?? "";
+  const choice = chooseBanner(banners, email, previous);
+  const initial = { ...defaultForm(address), ...previous, bannerId: choice.id };
+  // If the saved choice can't be retrieved, show the access decision explicitly.
+  if (saved.error) initial.protected = true;
+  return {
+    ok: true,
+    setup: {
+      revision,
+      name: profile?.full_name || email || "No realtor assigned",
+      email,
+      brokerage: profile?.brokerage ?? "",
+      phone: profile?.phone ?? "",
+      initial,
+      banners: banners ?? [],
+      branding: choice.reason,
+      preference: saved.error ? "unavailable" : previous ? "saved" : "new",
+      canRemember: !!profile && !saved.error,
+    },
+  };
+}
+
+export async function listIGuideTeam(bookingId: string) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return null;
+  return listIGuidePeople({ organizationId: admin.organizationId }).catch(() => null);
+}
+
+export async function createIGuideForBooking(
+  bookingId: string,
+  order: Order,
+): Promise<ActionResult & { iguideId?: string; portalId?: string; workOrderId?: string | null }> {
   const admin = await requireAdminForBooking(bookingId);
   if (!admin) return { ok: false, error: "Booking not found." };
-
   const service = getServiceSupabase();
-  const { data: booking, error } = await service
-    .from("bookings")
-    .select(
-      "id, status, organization_id, property_id, unit_number, iguide_id, iguide_portal_id, properties(street_address, city, province, postal_code)",
-    )
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId)
-    .single<BookingForIGuideCreateRow>();
-
-  if (error || !booking) return { ok: false, error: "Booking not found." };
-  if (!booking.properties) {
-    return { ok: false, error: "Booking has no property address." };
-  }
-  if (booking.status === "cancelled" || booking.iguide_id || booking.iguide_portal_id) {
+  const source = await readSetupBooking(bookingId, admin.organizationId);
+  if (!source || order?.confirmed !== true || order.revision !== source.revision)
     return {
       ok: false,
-      error: "This booking is cancelled or already linked. Check the existing tour.",
+      error: "Review this booking again. Its address, realtor or link may have changed.",
     };
-  }
-
-  const address = buildIGuideAddress(booking.properties.street_address);
-  if (!address.streetNumber || !address.streetName) {
-    return {
-      ok: false,
-      error: "Couldn't split the street address into a number and street name.",
-    };
+  const { booking } = source;
+  const checked = validateSetup(order.values);
+  if (!checked.ok) return checked;
+  const input = checked.payload;
+  if (order.values.remember && !booking.profiles)
+    return { ok: false, error: "Choose a realtor before saving preferences." };
+  if (input.defaultView?.bannerId) {
+    const banners = await listIGuideBanners({ organizationId: admin.organizationId }).catch(
+      () => null,
+    );
+    const banner = banners?.find((b) => b.id === input.defaultView?.bannerId);
+    if (!banner || JSON.stringify(banner) !== JSON.stringify(order.banner))
+      return {
+        ok: false,
+        error: "Reopen setup to check this banner. It changed or is no longer available.",
+      };
   }
 
   const webhookConfig = await buildIGuideWebhookConfig(admin.organizationId);
   if (!webhookConfig.ok) {
     return { ok: false, error: webhookConfig.error };
   }
+
+  // Operator permissions, banner lookup and hook configuration can take time.
+  const latest = await readSetupBooking(bookingId, admin.organizationId);
+  if (!latest || latest.revision !== source.revision)
+    return { ok: false, error: "Booking changed. Reopen setup and verify the property." };
 
   // The unique booking_id constraint wins before any external effect. A lost
   // create response needs review, never a second tour from a blind retry.
@@ -1794,21 +1906,7 @@ export async function createIGuideForBooking(bookingId: string): Promise<
     };
 
   const result = await createIGuideInPortal(
-    {
-      type: "standard",
-      industry: "residential",
-      applyDefaults: true,
-      address: {
-        country: "CA",
-        provinceState: booking.properties.province ?? "ON",
-        city: booking.properties.city ?? "",
-        postalCode: booking.properties.postal_code ?? "",
-        streetNumber: address.streetNumber,
-        streetName: address.streetName,
-        ...(booking.unit_number ? { unitNumber: booking.unit_number } : {}),
-      },
-      webhooks: webhookConfig.webhooks,
-    },
+    { ...input, webhooks: webhookConfig.webhooks },
     { organizationId: admin.organizationId },
   );
 
@@ -1833,7 +1931,7 @@ export async function createIGuideForBooking(bookingId: string): Promise<
     return {
       ok: false,
       error: rejected
-        ? "iGUIDE rejected the request. Verify the address and API permissions."
+        ? "iGUIDE rejected this setup. Check the address, package, access settings and API permissions."
         : "Creation unconfirmed. Check your iGUIDE portal before trying again.",
     };
   }
@@ -1848,7 +1946,17 @@ export async function createIGuideForBooking(bookingId: string): Promise<
     alias,
     workOrderId,
     defaultViewId,
-    rawCreateResponse: { id, alias, workOrderId, defaultViewId },
+    rawCreateResponse: {
+      id,
+      alias,
+      workOrderId,
+      defaultViewId,
+      pbmPackage: input.type,
+      pbmAddress: formatAddress(order.values.address),
+      ...(order.values.remember
+        ? { pbmPreferencesV1: { ownerId: booking.owner_id, ...preferences(order.values) } }
+        : {}),
+    },
   });
   if (!recorded.ok)
     return {
@@ -1861,6 +1969,8 @@ export async function createIGuideForBooking(bookingId: string): Promise<
     .eq("id", booking.id)
     .eq("organization_id", admin.organizationId)
     .eq("property_id", booking.property_id)
+    .eq("owner_id", booking.owner_id)
+    .eq("lifecycle_version", booking.lifecycle_version)
     .neq("status", "cancelled")
     .is("iguide_portal_id", null)
     .is("iguide_id", null)
@@ -1936,16 +2046,6 @@ function normalizeWebhookSecret(value: string): string {
   } catch {
     return trimmed;
   }
-}
-
-function buildIGuideAddress(streetAddress: string): {
-  streetNumber: string;
-  streetName: string;
-} {
-  const trimmed = streetAddress.trim().replace(/\s+/g, " ");
-  const match = trimmed.match(/^([0-9]+[A-Za-z-]?)\s+(.+)$/);
-  if (!match) return { streetNumber: "", streetName: trimmed };
-  return { streetNumber: match[1], streetName: match[2] };
 }
 
 // ---------------------------------------------------------------------------
