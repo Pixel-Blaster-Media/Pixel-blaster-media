@@ -1,3 +1,4 @@
+import { currentListingRow, listingMedia } from "@/lib/booking/listing-media";
 import VendorInvites from "./VendorInvites";
 import { getVendorInvitePanelData, loadVendorContacts } from "@/lib/booking/vendor-invite-server";
 import Link from "next/link";
@@ -226,7 +227,7 @@ export default async function BookingDetailPage({
         .eq("booking_id", id)
         .order("created_at", { ascending: false })
         .returns<DeliverableRow[]>(),
-      activeTabId === "media" ? supabase
+      ["media","tours","plans"].includes(activeTabId) ? supabase
         .from("iguide_jobs")
         .select("iguide_id, status, work_order_id, default_view_id, match_source, package_type:raw_create_response->>pbmPackage, order_address:raw_create_response->>pbmAddress")
         .eq("booking_id", id)
@@ -242,7 +243,7 @@ export default async function BookingDetailPage({
       providerFlags.then(([, enabled]) => enabled ? listBookingAutoenhanceBatches({ admin, bookingId: id }) : []),
       activeTabId === "details" ? getFullCatalog({ organizationId: admin.organizationId }) : Promise.resolve<Catalog>({ bundles: [], aLaCarte: [], addons: [] }),
       providerFlags,
-      activeTabId === "media" ? hasPortalCredentials({ organizationId: admin.organizationId }) : Promise.resolve(false),
+      activeTabId === "tours" ? hasPortalCredentials({ organizationId: admin.organizationId }) : Promise.resolve(false),
     ]);
 
   if (bookErr || !booking) notFound();
@@ -298,10 +299,14 @@ export default async function BookingDetailPage({
   const meta = BOOKING_STATUSES[booking.status];
   const transitions = nextBookingStatuses(booking.status);
   const visibleDeliverables = (deliverables ?? []).filter(
-    (deliverable) => deliverable.source !== "fotello",
+    (deliverable) => deliverable.source !== "fotello" && currentListingRow(deliverable, booking),
   );
   const readyDeliverables = visibleDeliverables.filter((d) => d.ready_at);
-  const iguidePhotoDownloads = findIGuidePhotoDownloads(visibleDeliverables);
+  const iguidePhotoDownloads = findIGuidePhotoDownloads(readyDeliverables);
+  const listing = listingMedia(readyDeliverables, booking);
+  const linked = Boolean(booking.iguide_portal_id || booking.iguide_id);
+  const packageType =
+    iguideJob?.iguide_id === booking.iguide_portal_id ? iguideJob?.package_type : null;
   const deliveryLinks = buildDeliveryLinks(
     readyDeliverables.map((deliverable) => ({
       id: deliverable.id,
@@ -342,166 +347,199 @@ export default async function BookingDetailPage({
   );
 
   return (
-    <div className="precision-shoot-workspace space-y-6">
+    <div className="precision-shoot-workspace min-w-0 space-y-4">
       {followUpWarning ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {followUpWarning}
         </div>
       ) : query.calendar_sync === "failed" ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-          The booking was saved, but Google Calendar did not sync. Check the
-          Calendar event before the shoot.
+          The booking was saved, but Google Calendar did not sync. Check the Calendar event before
+          the shoot.
         </div>
       ) : null}
-      <div className="flex items-center justify-between">
-        <Link
-          href="/admin/bookings"
-          className="rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-        >
-          ← Bookings
-        </Link>
-        <span
-          className={`precision-job-status rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${meta.pill}`}
-        >
-          {meta.label}
-        </span>
-      </div>
-
-      <header className="precision-shoot-heading rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4 shadow-lg shadow-realtor-text/10 md:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs uppercase tracking-[0.2em] text-realtor-primary">
-              Booking workspace
-            </p>
-            <h1 className="mt-1 text-2xl font-bold text-realtor-text">
-              {property?.street_address ?? "—"}
+      <header className="precision-shoot-heading !pb-0">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            href="/admin/bookings"
+            className="text-sm font-medium text-realtor-muted hover:underline"
+          >
+            ← Bookings
+          </Link>
+          {booking.status !== "cancelled" && (
+            <Link
+              href={`/admin/bookings/${booking.id}?tab=tours`}
+              className="gap-2 text-sm font-semibold text-realtor-primary hover:underline"
+            >
+              <span
+                className={
+                  "h-2 w-2 rounded-full " +
+                  (listing.received ? "bg-emerald-600" : linked ? "bg-amber-500" : "bg-slate-400")
+                }
+                aria-hidden
+              />
+              {listing.received ? "iGUIDE received" : linked ? "iGUIDE linked" : "Set up iGUIDE"}
+            </Link>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 basis-80">
+            <h1 className="font-semibold text-realtor-text !text-[clamp(1.45rem,2.4vw,2.1rem)]">
+              {[
+                property?.street_address,
+                booking.unit_number && "Unit " + booking.unit_number,
+                property?.city,
+              ]
+                .filter(Boolean)
+                .join(", ") || "Booking"}
             </h1>
-            <p className="mt-1 text-sm text-realtor-muted">
-              {[property?.city, property?.postal_code].filter(Boolean).join(" ")}
-              {booking.scheduled_at
-                ? ` · ${formatDateTime(booking.scheduled_at)}`
-                : " · no date set"}
-            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-realtor-muted">
+              <span className="break-all">
+                {profile?.full_name || profile?.email || "No realtor assigned"}
+              </span>
+              <span>
+                {booking.scheduled_at ? formatDateTime(booking.scheduled_at) : "Date not set"}
+              </span>
+              <span className="precision-job-status rounded-full border border-realtor-primary/15 bg-realtor-primary/5 px-3 py-1 text-xs font-semibold text-realtor-primary">
+                {meta.label}
+              </span>
+            </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href={`/admin/bookings/${booking.id}?tab=delivery`}
-              className="tap-target rounded-full bg-realtor-primary px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-realtor-primary/90"
+              className="studio-primary text-sm"
             >
               Review delivery
             </Link>
-            {profile?.phone ? (
-              <a
-                href={`tel:${profile.phone}`}
-                className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+            <details className="relative">
+              <summary
+                aria-label="Booking actions"
+                title="Booking actions"
+                className="studio-secondary min-w-11 cursor-pointer list-none !px-2 font-bold tracking-widest"
               >
-                Call realtor
-              </a>
-            ) : null}
-            {profile?.email ? (
-              <a
-                href={`mailto:${profile.email}`}
-                className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-              >
-                Email
-              </a>
-            ) : null}
-            {fullAddress ? (
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                  fullAddress,
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-              >
-                Map
-              </a>
-            ) : null}
-            {isCancellable(booking.status) ? (
-              <CancelBookingButton bookingId={booking.id} />
-            ) : null}
-            <Link
-              href={`/admin/bookings/${booking.id}?tab=details#reschedule`}
-              className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-            >
-              Reschedule
-            </Link>
-            <Link
-              href="/admin/today"
-              className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-            >
-              Today
-            </Link>
+                •••
+              </summary>
+              <div className="absolute right-0 z-20 mt-2 flex w-44 flex-col gap-1 rounded-xl border border-realtor-primary/15 bg-white p-2 shadow-lg">
+                {profile?.phone ? (
+                  <a
+                    href={`tel:${profile.phone}`}
+                    className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+                  >
+                    Call realtor
+                  </a>
+                ) : null}
+                {profile?.email ? (
+                  <a
+                    href={`mailto:${profile.email}`}
+                    className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+                  >
+                    Email
+                  </a>
+                ) : null}
+                {fullAddress ? (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                      fullAddress,
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+                  >
+                    Map
+                  </a>
+                ) : null}
+                {isCancellable(booking.status) ? (
+                  <CancelBookingButton bookingId={booking.id} />
+                ) : null}
+                <Link
+                  href={`/admin/bookings/${booking.id}?tab=details#reschedule`}
+                  className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+                >
+                  Reschedule
+                </Link>
+                <Link
+                  href="/admin/today"
+                  className="tap-target rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+                >
+                  Today
+                </Link>
+              </div>
+            </details>
           </div>
         </div>
-        <div className="precision-shoot-summary mt-4 grid gap-2 md:grid-cols-3">
-          <SummaryStat label="Ready links" value={`${readyDeliverables.length}`} />
-          <ContactSummary profile={profile} />
-          <ServicesSummary
-            services={booking.services.map(labelForService)}
-            bookingId={booking.id}
-            fullAddress={fullAddress}
-          />
-        </div>
       </header>
-
-      <LifecycleNotices result={notices} />
-      {vendorInvites !== null && <VendorInvites bookingId={booking.id} contacts={vendorContacts ?? []}
-        invites={vendorInvites} canAdd={booking.status !== "cancelled" && Boolean(booking.scheduled_at && booking.scheduled_ends_at)} />}
+      {(notices.error || notices.data?.some((notice) => notice.status === "dead_letter")) &&
+        activeTabId !== "details" && <LifecycleNotices result={notices} />}
       <BookingWorkspaceTabs
         activeTabId={activeTabId}
         baseHref={`/admin/bookings/${booking.id}`}
         media={
-          <>
-            <SectionIntro
-              eyebrow="Media"
-              title="Prepare the finished media"
-              body="Use the primary source, review the files, and prepare one complete delivery."
-            />
-            <MediaWorkflow
-              showScan={!!scanAddress}
-              bookingId={booking.id}
-              incumbent={[
-                ...(iguidePhotoDownloads.mls ? [{category:'photos' as const,label:'iGUIDE MLS photos',source:'iguide' as const,slot:'photos_mls' as const,url:'/api/iguide/download?url='+encodeURIComponent(iguidePhotoDownloads.mls)}] : []),
-                ...(iguidePhotoDownloads.highRes ? [{category:'photos' as const,label:'iGUIDE high-res photos',source:'iguide' as const,slot:'photos_full_res' as const,url:'/api/iguide/download?url='+encodeURIComponent(iguidePhotoDownloads.highRes)}] : []),
-              ]}
-              autoHDREnabled={autoHDREnabled}
-              autoenhanceEnabled={autoenhanceEnabled}
-              hasIGuidePhotos={Boolean(
-                iguidePhotoDownloads.mls || iguidePhotoDownloads.highRes,
-              )}
-              manualUploadEnabled={false}
-              iGuide={
-                <IGuideSection
-                  scanAddress={scanAddress}
-                  fileUpload={process.env.IGUIDE_STITCH_UPLOAD === "true" &&
-                    /^[a-f0-9]{64}$/i.test(process.env.IGUIDE_STITCH_KEY_HEX ?? "")}
-                  cancelled={booking.status==="cancelled"}
-                  bookingId={booking.id}
-                  initialIGuideId={booking.iguide_id}
-                  initialPortalId={booking.iguide_portal_id}
-                  portalApiConfigured={portalApiConfigured}
-                  job={iguideJob ?? null}
-                  initialPhotoDownloads={iguidePhotoDownloads}
-                />
-              }
-              autoenhance={
-                <AutoenhanceSection
-                  bookingId={booking.id}
-                  iguidePortalId={booking.iguide_portal_id}
-                  initialBatches={autoenhanceBatches}
-                />
-              }
-              video={<VideoLinksSection bookingId={booking.id} />}
-              manualLinks={
-                <ManualLinksPanel
-                  bookingId={booking.id}
-                  deliverables={visibleDeliverables}
-                />
-              }
-            />
-          </>
+          <MediaWorkflow
+            key={activeTabId}
+            tab={activeTabId}
+            listing={listing}
+            linked={linked}
+            cancelled={booking.status === "cancelled"}
+            packageType={packageType}
+            bookingId={booking.id}
+            incumbent={[
+              ...(iguidePhotoDownloads.mls
+                ? [
+                    {
+                      category: "photos" as const,
+                      label: "iGUIDE MLS photos",
+                      source: "iguide" as const,
+                      slot: "photos_mls" as const,
+                      url:
+                        "/api/iguide/download?url=" + encodeURIComponent(iguidePhotoDownloads.mls),
+                    },
+                  ]
+                : []),
+              ...(iguidePhotoDownloads.highRes
+                ? [
+                    {
+                      category: "photos" as const,
+                      label: "iGUIDE high-res photos",
+                      source: "iguide" as const,
+                      slot: "photos_full_res" as const,
+                      url:
+                        "/api/iguide/download?url=" +
+                        encodeURIComponent(iguidePhotoDownloads.highRes),
+                    },
+                  ]
+                : []),
+            ]}
+            autoHDREnabled={autoHDREnabled}
+            autoenhanceEnabled={autoenhanceEnabled}
+            iGuide={
+              <IGuideSection
+                scanAddress={scanAddress}
+                fileUpload={
+                  process.env.IGUIDE_STITCH_UPLOAD === "true" &&
+                  /^[a-f0-9]{64}$/i.test(process.env.IGUIDE_STITCH_KEY_HEX ?? "")
+                }
+                cancelled={booking.status === "cancelled"}
+                bookingId={booking.id}
+                initialIGuideId={booking.iguide_id}
+                initialPortalId={booking.iguide_portal_id}
+                portalApiConfigured={portalApiConfigured}
+                job={iguideJob ?? null}
+                initialPhotoDownloads={iguidePhotoDownloads}
+              />
+            }
+            autoenhance={
+              <AutoenhanceSection
+                bookingId={booking.id}
+                iguidePortalId={booking.iguide_portal_id}
+                initialBatches={autoenhanceBatches}
+              />
+            }
+            video={<VideoLinksSection bookingId={booking.id} />}
+            manualLinks={
+              <ManualLinksPanel bookingId={booking.id} deliverables={visibleDeliverables} />
+            }
+          />
         }
         website={
           <>
@@ -514,10 +552,7 @@ export default async function BookingDetailPage({
               bookingId={booking.id}
               initial={listingWebsite ?? null}
               defaults={{
-                slug: buildListingSlug(
-                  property?.street_address ?? "listing",
-                  property?.city ?? "",
-                ),
+                slug: buildListingSlug(property?.street_address ?? "listing", property?.city ?? ""),
                 headline: property?.street_address
                   ? `${property.street_address}${property.city ? `, ${property.city}` : ""}`
                   : "Featured listing",
@@ -544,7 +579,10 @@ export default async function BookingDetailPage({
               deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}
               primaryRecipientEmail={deliveryRoutes?.delivery ?? profile?.email ?? null}
               primaryRecipientName={profile?.full_name ?? null}
-              savedCcEmails={[...(profile?.delivery_cc_emails ?? []), ...(deliveryRoutes?.copies ?? [])]}
+              savedCcEmails={[
+                ...(profile?.delivery_cc_emails ?? []),
+                ...(deliveryRoutes?.copies ?? []),
+              ]}
               adminEmail={admin.email}
             />
             {profile?.internal_notes || profileMemorySummary.length ? (
@@ -557,29 +595,54 @@ export default async function BookingDetailPage({
           </>
         }
         details={
-          <DetailsTab
-            booking={booking}
-            draftScope={admin.userId}
-            privateShootNotes={privateShootNotes}
-            profile={profile}
-            fullAddress={fullAddress}
-            transitions={transitions}
-            catalogItems={catalogItems}
-            selectedCatalogItemIds={selectedCatalogItemIds}
-            invoice={
-              <InvoiceSection
+          <>
+            <div className="precision-shoot-summary mt-4 grid gap-2 md:grid-cols-3">
+              <SummaryStat label="Ready links" value={`${readyDeliverables.length}`} />
+              <ContactSummary profile={profile} />
+              <ServicesSummary
+                services={booking.services.map(labelForService)}
                 bookingId={booking.id}
-                initial={{
-                  id: booking.quickbooks_invoice_id,
-                  number: booking.quickbooks_invoice_number,
-                  url: booking.quickbooks_invoice_url,
-                  status: booking.quickbooks_invoice_status,
-                  totalCents: booking.quickbooks_invoice_total_cents,
-                  syncedAt: booking.quickbooks_invoice_synced_at,
-                }}
+                fullAddress={fullAddress}
               />
-            }
-          />
+            </div>
+
+            <LifecycleNotices result={notices} />
+            {vendorInvites !== null && (
+              <VendorInvites
+                bookingId={booking.id}
+                contacts={vendorContacts ?? []}
+                invites={vendorInvites}
+                canAdd={
+                  booking.status !== "cancelled" &&
+                  Boolean(booking.scheduled_at && booking.scheduled_ends_at)
+                }
+              />
+            )}
+
+            <DetailsTab
+              booking={booking}
+              draftScope={admin.userId}
+              privateShootNotes={privateShootNotes}
+              profile={profile}
+              fullAddress={fullAddress}
+              transitions={transitions}
+              catalogItems={catalogItems}
+              selectedCatalogItemIds={selectedCatalogItemIds}
+              invoice={
+                <InvoiceSection
+                  bookingId={booking.id}
+                  initial={{
+                    id: booking.quickbooks_invoice_id,
+                    number: booking.quickbooks_invoice_number,
+                    url: booking.quickbooks_invoice_url,
+                    status: booking.quickbooks_invoice_status,
+                    totalCents: booking.quickbooks_invoice_total_cents,
+                    syncedAt: booking.quickbooks_invoice_synced_at,
+                  }}
+                />
+              }
+            />
+          </>
         }
       />
     </div>
@@ -588,6 +651,10 @@ export default async function BookingDetailPage({
 
 function parseWorkspaceTab(raw: string | undefined): WorkspaceTabId {
   if (raw === "billing") return "details";
+  if (raw === "info") return "details";
+  if (raw === "virtual-tours") return "tours";
+  if (raw === "floor-plans") return "plans";
+  if (raw === "videos" || raw === "tours" || raw === "plans") return raw;
   return raw === "media" ||
     raw === "website" ||
     raw === "delivery" ||
@@ -638,11 +705,6 @@ function DetailsTab({
 
   return (
     <>
-      <SectionIntro
-        eyebrow="Details"
-        title="Edit and reference"
-        body="Fix the schedule, address, selected services, realtor info, or notes without leaving this booking."
-      />
       <section aria-label="Edit booking">
         <EditBookingForm
           bookingId={booking.id}

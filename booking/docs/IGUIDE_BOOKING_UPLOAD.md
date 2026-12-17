@@ -2,14 +2,30 @@
 
 ## On shoot day
 
-1. In **Admin → Bookings → Media**, choose **Set up iGUIDE**. Check the address, unit, realtor, package and property type. Tap **Review iGUIDE**, then **Create iGUIDE** once. Use this on shoot day because iGUIDE can delete a tour after two weeks without scan data.
+1. Open the listing in **Admin → Bookings → Virtual tours** and choose **Set up iGUIDE**. Check the address, unit, realtor, package and property type. Tap **Review iGUIDE**, then **Create iGUIDE** once. Use this on shoot day because iGUIDE can delete a tour after two weeks without scan data.
 2. In PLANIX, finish or export the project as usual. Turn off the camera after exporting and use reliable Wi-Fi or cellular data. In **Projects**, tap **⋯ → Publish to Portal**. Sign into the same Portal account and select the existing iGUIDE for this property. Verify the address, unit and tour. If the tour is missing, check the account and work order before doing anything else.
-3. Keep the phone awake and PLANIX open until the project moves to **Uploaded**. Return to **Media → Check upload status**. A status check only reads the work order. Allow about ten minutes for a new upload to register.
-4. When iGUIDE publishes, its per-tour `ready` callback identifies the booking. Check the tour, floor plans and any supplied gallery or download links, then add the finished listing photographs in the normal workspace. Existing delivery and visibility rules still apply. A completed job with a delayed notification has a manual **Sync from iGUIDE** option.
+3. Keep the phone awake and PLANIX open until the project moves to **Uploaded**. Return to **Virtual tours → Check upload status**. A status check only reads the work order. Allow about ten minutes for a new upload to register.
+4. When iGUIDE publishes, its per-tour `ready` callback identifies the booking. Check **Virtual tours**, **Floor plans** and **Photos**. Add any missing finished photographs under **Photos → Add photos**. Existing delivery and visibility rules still apply. A completed job with a delayed notification has a manual **Sync from iGUIDE** option.
 
 Already created the iGUIDE in PLANIX? Tap **Choose existing iGUIDE** on an unlinked booking and verify the address and account. Do not create another tour. Selecting an independently created tour saves the link and tries a sync. If publishing is still pending, sync again once the tour is ready. This path does not register a new account-wide notification subscription.
 
 The phone instructions appear for confirmed, shot and editing bookings with an address and a booking-created tour and work order. The direct file option is unnecessary for the PLANIX path. A website cannot pull a scan from inside the camera app.
+
+## Reviewing a release
+
+The booking opens on **Photos**. Its header shows the shoot status separately from the iGUIDE connection. **iGUIDE linked** means the booking has a tour reference. **iGUIDE received** means ready iGUIDE media has been saved. A connected, pending media tab checks the booking about once a minute while visible. The server can receive an authenticated per-tour release even when the browser is closed.
+
+| Section | What to check |
+| --- | --- |
+| Info | Property, realtor, services, appointment, notes, notifications and billing |
+| Photos | Individual gallery images when available. A single cover is labelled as a preview. MLS and high-resolution ZIP buttons appear for supplied packages. Open **Your uploads & approvals** for private JPEGs. |
+| Videos | Add video file or viewing links. Videos stay separate from the iGUIDE tour. |
+| Virtual tours | Review the branded and unbranded tours. Use **Manage iGUIDE & sync again** for an existing release. |
+| Floor plans | Available feet and metres PDFs, plus named floor images when supplied. Change units to see the other set. |
+| Website | Review gallery options and publish the property site separately. |
+| Delivery | Review the links and recipients before sending. |
+
+A release does not send a booking email or publish the property website. Existing iGUIDE direct report preferences and realtor portal visibility still apply. If photos are added to iGUIDE **after** release, use **Sync from iGUIDE**. Photos-only orders and Radix tours do not imply floor plans. A gallery ZIP remains a download and is never automatically unpacked on the phone.
 
 ## Choosing settings
 

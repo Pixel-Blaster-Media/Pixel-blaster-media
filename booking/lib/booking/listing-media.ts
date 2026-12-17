@@ -1,0 +1,140 @@
+import type { Json } from "@/lib/supabase/database.types";
+import { parseIGuideAlias } from "@/lib/integrations/iguide/parse-id";
+import { metadataString, type DeliveryLinkInput } from "./delivery-links";
+
+type ListingRow = DeliveryLinkInput & { ready_at: string | null; thumbnail_url: string | null };
+type Booking = { iguide_portal_id: string | null; iguide_id: string | null };
+export type MediaLink = { url: string; label: string };
+export type PlanUnit = "feet" | "metres";
+export type ListingMedia = ReturnType<typeof listingMedia>;
+
+function object(value: Json | undefined) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+export function currentListingRow(row: ListingRow, booking: Booking) {
+  if (row.source !== "iguide") return true;
+  const meta = object(row.metadata);
+  if (meta.manual_entry === true) return true;
+  if (meta.portal_id && meta.portal_id !== booking.iguide_portal_id) return false;
+  const alias = metadataString(row.metadata, "alias") ?? parseIGuideAlias(row.url);
+  if (booking.iguide_id && alias) return booking.iguide_id === alias;
+  return Boolean(meta.portal_id && meta.portal_id === booking.iguide_portal_id);
+}
+
+function trusted(value: unknown, provider = true) {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (provider && (url.port || !/(^|\.)youriguide\.com$/i.test(url.hostname))) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function add(links: MediaLink[], label: string, url: string | null) {
+  if (url && !links.some((item) => item.url === url)) links.push({ label, url });
+}
+
+// Each tab reads only the assets that were actually supplied. Delivery's
+// legacy convenience links are not evidence that a file exists.
+export function listingMedia(rows: ListingRow[], booking: Booking) {
+  const pictures: MediaLink[] = [],
+    previews: MediaLink[] = [],
+    tours: MediaLink[] = [];
+  const pdfs: MediaLink[] = [],
+    videos: MediaLink[] = [],
+    photoLinks: MediaLink[] = [];
+  const floors: Record<PlanUnit, MediaLink[]> = { feet: [], metres: [] };
+  let cover: string | null = null;
+  let received = false;
+  let packageType: string | null = null;
+  for (const row of rows) {
+    if (!row.ready_at || row.source === "fotello" || !currentListingRow(row, booking)) continue;
+    const meta = object(row.metadata);
+    const label = metadataString(row.metadata, "delivery_label");
+    if (row.source !== "iguide") {
+      const url = trusted(row.url, false);
+      if (row.type === "video" || row.type === "aerial") add(videos, label ?? "Video", url);
+      if (row.type === "photo_gallery") add(photoLinks, label ?? "Photo gallery", url);
+      if (row.type === "virtual_tour") add(tours, label ?? "Virtual tour", url);
+      if (row.type === "floor_plan") add(pdfs, label ?? "Floor plan", url);
+      continue;
+    }
+    if (meta.manual_entry === true) continue;
+    received = true;
+    packageType ??= metadataString(row.metadata, "iguide_type");
+    const asset = (value: unknown) => {
+      const url = trusted(value);
+      return url && (!booking.iguide_id || parseIGuideAlias(url) === booking.iguide_id)
+        ? url
+        : null;
+    };
+    if (row.type === "virtual_tour") {
+      add(tours, "Branded tour", asset(meta.branded_url) ?? asset(row.url));
+      add(tours, "Unbranded tour", asset(meta.unbranded_url));
+      cover = asset(row.thumbnail_url);
+    }
+    if (row.type === "photo_gallery" && Array.isArray(meta.image_urls)) {
+      const gallery = meta.photo_source === "gallery" || meta.source_api === "reso_autofill";
+      for (const value of meta.image_urls) {
+        const url = trusted(value);
+        if (!url || /\.(zip|pdf|mp4)(\?|$)|\/doc\/floor_/i.test(url)) continue;
+        const parsed = new URL(url);
+        if (parsed.hostname === "youriguide.com" && !asset(url)) continue;
+        const file = parsed.pathname.split("/").pop() ?? "";
+        const preview =
+          !gallery && (meta.photo_source === "preview" || /front\.image|embed_preview/i.test(file));
+        if (preview) {
+          if (!/embed_preview/i.test(file)) add(previews, "Gallery preview", asset(url));
+        } else {
+          add(
+            pictures,
+            file.match(/\.(avif|jpe?g|png|webp)$/i) ? file : "Photo " + (pictures.length + 1),
+            url,
+          );
+        }
+      }
+    }
+    if (row.type === "floor_plan") {
+      add(pdfs, "PDF · Feet", asset(meta.pdf_imperial));
+      add(pdfs, "PDF · Metres", asset(meta.pdf_metric));
+      add(pdfs, "Floor plan", asset(meta.floor_url));
+      for (const unit of ["feet", "metres"] as const) {
+        const list = unit === "feet" ? meta.jpg_imperial : meta.jpg_metric;
+        if (!Array.isArray(list)) continue;
+        for (const entry of list) {
+          const floor = object(entry);
+          const url = asset(floor.url);
+          if (!url) continue;
+          const parsed = new URL(url);
+          if (
+            parsed.hostname !== "youriguide.com" ||
+            !/\/doc\/floor_[^/]+\.jpe?g$/i.test(parsed.pathname)
+          )
+            continue;
+          const title = metadataString(floor, "floorName") ?? "Floor " + (floors[unit].length + 1);
+          add(
+            floors[unit],
+            title,
+            "/api/iguide/download?url=" + encodeURIComponent(parsed.origin + parsed.pathname),
+          );
+        }
+      }
+    }
+  }
+  return {
+    photos: pictures.length ? pictures : previews,
+    previewOnly: !pictures.length && previews.length > 0,
+    cover: cover ?? pictures[0]?.url ?? null,
+    pdfs,
+    floors,
+    tours,
+    videos,
+    photoLinks,
+    received,
+    packageType,
+  };
+}

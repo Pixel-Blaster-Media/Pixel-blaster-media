@@ -1,18 +1,25 @@
 import Link from "next/link";
-import FinalsNavigationOwner from '@/components/media/FinalsNavigationOwner';
+import FinalsNavigationOwner from "@/components/media/FinalsNavigationOwner";
 import type { ReactNode } from "react";
 
 export type WorkspaceTabId =
   | "media"
+  | "videos"
+  | "tours"
+  | "plans"
   | "website"
   | "delivery"
   | "details";
 
-interface WorkspaceTab {
-  id: WorkspaceTabId;
-  label: string;
-  content: ReactNode;
-}
+const tabs: { id: WorkspaceTabId; label: string }[] = [
+  { id: "details", label: "Info" },
+  { id: "media", label: "Photos" },
+  { id: "videos", label: "Videos" },
+  { id: "tours", label: "Virtual tours" },
+  { id: "plans", label: "Floor plans" },
+  { id: "website", label: "Website" },
+  { id: "delivery", label: "Delivery" },
+];
 
 export default function BookingWorkspaceTabs({
   activeTabId,
@@ -29,62 +36,30 @@ export default function BookingWorkspaceTabs({
   delivery: ReactNode;
   details: ReactNode;
 }) {
-  const tabs: WorkspaceTab[] = [
-    {
-      id: "media",
-      label: "Media",
-      content: media,
-    },
-    {
-      id: "website",
-      label: "Website",
-      content: website,
-    },
-    {
-      id: "delivery",
-      label: "Delivery",
-      content: delivery,
-    },
-
-    {
-      id: "details",
-      label: "Details",
-      content: details,
-    },
-  ];
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
-
+  const active = tabs.find((tab) => tab.id === activeTabId) ?? tabs[1];
+  const content = { details, media, videos: media, tours: media, plans: media, website, delivery };
   return (
     <FinalsNavigationOwner key={baseHref}>
-    <div className="space-y-4">
-      <div className="precision-shoot-tabs precision-panel rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-2">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {tabs.map((tab) => {
-            const selected = tab.id === activeTab.id;
-            return (
+      <div className="min-w-0 space-y-5">
+        <nav aria-label="Listing sections" className="precision-shoot-tabs precision-panel">
+          <div className="flex flex-wrap !gap-x-4 !gap-y-0 sm:!gap-x-6">
+            {tabs.map((tab) => (
               <Link
                 key={tab.id}
-                href={tab.id === "media" ? baseHref : `${baseHref}?tab=${tab.id}`}
-                className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-left transition sm:shrink sm:whitespace-normal ${
-                  selected
-                    ? "bg-realtor-primary text-white shadow-sm"
-                    : "border border-realtor-primary/15 text-realtor-muted hover:border-realtor-primary/40 hover:bg-realtor-primary/5 hover:text-realtor-primary"
-                }`}
-                aria-current={selected ? "page" : undefined}
+                href={tab.id === "media" ? baseHref : baseHref + "?tab=" + tab.id}
+                prefetch={false}
+                className="flex !min-h-11 !min-w-0 items-center whitespace-nowrap !px-0 !py-2 text-sm font-semibold transition hover:underline sm:text-[15px]"
+                aria-current={tab.id === active.id ? "page" : undefined}
               >
-                <span className="block text-center text-sm font-semibold">
-                  {tab.label}
-                </span>
+                <span>{tab.label}</span>
               </Link>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        </nav>
+        <section aria-label={active.label + " workspace"} className="min-w-0 space-y-4">
+          {content[active.id]}
+        </section>
       </div>
-
-      <section aria-label={`${activeTab.label} workspace`} className="space-y-4">
-        {activeTab.content}
-      </section>
-    </div>
     </FinalsNavigationOwner>
   );
 }

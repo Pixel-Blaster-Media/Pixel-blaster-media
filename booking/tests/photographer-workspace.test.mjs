@@ -7,10 +7,14 @@ const page = readFileSync(new URL("../app/admin/bookings/[id]/page.tsx", import.
 const workflow = readFileSync(new URL("../app/admin/bookings/[id]/MediaWorkflow.tsx", import.meta.url), "utf8");
 const actions = readFileSync(new URL("../app/admin/bookings/[id]/BookingActions.tsx", import.meta.url), "utf8");
 
-test("photographer workspace has four purpose-driven tabs", () => {
+test("photographer workspace groups booking details and separates media tabs", () => {
   assert.match(tabs, /"media"[\s\S]*"website"[\s\S]*"delivery"[\s\S]*"details"/);
   assert.doesNotMatch(tabs, /id:\s*"billing"/);
-  assert.match(tabs, /label:\s*"Website"/);
+  assert.deepEqual([...tabs.matchAll(/label: "([^"]+)"/g)].map(m => m[1]), [
+    "Info", "Photos", "Videos", "Virtual tours", "Floor plans", "Website", "Delivery",
+  ]);
+  assert.match(tabs, /<FinalsNavigationOwner/);
+  assert.match(tabs, /aria-current/);
 });
 
 test("billing is consolidated into Details instead of owning a top-level tab", () => {
@@ -20,15 +24,12 @@ test("billing is consolidated into Details instead of owning a top-level tab", (
   assert.match(page, /raw === "billing"\) return "details"/);
 });
 
-test("Media presents one guided workflow and hides provider controls behind setup", () => {
-  assert.match(workflow, /Upload[\s\S]*Review[\s\S]*Prepare[\s\S]*Ready/);
-  assert.match(workflow, /Planned delivery flow/);
-  assert.doesNotMatch(workflow, /index === 0/);
-  assert.match(workflow, /Primary media source/);
-  assert.match(workflow, /Source connections and fallback/);
-  assert.match(workflow, /Manual photo upload/);
-  assert.match(workflow, /manual\/canonical JPG upload is not enabled in this preview/);
-  assert.match(workflow, /autoenhanceEnabled \? " Autoenhance remains available under source connections\."/);
+test("Photos use the real approval flow, with the other media controls in their own sections", () => {
+  assert.match(workflow, /<ListingGallery[\s\S]*<PhotoFinalsWorkspace bookingId=\{bookingId\} operator incumbent=\{incumbent\}/);
+  assert.match(workflow, /tab === "videos"[\s\S]*\{video\}/);
+  assert.match(workflow, /tab === "plans"[\s\S]*<PlanGallery/);
+  assert.match(workflow, /tab === "tours"[\s\S]*\{iGuide\}/);
+  assert.doesNotMatch(workflow, /Planned delivery flow|Preview only/);
   assert.match(workflow, /autoHDREnabled \? \(/);
   assert.match(workflow, /autoenhanceEnabled \? \(/);
   assert.doesNotMatch(workflow, /type="file"/);

@@ -70,6 +70,8 @@ export async function fetchIGuideRESO(
   try {
     res = await fetch(url, {
       method: "GET",
+      signal: AbortSignal.timeout(6000),
+      redirect: "error",
       headers: { Accept: "application/json" },
       cache: "no-store",
     });

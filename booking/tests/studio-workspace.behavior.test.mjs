@@ -116,14 +116,18 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/integrations/provider-enablement': { isPhotoEditingProviderEnabled: async provider => { calls.push(provider); return true; } },
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },
   };
-  for (const name of ['booking/booking-status', 'booking/delivery-links', 'booking/media-images', 'realtors/memory', 'booking/services', 'integrations/iguide/photo-downloads']) dependencies['@/lib/' + name] = pure(name);
+  for (const name of ['booking/booking-status', 'booking/listing-media', 'booking/delivery-links', 'booking/media-images', 'realtors/memory', 'booking/services', 'integrations/iguide/photo-downloads']) dependencies['@/lib/' + name] = pure(name);
   for (const name of ['BookingActions', 'BookingWorkspaceTabs', 'AutoenhanceSection', 'EditBookingForm', 'IGuideSection', 'InvoiceSection', 'ListingWebsiteSection', 'MediaWorkflow', 'RescheduleBookingForm', 'VideoLinksSection']) dependencies['./' + name] = { default: Empty, DeliveryEmailPanel: Empty, ManualLinksPanel: Empty };
   dependencies['../CancelBookingButton'] = dependencies['../../internal-shoot-notes/InternalShootNotesEditor'] = { default: Empty };
   return { calls, run: tab => loadSource('app/admin/bookings/[id]/page.tsx', dependencies).default({ params: Promise.resolve({ id: 'sample' }), searchParams: Promise.resolve({ tab }) }) };
 }
 for (const [tab, expected] of [
   ['details', ['catalog', 'private-notes']], ['billing', ['catalog', 'private-notes']],
-  ['media', ['iguide_jobs', 'autohdr', 'autoenhance', 'batches', 'portal']],
+  ['media', ['iguide_jobs', 'autohdr', 'autoenhance', 'batches']],
+  ['photos', ['iguide_jobs', 'autohdr', 'autoenhance', 'batches']],
+  ['tours', ['iguide_jobs', 'portal']], ['virtual-tours', ['iguide_jobs', 'portal']],
+  ['videos', []], ['plans', ['iguide_jobs']], ['floor-plans', ['iguide_jobs']],
+  ['info', ['catalog', 'private-notes']],
   ['website', ['listing_websites']], ['delivery', ['service', 'booking_notifications']],
 ]) test(`booking ${tab} loads only its required optional data`, async () => {
   const h = detailHarness(); await h.run(tab);

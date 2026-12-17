@@ -157,7 +157,7 @@ async function refreshIGuideDownloadUrl(
   }
 
   const parsed = candidate ? parseSafeIGuideDownloadUrl(candidate) : null;
-  if (!parsed) return null;
+  if (!parsed || parseIGuideAlias(parsed.toString()) !== booking.iguide_id) return null;
   if (
     accessToken &&
     isPrivateIGuideDocument(parsed) &&
@@ -188,6 +188,16 @@ function matchingAssetUrl(requestedUrl: URL, media: IGuideMediaUrls): string | n
   }
 
   const pathname = requestedUrl.pathname.toLowerCase();
+  if (/\/floor_(?:metric|imperial).*\.jpe?g$/.test(pathname)) {
+    for (const floors of [media.jpgImperial, media.jpgMetric]) {
+      if (!Array.isArray(floors)) continue;
+      for (const floor of floors) {
+        const candidate = floor?.url && parseSafeIGuideDownloadUrl(floor.url);
+        if (candidate && candidate.pathname === requestedUrl.pathname) return candidate.toString();
+      }
+    }
+    return null;
+  }
   if (pathname.includes("floorplan_imperial")) return media.pdfImperial ?? null;
   if (pathname.includes("floorplan_metric")) return media.pdfMetric ?? null;
   return null;
