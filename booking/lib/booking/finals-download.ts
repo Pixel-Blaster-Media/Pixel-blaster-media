@@ -46,7 +46,12 @@ export async function finalsDownload(
   query: URLSearchParams,
   signal: AbortSignal,
 ) {
-  if (state.complete !== true || identity.delivery?.viewOnly !== false) return unavailablePhotos();
+  // A withdrawn release has no public file. Keep the same empty response
+  // as the original download path, before looking up any saved gallery.
+  if (state.complete !== true) {
+    return new Response(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+  if (identity.delivery?.viewOnly !== false) return unavailablePhotos();
   const { layout, copies, store, copyScope, booking } = await snapshot(identity, state, signal);
   // Untouched immutable packages are already in 001.jpg order. Retain their
   // verified streaming path, including support for older release profiles.

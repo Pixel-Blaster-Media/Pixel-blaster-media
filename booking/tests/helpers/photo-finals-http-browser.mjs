@@ -14,6 +14,12 @@ import tailwind from 'tailwindcss';
 import sharp from 'sharp';
 import {packageJobStatus} from '../../lib/media/finals/operator-status.ts';
 import {common} from '../../lib/media/finals/application.ts';
+async function openUploads(page){
+ const uploads=page.locator('details[data-photo-uploads]');
+ await uploads.waitFor();
+ if(!await uploads.evaluate(el=>el.open))await uploads.locator(':scope > summary').click();
+ await page.getByLabel('Upload finished JPEGs',{exact:true}).waitFor();
+}
 // A prior release can still render two disabled photos during a new upload.
 // The generic private-status text also exists before a queued lock is acquired.
 // Neither proves this upload completed: require the actual workspace to be idle.
@@ -48,7 +54,25 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
  const contextStore=new AsyncLocalStorage(),callbackStore=new AsyncLocalStorage(),callbacksByResponse=new WeakMap();
  const scopes=new Map([[scope.bookingId,scope]]);
  const bridgeKey='__TEST_ONLY_PHOTO_FINALS_ROUTE__';
- globalThis[bridgeKey]={contextStore,runtime,scope,schedule:fn=>callbackStore.getStore().push(fn)};
+ // Read the actual booking from the disposable database. Only the role
+ // and the two delivery preferences are supplied by this browser fixture.
+ function sessionDb(){
+  const session=contextStore.getStore();
+  return {from(table){
+   assert.equal(table,'bookings');
+   const q={select(){return q},eq(k,v){filters[k]=v;return q},abortSignal(){return q},
+    async maybeSingle(){
+     if(!session||filters.id!==session.scope.bookingId||filters.organization_id!==session.scope.organizationId)return {data:null,error:null};
+     assert.match(filters.id,/^[a-f0-9-]{36}$/);
+     assert.match(filters.organization_id,/^[a-f0-9-]{36}$/);
+     const row=sql(`select to_jsonb(b) from bookings b where id='${filters.id}' and organization_id='${filters.organization_id}'`);
+     return {data:row?{...JSON.parse(row),realtor_media_access:'download',allow_staging_requests:false}:null,error:null};
+    }};
+   const filters={};
+   return q;
+  }};
+ }
+ globalThis[bridgeKey]={contextStore,runtime,scope,sessionDb,schedule:fn=>callbackStore.getStore().push(fn)};
  const shim=`const b=globalThis.${bridgeKey};`;
  const routeBuild=await build({entryPoints:['app/api/photo-finals/[bookingId]/route.ts'],bundle:true,write:false,metafile:true,platform:'node',packages:'external',format:'esm',plugins:[{name:'test-only-session-and-runtime',setup(build){
   // This legacy browser bridge has no Next invocation; the separate built
@@ -61,7 +85,8 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
   build.onLoad({filter:/^server-only$/,namespace:'test-server-only-marker'},()=>({loader:'js',contents:'export {};'}));
   build.onLoad({filter:/.*/,namespace:'test-after'},()=>({loader:'js',contents:shim+'export const after=fn=>b.schedule(fn);'}));
   build.onResolve({filter:/^@\/lib\/(auth\/current-user|supabase\/server|media\/finals\/production)$/},args=>({path:args.path,namespace:'test-only'}));
-  build.onLoad({filter:/.*/,namespace:'test-only'},args=>({loader:'js',contents:shim+(args.path.endsWith('current-user')?`export async function getCurrentUserResult(){const i=b.contextStore.getStore();return i?{kind:'active',profile:{userId:i.actorId,organizationId:i.scope.organizationId,archivedAt:null,role:i.operator?'admin':'realtor'}}:{kind:'missing'};}`:args.path.endsWith('production')?`export async function createProductionFinalsRuntime(){return b.runtime;}`:`export async function getServerSupabase(){return {from(){const filters={};const q={select(){return q},eq(k,v){filters[k]=v;return q},abortSignal(){return q},async maybeSingle(){const i=b.contextStore.getStore();return {data:i&&filters.id===i.scope.bookingId&&filters.organization_id===i.scope.organizationId?{id:i.scope.bookingId,property_id:i.scope.propertyId,status:'editing'}:null,error:null}}};return q}};}`)}));
+  build.onLoad({filter:/.*/,namespace:'test-only'},args=>({loader:'js',contents:shim+(args.path.endsWith('current-user')?`export async function getCurrentUserResult(){const i=b.contextStore.getStore();return i?{kind:'active',profile:{userId:i.actorId,organizationId:i.scope.organizationId,archivedAt:null,role:i.operator?'admin':'realtor'}}:{kind:'missing'};}`:args.path.endsWith('production')?`export async function createProductionFinalsRuntime(){return b.runtime;}`:`export async function getServerSupabase(){return b.sessionDb();}
+  export function getServiceSupabase(){throw Error('No service database in session fixture');}`)}));
  }}]});
  const routeDirectory=resolve('node_modules/.cache/photo-finals-test-'+randomUUID());await mkdir(routeDirectory,{recursive:true});const routePath=resolve(routeDirectory,'route.mjs');await writeFile(routePath,routeBuild.outputFiles[0].contents);
  const actualRoute=await import(pathToFileURL(routePath).href+'?'+randomUUID());
@@ -73,6 +98,10 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
    const operation=req.method==='POST'?(await request.clone().json()).op:req.method==='PUT'?'put':'';
    if(operation==='intent'&&heldSha&&(await request.clone().json()).sha256===heldSha){markHeld();await hold;}
    if(url.pathname.startsWith('/api/photo-finals/')){httpCount++;response=failRead&&req.method==='GET'?Response.json({error:'Synthetic read error'},{status:503}):await handler(request,url.pathname.split('/').pop());}
+   else if(req.method==='GET' && identify(request) && url.pathname==='/api/bookings/'+scope.bookingId+'/photo-layout')
+    response=Response.json({order:[],hidden:[],revision:null});
+   else if(req.method==='GET' && identify(request) && url.pathname==='/api/bookings/'+scope.bookingId+'/workspace')
+    response=Response.json({rows:[]});
    else if(url.pathname.startsWith('/test-only/upload/')&&req.method==='PUT'){
     const token=url.pathname.split('/').pop(),cap=caps.get(token),identity=identify(request);
     if(!cap||cap.expires<=Date.now()||identity?.actorId!==cap.identity.actorId||request.headers.get('if-none-match')!=='*'||request.headers.get('x-test-sha256')!==cap.job.finals_sha256.slice(2)||request.headers.get('content-type')!=='image/jpeg'){response=new Response(null,{status:403});}
@@ -119,14 +148,15 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
    const context=await browser.newContext({viewport:{width,height:900}});
    await context.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
    const session=[...sessions].find(([,v])=>v.role==='operator')[0];await context.addCookies([{name:'session',value:session,url:origin}]);
-   const page=await context.newPage();page.on('response',r=>{if(r.status()>=400)failedRequests.push({url:new URL(r.url()).pathname,status:r.status()});});
-   await page.goto(origin);await page.getByLabel('Upload finished JPEGs',{exact:true}).waitFor();
+   const page=await context.newPage();
+   page.on('response',r=>{if(r.status()>=400)failedRequests.push({url:new URL(r.url()).pathname,status:r.status()});});
+   await page.goto(origin);await openUploads(page);
    const buffers=await Promise.all([0,1].map(n=>sharp({create:{width:300,height:150,channels:3,background:{r:width%255,g:n*90+20,b:width%121}}}).jpeg().toBuffer()));
    const files=buffers.map((buffer,n)=>({name:`synthetic-${width}-${n}.jpg`,mimeType:'image/jpeg',buffer}));
    failOnce=width===320?'intent':width===390?'complete':width===768?'put':'';
    if(width===768)heldSha=createHash('sha256').update(buffers[1]).digest('hex');
    await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);
-   if(width===320||width===390){await page.getByText('Photo finals could not be confirmed.',{exact:false}).waitFor();await page.reload();await page.getByLabel('Upload finished JPEGs',{exact:true}).waitFor();await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);}
+   if(width===320||width===390){await page.getByText('Photo finals could not be confirmed.',{exact:false}).waitFor();await page.reload();await openUploads(page);await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);}
    if(width===768){
     // Stop the second file before intent creation, AFTER the first is accepted.
     // This makes stale prior-release DOM deterministic rather than CPU-dependent.
@@ -144,10 +174,10 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
    }else{
     await waitForAcceptedUploads(page);
    }
-   await page.reload();await page.getByLabel('Upload finished JPEGs',{exact:true}).waitFor();await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);
+   await page.reload();await openUploads(page);await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);
    await waitForAcceptedUploads(page);
    if(width===320){
-    await page.evaluate(()=>localStorage.clear());const tab=await context.newPage();await tab.goto(origin);await tab.getByLabel('Upload finished JPEGs',{exact:true}).waitFor();
+    await page.evaluate(()=>localStorage.clear());const tab=await context.newPage();await tab.goto(origin);await openUploads(tab);
     // Hold the real Web Lock: both tabs retain the generic private message
     // while their uploads are queued. Waiting for that text alone is premature.
     await tab.evaluate(async bookingId=>{
@@ -168,6 +198,7 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
      await waiting;
     }finally{await tab.evaluate(()=>window.__releaseTestUploadLock());}
     await tab.close();
+    await page.getByText('Upload recovery',{exact:true}).click();
     await page.getByRole('button',{name:'Check retained uploads',exact:true}).click();await page.getByText('Authorized inventory: 2 retained uploads, 0 incomplete, 0 expired.',{exact:false}).waitFor();
    }
    const latest=JSON.parse(sql(`select to_jsonb(b) from media_batches b where booking_id='${scope.bookingId}' order by created_at desc,id desc limit 1`));
@@ -202,8 +233,8 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
    const metrics=await page.evaluate(()=>({innerWidth,client:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));assert.deepEqual(metrics,{innerWidth:width,client:width,scroll:width});
    await page.getByRole('button',{name:'Enlarge photo 1',exact:true}).click();
    const dialog=page.getByRole('dialog',{name:'Photo preview',exact:true});await dialog.waitFor();
-   await page.keyboard.press('ArrowRight');await dialog.getByRole('img',{name:'Approved photo 2',exact:true}).waitFor();
-   await page.keyboard.press('Home');await dialog.getByRole('img',{name:'Approved photo 1',exact:true}).waitFor();
+   await page.keyboard.press('ArrowRight');await dialog.getByRole('img',{name:'Photo 2',exact:true}).waitFor();
+   await page.keyboard.press('Home');await dialog.getByRole('img',{name:'Photo 1',exact:true}).waitFor();
    const box=await dialog.boundingBox();assert.ok(box.x>=0&&box.y>=0&&box.x+box.width<=width&&box.y+box.height<=900);
    await page.screenshot({path:out+`/gallery-${width}.png`});
    for(let n=0;n<8;n++){await page.keyboard.press('Tab');assert.equal(await dialog.evaluate(d=>d.contains(document.activeElement)),true);}
@@ -223,6 +254,8 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
   sql(`update gallery_releases set state='withdrawn',withdrawn_at=now() where id='${before.gallery.releaseId}'`);
   assert.equal((await request('realtor')).status,200);assert.equal((await (await request('realtor')).json()).gallery,null);
   const denied=await fetch(origin+download,{headers:{cookie:'session='+[...sessions].find(([,v])=>v.role==='realtor')[0]}});assert.equal(denied.status,404);
+  assert.equal(denied.headers.get('cache-control'),'private, no-store');
+  assert.equal((await denied.arrayBuffer()).byteLength,0);
   const second={...scope,bookingId:randomUUID(),propertyId:randomUUID()};scopes.set(second.bookingId,second);env.PHOTO_FINALS_ALLOWED_SCOPES=JSON.stringify([scope,second]);
   sql(`insert into properties(id,organization_id,owner_id,street_address) values ('${second.propertyId}','${scope.organizationId}','${realtor}','Synthetic property B');insert into bookings(id,organization_id,property_id,owner_id,status) values ('${second.bookingId}','${scope.organizationId}','${second.propertyId}','${realtor}','editing')`);
   const secondBytes=await sharp({create:{width:31,height:27,channels:3,background:'#14789a'}}).jpeg().toBuffer();
