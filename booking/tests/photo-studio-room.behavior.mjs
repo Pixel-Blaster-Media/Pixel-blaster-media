@@ -53,7 +53,7 @@ function setup(preset={}) {
   return {state, start, run, reference, copies};
 }
 
-test("all 52 room and style pairs retain their safeguards, approval and reference across angles",async()=>{
+test("all 156 room and style pairs retain their safeguards, approval and reference across angles",async()=>{
   const checks={
     "Living room": /fireplace clearances/,
     "Bedroom": /access to closets and exits/,
@@ -70,12 +70,17 @@ test("all 52 room and style pairs retain their safeguards, approval and referenc
     "Luxury primary bedroom": /access to closets and the ensuite/,
   };
   assert.deepEqual([...options.ROOM_TYPES],Object.keys(checks));
-  assert.deepEqual([...options.PHOTO_STUDIO_STYLES],["Warm modern","Scandinavian","Contemporary","Traditional"]);
+  assert.deepEqual([...options.PHOTO_STUDIO_STYLES],[
+    "Warm modern","Scandinavian","Contemporary","Traditional","Modern luxury","Mid-century modern",
+    "Coastal","Japandi","Modern farmhouse","Industrial","Bohemian","Art Deco",
+  ]);
+  assert.equal(new Set(options.PHOTO_STUDIO_STYLES.map(s=>options.STYLE_DETAILS[s].description)).size,12);
   for(const room of options.ROOM_TYPES)for(const style of options.PHOTO_STUDIO_STYLES){
     const {reference,run,state}=setup({room,style,ids:ids.slice(0,3)});
     const match=await reference();
     const other=room==="Kitchen"?"Home gym":"Kitchen";
     assert.equal((await run({...match,room:other})).status,409);
+    assert.equal((await run({...match,style:style==="Industrial"?"Coastal":"Industrial"})).status,409);
     assert.equal(state.spent,1);
     for(const imageId of match.ids.slice(1)){
       const result=await run({...match,imageId});
@@ -88,8 +93,10 @@ test("all 52 room and style pairs retain their safeguards, approval and referenc
       assert.ok(call.prompt.includes(room.toLowerCase()));
       assert.ok(call.prompt.includes(style));
       assert.equal(call.prompt.includes(options.ROOM_DESCRIPTIONS[room]),i===0);
+      assert.equal(call.prompt.includes(options.STYLE_DETAILS[style].description),i===0);
       if(i){
         assert.match(call.prompt,/Do not introduce new items/);
+        assert.match(call.prompt,/exact silhouettes, fabrics and colours/);
         assert.deepEqual(call.reference,Buffer.from(match.referenceJpeg,"base64"));
       }
     }

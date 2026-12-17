@@ -218,10 +218,17 @@ test("staging uses one selected room, blocks unreviewed or misaligned copies and
     await act(async()=>view.root.findAllByType("select")[0].props.onChange({target:{value:"Home office"}}));
     assert.equal(check().props.checked,false);
     await confirm();
+    const styles=view.root.findAllByType("select")[1];
+    assert.equal(styles.findAllByType("option").length,12);
+    await act(async()=>styles.props.onChange({target:{value:"Art Deco"}}));
+    assert.equal(check().props.checked,false);
+    assert.equal(button("Generate preview · 1 credit").props.disabled,true);
+    assert.equal(calls.length,0);
+    await confirm();
     await act(async()=>{const generate=button("Generate preview · 1 credit");generate.props.onClick();generate.props.onClick();});
     assert.equal(calls.length,1);
     const submitted=JSON.parse(calls[0].options.body);
-    assert.deepEqual(submitted,{mode:"stage",room:"Home office",style:"Warm modern",source:{bookingId,imageId},confirmed:true,instruction:""});
+    assert.deepEqual(submitted,{mode:"stage",room:"Home office",style:"Art Deco",source:{bookingId,imageId},confirmed:true,instruction:""});
     assert.ok(calls[0].options.headers["X-Listing-Studio-Request"]);
     assert.equal(check().props.disabled,true);
     await load("AI-edited property photo preview",1600,900);
@@ -295,8 +302,12 @@ test("actual gallery limits selection, blocks bad framing, and keeps approved wo
     await change(reference,items[3].id);
     await change(view.root.findByProps({type:"checkbox"}),true);
     assert.equal(button("Stage first").props.disabled,false);
+    await change(style,"Japandi");
+    assert.equal(button("Stage first").props.disabled,true);
+    assert.equal(calls.length,0);
+    await change(view.root.findByProps({type:"checkbox"}),true);
     await act(async()=>{const first=button("Stage first");await Promise.all([first.props.onClick(),first.props.onClick()])});
-    assert.equal(calls.length,1);assert.equal(calls[0].room,"Bedroom");assert.equal(calls[0].style,"Scandinavian");
+    assert.equal(calls.length,1);assert.equal(calls[0].room,"Bedroom");assert.equal(calls[0].style,"Japandi");
     assert.equal(calls[0].imageId,items[3].id);
     assert.equal(calls[0].path,"/api/portal/photo-studio/"+propertyId+"/room");
     await load("Original photo 4");await load("Virtually staged photo 4",1200,700);
@@ -314,6 +325,7 @@ test("actual gallery limits selection, blocks bad framing, and keeps approved wo
     assert.equal(calls.length,5);
     assert.equal(new Set(calls.map(c=>c.imageId)).size,5);
     for(const c of calls.slice(1)){
+      assert.equal(c.style,"Japandi");
       assert.equal(c.referenceJpeg,Buffer.from([255,216,255,1,255,217]).toString("base64"));
       assert.equal(c.receipt,"signed1");assert.equal(c.reviewed,true);
     }

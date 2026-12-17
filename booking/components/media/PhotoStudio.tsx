@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
 
 import {useEffect, useRef, useState} from "react";
-import {PHOTO_STUDIO_STYLES as styles, ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample} from "../../lib/media/photo-studio/options";
+import {PHOTO_STUDIO_STYLES as styles, ROOM_DESCRIPTIONS, ROOM_TYPES, STYLE_DETAILS, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
 import {ArrowLeftRight, Check, Download, GalleryHorizontalEnd, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 
 const MAX_JPEG = 3_000_000;
@@ -70,6 +70,26 @@ function MatchedAngleReview({originalUrl, matchedUrl, busy}: {originalUrl: strin
   </section>;
 }
 
+export function FurnishingStylePicker({value, choose, className}: {
+  value: Style; choose: (next: Style) => void; className: string;
+}) {
+  const {colours, description} = STYLE_DETAILS[value];
+  return <div className="space-y-1.5">
+    <label className="block space-y-1.5 text-sm font-medium">
+      <span>Furnishing style</span>
+      <select className={className} value={value} onChange={e => choose(e.target.value as Style)}>
+        {styles.map(name => <option key={name}>{name}</option>)}
+      </select>
+    </label>
+    <p aria-live="polite" className="flex items-start gap-2 text-sm leading-5 text-realtor-muted">
+      <span aria-hidden="true" className="mt-0.5 flex shrink-0 gap-0.5">
+        {colours.map(colour => <span key={colour} style={{backgroundColor: colour}} className="h-4 w-4 rounded-full border border-black/10"/>)}
+      </span>
+      {description}
+    </p>
+  </div>;
+}
+
 export default function PhotoStudio(props: StudioProps) {
   return <Studio key={props.propertyId + ":" + (props.bookingId ?? "") + ":" + (props.initialGalleryImageId ?? "")} {...props}/>;
 }
@@ -92,7 +112,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
   const [roomLayout, setRoomLayout] = useState("");
   const [mode, setMode] = useState<Mode>(presetsOnly ? "stage" : "declutter");
   const [room, setRoom] = useState<Room>(fixturePreview && example ? example.room : "Living room");
-  const [style, setStyle] = useState<(typeof styles)[number]>(styles[0]);
+  const [style, setStyle] = useState<Style>(fixturePreview && example ? example.style : styles[0]);
   const [instruction, setInstruction] = useState("");
   const [confirmed, setConfirmed] = useState(Boolean(presetsOnly && fixturePreview));
   const [reviewedUrl, setReviewedUrl] = useState<string | null>(null);
@@ -175,7 +195,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
       const source = angle.kind === "gallery" ? {bookingId, imageId:angle.imageId} : {jpeg:await toBase64(angle.file)};
       const response = await fetch("/api/portal/photo-studio/" + propertyId, {
         method: "POST", headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({source, mode:"stage", style:styles[0], instruction:"", confirmed:true, referenceJpeg:await toBase64(result.file), roomLayout:roomLayout.trim()}),
+        body: JSON.stringify({source, mode:"stage", style, instruction:"", confirmed:true, referenceJpeg:await toBase64(result.file), roomLayout:roomLayout.trim()}),
         cache:"no-store", signal:controller.signal,
       });
       if (!response.ok) {
@@ -360,14 +380,13 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
                 </select>
               </label>
               <p aria-live="polite" className="text-sm leading-5 text-realtor-muted">{ROOM_DESCRIPTIONS[room]}</p>
-              {!fixturePreview && <label className="block space-y-1.5 text-sm font-medium"><span>Furnishing style</span>
-                <select className={picker} value={style} onChange={e=>{setStyle(e.target.value as typeof style);setConfirmed(false);}}>
-                  {styles.map(name=><option key={name}>{name}</option>)}
-                </select>
-              </label>}
+              {(!fixturePreview || example) && <FurnishingStylePicker className={picker} value={style} choose={next => {
+                if (fixturePreview && example) example.chooseStyle(next);
+                else {setStyle(next); setConfirmed(false);}
+              }}/>}
             </> : <p className="text-sm">Remove movable clutter and personal items. Keep furniture, fixtures and signs of wear.</p>}
           </fieldset>
-          {fixturePreview ? <p className="text-sm leading-5 text-realtor-muted">This example uses a pre-rendered edit in the Warm modern style. You can compare, save and download it without using credits.</p> :
+          {fixturePreview ? <p className="text-sm leading-5 text-realtor-muted">This {style} example is pre-rendered. You can compare, save and download it without using credits.</p> :
           <label className="flex items-start gap-2.5 text-sm leading-5">
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
@@ -453,11 +472,10 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
             <button key={value} type="button" className={button + (mode === value ? " bg-realtor-primary/15" : "")} aria-pressed={mode === value} onClick={() => setMode(value)}>{label}</button>
           ))}
         </div>
-        {mode === "stage" && <label className="block max-w-sm text-sm font-medium text-realtor-text">Furnishing style
-          <select className="mt-1 block min-h-11 w-full rounded-xl border border-realtor-primary/20 bg-realtor-surface-muted px-3" value={style} onChange={e => setStyle(e.target.value as typeof style)}>
-            {styles.map(s => <option key={s}>{s}</option>)}
-          </select>
-        </label>}
+        {mode === "stage" && <div className="max-w-sm">
+          <FurnishingStylePicker value={style} choose={next => {setStyle(next); setConfirmed(false);}}
+            className="mt-1 block min-h-11 w-full rounded-xl border border-realtor-primary/20 bg-realtor-surface-muted px-3"/>
+        </div>}
         {mode === "twilight" && <p className="text-sm text-realtor-muted">Exterior photos only. Changes the time of day, not the property.</p>}
         {!presetsOnly && <label className="block text-sm font-medium text-realtor-text">{canRefine ? "Refine your edit" : mode === "custom" ? "What should change?" : "Anything specific? (optional)"}
           <textarea maxLength={500} rows={3} value={instruction} onChange={e => setInstruction(e.target.value)} placeholder={mode === "twilight" ? "A soft blue-hour sky." : canRefine ? "Actually, leave the plant." : "Remove the boxes by the door. Leave everything else alone."}

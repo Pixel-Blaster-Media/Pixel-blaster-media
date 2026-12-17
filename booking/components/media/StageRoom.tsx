@@ -2,7 +2,8 @@
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeftRight, Check, CheckCircle2, Download, Images, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
-import {PHOTO_STUDIO_STYLES, ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
+import {ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
+import {FurnishingStylePicker} from "./PhotoStudio";
 import {saveRoomPhoto, stageAngle, type RoomPhoto, type RoomPlan, type RoomResult} from "../../lib/media/photo-studio/room-client";
 
 type Props = {
@@ -27,7 +28,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
   const root = sample ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
   const [ids, setIds] = useState<string[]>(() => sample ? items.slice(0, 3).map(i => i.id) : []);
   const [room, setRoom] = useState<Room>(sample && example ? example.room : "Living room");
-  const [style, setStyle] = useState<Style>("Warm modern");
+  const [style, setStyle] = useState<Style>(sample && example ? example.style : "Warm modern");
   const [consent, setConsent] = useState(!!sample);
   const [plan, setPlan] = useState<RoomPlan>();
   const [results, setResults] = useState<Record<string, RoomResult>>({});
@@ -248,11 +249,10 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
           </label>
           <p aria-live="polite" className={small}>{ROOM_DESCRIPTIONS[room]}</p>
         </div>
-        {!sample && <label className="block text-sm font-medium">Style
-          <select className={select} value={style} onChange={e => { setStyle(e.target.value as Style); setConsent(false); }}>
-            {PHOTO_STUDIO_STYLES.map(name => <option key={name}>{name}</option>)}
-          </select>
-        </label>}
+        {(!sample || example) && <FurnishingStylePicker className={select} value={style} choose={next => {
+          if (sample && example) example.chooseStyle(next);
+          else { setStyle(next); setConsent(false); }
+        }}/>}
         <label className="block text-sm font-medium">Reference photo
           <select className={select} disabled={!first} value={first || ""} onChange={e => {
             const id = e.target.value;
@@ -312,7 +312,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
         </div>}
         <button type="button" onClick={clear} className="inline-flex min-h-10 items-center gap-2 text-sm text-stone-700 underline"><RotateCcw size={14}/>Start over</button>
       </>}
-      {sample && <p className="text-xs leading-5 text-stone-600">This free demo uses {items.length} pre-rendered views in the Warm modern style. No credits are spent.</p>}
+      {sample && <p className="text-xs leading-5 text-stone-600">This free demo uses {items.length} pre-rendered views in the {style} style. No credits are spent.</p>}
     </div>
   </section>;
 }

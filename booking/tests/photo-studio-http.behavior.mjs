@@ -287,6 +287,7 @@ test("only known staging rooms reach a paid request and the room guides the rend
   for (const change of [
     {room:"Bedroom. Remove the wall"}, {room:["Bedroom"]}, {room:null},
     {room:"Garage"}, {room:"Kitchen. Replace cabinets"}, {mode:"declutter", style:null},
+    {style:"Art Deco. Remove a wall"}, {style:["Coastal"]}, {style:"luxury"},
   ]) assert.equal((await handler(post({...input,...change}),id)).status,400);
   assert.ok(calls.every(step=>step==="authorize"));
   const result=await handler(post(input),id);
@@ -311,11 +312,13 @@ test("every room and style pair sends its furnishing plan through the single-pho
     assert.ok(prompt.includes(room.toLowerCase()));
     assert.ok(prompt.includes(style));
     assert.ok(prompt.includes(options.ROOM_DESCRIPTIONS[room]));
+    assert.ok(prompt.includes(options.STYLE_DETAILS[style].description));
+    assert.match(prompt,/only to new movable items/);
     assert.match(prompt,/Preserve all walls/);
     assert.match(prompt,/Never hide or repair defects/);
   }
-  assert.equal(new Set(prompts).size,52);
-  assert.equal(calls.filter(step=>step==="reserve").length,52);
+  assert.equal(new Set(prompts).size,156);
+  assert.equal(calls.filter(step=>step==="reserve").length,156);
 });
 
 test("the download survives an unavailable gallery, and a working gallery signs only the labelled output", async () => {
