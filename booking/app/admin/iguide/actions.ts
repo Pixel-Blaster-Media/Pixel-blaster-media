@@ -35,6 +35,7 @@ export async function linkIGuideWebhookEvent(
   formData: FormData,
 ): Promise<{ ok: boolean; error?: string }> {
   const admin = await requireAdmin();
+  if (process.env.ENABLE_IGUIDE_REVIEW !== "1") return { ok: false, error: "Event review is disabled." };
 
   const eventId = String(formData.get("event_id") ?? "");
   const bookingId = String(formData.get("booking_id") ?? "");
@@ -126,6 +127,7 @@ export async function ignoreIGuideWebhookEvent(
   formData: FormData,
 ): Promise<{ ok: boolean; error?: string }> {
   const admin = await requireAdmin();
+  if (process.env.ENABLE_IGUIDE_REVIEW !== "1") return { ok: false, error: "Event review is disabled." };
 
   const eventId = String(formData.get("event_id") ?? "");
   if (!eventId) return { ok: false, error: "Missing iGUIDE event." };
@@ -150,6 +152,7 @@ export async function ignoreIGuideWebhookEvents(
   formData: FormData,
 ): Promise<void> {
   const admin = await requireAdmin();
+  if (process.env.ENABLE_IGUIDE_REVIEW !== "1") return;
 
   const eventIds = formData
     .getAll("event_id")
@@ -176,6 +179,7 @@ export async function linkManualIGuideToBooking(
   formData: FormData,
 ): Promise<void> {
   const admin = await requireAdmin();
+  if (process.env.ENABLE_IGUIDE_REVIEW !== "1") return;
 
   const bookingId = String(formData.get("booking_id") ?? "");
   const pasted = String(formData.get("iguide_ref") ?? "").trim();

@@ -13,13 +13,23 @@ export function mediaSignal(milliseconds: number): AbortSignal {
 }
 
 /** One signal must cover both fetch and body. Never trust Content-Length alone. */
-export async function readProviderBytes(response: Response, options: { maxBytes: number; signal: AbortSignal }): Promise<Uint8Array<ArrayBuffer>> {
+export async function readProviderBytes(response: Response, options: {
+  maxBytes: number;
+  signal: AbortSignal;
+  /** Only for JSON returned by fetch, whose stream is already decompressed. */
+  decodedJson?: boolean;
+}): Promise<Uint8Array<ArrayBuffer>> {
   const { maxBytes, signal } = options;
   const fail = (message: string): never => { void response.body?.cancel().catch(() => {}); throw new Error(message); };
   if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) return fail("Invalid media size limit.");
   const length = response.headers.get("content-length");
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return fail("Media size limit exceeded.");
-  if (response.headers.get("content-encoding") && response.headers.get("content-encoding") !== "identity") return fail("Unsupported media encoding.");
+  const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
+  const encoded = !!encoding && encoding !== "identity";
+  if (encoded && !(options.decodedJson && /^(gzip|br|deflate)$/.test(encoding) &&
+      /^application\/(?:[\w.+-]+\+)?json(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""))) {
+    return fail("Unsupported media encoding.");
+  }
   if (!response.body) return fail("Empty media body.");
   const reader = response.body.getReader();
   let rejectAbort: (reason: Error) => void = () => {};
@@ -38,7 +48,9 @@ export async function readProviderBytes(response: Response, options: { maxBytes:
       chunks.push(value);
     }
     if (!size) throw new Error("Empty media body.");
-    if (length !== null && Number(length) !== size) throw new Error("Media size mismatch.");
+    // With compression the advertised length counts wire bytes. The streaming
+    // limit above always applies to the actual bytes returned by fetch.
+    if (!encoded && length !== null && Number(length) !== size) throw new Error("Media size mismatch.");
     const bytes = new Uint8Array(size);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }

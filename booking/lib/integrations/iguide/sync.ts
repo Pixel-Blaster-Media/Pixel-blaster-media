@@ -20,6 +20,7 @@ import {
 import { isIGuidePhotoZipUrl, type IGuidePhotoZipKind } from "./photo-downloads";
 import {
   getAssetUrls,
+  getPublishedAlias,
   hasPortalCredentials,
   type IGuideMediaUrls,
   type IGuideReadyEvent,
@@ -38,6 +39,9 @@ export interface SyncIGuideResult {
   /** Number of deliverables created or refreshed. */
   upserts: number;
   error?: string;
+  /** Safe, actionable errors only. Provider messages may contain signed URLs. */
+  guidance?: string;
+  alias?: string;
   /** Useful surface in admin UI when sync ran successfully. */
   address?: string;
   /** Portal ID we discovered during sync (if the booking only knew the alias). */
@@ -87,9 +91,8 @@ interface ReadyEventMatch {
  *   1. If the booking has an `iguide_portal_id` (set by a prior webhook
  *      delivery), use the authenticated Portal API. That's the richest
  *      source and keeps us on supported endpoints.
- *   2. Otherwise fall back to the public RESO autofill endpoint keyed by
- *      the alias slug. Works without credentials — used for tours that
- *      were pasted in manually before we ever saw a webhook for them.
+ *   2. The viewer.data API provides individual gallery photos and can
+ *      also refresh a published tour saved by alias before the webhook.
  *
  * Idempotent — the (source, external_id) unique index dedupes re-syncs.
  */
@@ -98,7 +101,7 @@ export async function syncIGuideForBooking(
   scope?: { organizationId?: string },
 ): Promise<SyncIGuideResult> {
   const organizationId = resolveOrganizationId(booking, scope);
-  const alias = booking.iguide_id?.trim() || null;
+  let alias = booking.iguide_id?.trim() || null;
   const portalId = booking.iguide_portal_id?.trim() || null;
 
   if (!alias && !portalId) {
@@ -109,10 +112,11 @@ export async function syncIGuideForBooking(
     };
   }
 
+  let portalGuidance: string | undefined;
   // Prefer the Portal API when we have the portal id + credentials.
   if (portalId && (await hasPortalCredentials({ organizationId }))) {
     const res = await getAssetUrls(portalId, { organizationId });
-    if (res.ok && res.data) {
+    if (res.ok && res.data && deriveAliasFromMedia(pickPreferredLanguage(res.data.languages))) {
       return persistFromAssetUrls({
         booking,
         organizationId,
@@ -121,39 +125,36 @@ export async function syncIGuideForBooking(
         data: res.data,
       });
     }
-    // Portal API failed — log and fall through to RESO if we have an alias.
-    console.warn(
-      `[iguide.sync] Portal API asset-urls failed for ${portalId}: ${res.error}. Falling back to RESO.`,
-    );
-    if (!alias) {
-      return {
-        ok: false,
-        upserts: 0,
-        error:
-          "iGUIDE accepted the Portal ID, but the API could not read this tour's asset links. Paste the public youriguide.com tour URL too, then sync again.",
-      };
+    console.warn("[iguide.sync] Portal media request failed", { status: res.status, hasAlias: Boolean(alias) });
+    portalGuidance =
+      res.status === 401 || res.status === 403
+        ? "iGUIDE denied access to the tour. Check the connected account and its iguide.read permission in Settings."
+        : res.status === 404
+          ? "iGUIDE couldn’t find that tour. Check the linked job and confirm it has been released."
+          : res.status === 429
+            ? "iGUIDE is busy. Wait a minute, then sync again."
+            : "Couldn’t read the media links. Check that the iGUIDE is released, then try Sync again.";
+    // A Portal-only booking can recover via the single-job endpoint if the
+    // asset response was incomplete. Never guess a tour from an address.
+    if (!alias && (res.status === 0 || res.status === 200 || res.status === 204 || res.status >= 500)) {
+      alias = await getPublishedAlias(portalId, { organizationId });
     }
+    if (!alias) return { ok: false, upserts: 0, error: portalGuidance, guidance: portalGuidance };
   }
 
-  // Fallback: public RESO autofill keyed by alias.
   if (!alias) {
-    return {
-      ok: false,
-      upserts: 0,
-      error:
-        "This booking only has an iGUIDE Portal ID. Paste the public youriguide.com tour URL so the app has a fallback link to sync.",
-    };
+    const guidance = "Connect iGUIDE in Settings, or save the published tour link on the shoot.";
+    return { ok: false, upserts: 0, error: guidance, guidance };
   }
-  const fetched = await fetchIGuideRESO(alias);
+  const fetched = await fetchIGuideRESO(alias, { organizationId });
   if (!fetched.ok || !fetched.data) {
-    return {
-      ok: false,
-      upserts: 0,
-      error: fetched.error ?? `iGuide fetch failed (${fetched.status}).`,
-    };
+    const guidance = fetched.status === 401 || fetched.status === 403
+      ? "Check the iGUIDE token’s viewer.data permission in Settings and confirm this tour is published."
+      : portalGuidance ?? "Check that the tour link is published, then sync again.";
+    return { ok: false, upserts: 0, error: guidance, guidance };
   }
 
-  return persistFromRESO({ booking, alias, data: fetched.data });
+  return persistFromRESO({ booking, organizationId, alias, data: fetched.data });
 }
 
 /**
@@ -298,12 +299,12 @@ async function persistFromAssetUrls({
       ok: false,
       upserts: 0,
       portalId,
-      error:
-        "iGUIDE returned the asset list, but it did not include a public tour alias yet. Wait until the ready event arrives or paste the public tour URL.",
+      error: "iGUIDE did not return a published tour URL.",
+      guidance: "Open the linked job to check its release. If it’s published, save its public tour link here and sync again.",
     };
   }
   if (alias !== fallbackAlias && booking.iguide_id !== alias) {
-    const { error } = await getServiceSupabase()
+    const update = getServiceSupabase()
       .from("bookings")
       .update({ iguide_id: alias })
       .eq("id", booking.id)
@@ -311,12 +312,18 @@ async function persistFromAssetUrls({
       .eq("iguide_portal_id", portalId)
       .neq("status", "cancelled")
       .eq("organization_id", organizationId);
+    // A later edit to the public link must win over an outstanding Portal request.
+    const { error } = await (booking.iguide_id
+      ? update.eq("iguide_id", booking.iguide_id)
+      : update.is("iguide_id", null));
     if (error) {
-      console.warn(
-        `[iguide.sync] Failed to backfill alias on booking ${booking.id}: ${error.message}`,
-      );
+      const guidance = error.code === "23505"
+        ? "That tour is already linked to another shoot. Check its address before changing the link."
+        : "Couldn’t save the tour link. Refresh the shoot and try again.";
+      return { ok: false, upserts: 0, error: guidance, guidance };
     }
   }
+  const view = await fetchIGuideRESO(alias, { organizationId });
   const rows = buildDeliverableRowsFromMedia({
     bookingId: booking.id,
     propertyId: booking.property_id,
@@ -324,7 +331,7 @@ async function persistFromAssetUrls({
     portalId,
     media,
     event,
-    photoUrls: await fetchRESOPhotoUrls(alias),
+    photoUrls: view.data ? photoUrlsFromRESO(view.data, alias) : [],
   });
   const { data: stillLinked, error: linkError } = await getServiceSupabase()
     .from("bookings")
@@ -341,11 +348,17 @@ async function persistFromAssetUrls({
       ok: false,
       upserts: 0,
       error: "The iGUIDE booking changed while loading media.",
+      guidance: "The shoot changed during sync. Refresh the page to check its current tour.",
       portalId,
     };
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
-  return { ok: true, upserts, portalId };
+  const guidance = view.status === 401 || view.status === 403
+    ? "Individual photos couldn’t refresh. Check the iGUIDE token’s viewer.data permission."
+    : !view.ok && (media.galleryFrontImage || media.galleryZip)
+      ? "Individual photos couldn’t refresh. Existing photos are unchanged. Try syncing again later."
+      : undefined;
+  return { ok: true, upserts, portalId, alias, guidance };
 }
 
 function pickPreferredLanguage(
@@ -501,19 +514,35 @@ function buildDeliverableRowsFromMedia({
 }
 
 // ---------------------------------------------------------------------------
-// Internal: fallback RESO-autofill path (used when we only know the alias
-// and have no Portal credentials). This is a subset of the old behaviour.
+// Internal: published view fallback when Portal media is unavailable.
 // ---------------------------------------------------------------------------
 
 async function persistFromRESO({
   booking,
+  organizationId,
   alias,
   data,
 }: {
   booking: BookingTarget;
+  organizationId: string;
   alias: string;
   data: IGuideRESOResponse;
 }): Promise<SyncIGuideResult> {
+  const table = getServiceSupabase().from("bookings");
+  const current = (booking.iguide_id
+    ? table.select("id").eq("iguide_id", alias)
+    : table.update({ iguide_id: alias }).select("id").is("iguide_id", null))
+    .eq("id", booking.id)
+    .eq("organization_id", organizationId)
+    .eq("property_id", booking.property_id)
+    .neq("status", "cancelled");
+  const { data: match, error: changed } = await (booking.iguide_portal_id
+    ? current.eq("iguide_portal_id", booking.iguide_portal_id)
+    : current.is("iguide_portal_id", null)).maybeSingle();
+  if (changed || !match) {
+    const guidance = "The shoot changed during sync. Refresh the page to check its current tour.";
+    return { ok: false, upserts: 0, error: guidance, guidance };
+  }
   const rows = buildDeliverableRowsFromRESO(booking, alias, data);
   if (booking.iguide_portal_id) {
     for (const row of rows) {
@@ -526,6 +555,7 @@ async function persistFromRESO({
     ok: true,
     upserts,
     address: formatAddressFromRESO(data),
+    alias,
   };
 }
 
@@ -537,9 +567,13 @@ function buildDeliverableRowsFromRESO(
   const now = new Date().toISOString();
   const photoUrls = photoUrlsFromRESO(reso, alias);
   const thumbnailUrl = photoUrls[0] ?? null;
-  const suppliedPlan = safeIGuideUrl(findMediaByCategory(reso.Media, "floor plan")?.MediaURL);
-  const floorPlanUrl =
-    suppliedPlan && parseIGuideAlias(suppliedPlan) === alias ? suppliedPlan : null;
+  const plans = (reso.Media ?? [])
+    .filter((item) => findMediaByCategory([item], "floor plan"))
+    .map((item) => safeIGuideUrl(item.MediaURL))
+    .filter((url): url is string => !!url && parseIGuideAlias(url) === alias && /\.pdf$/i.test(new URL(url).pathname));
+  const imperial = plans.find((url) => /\/doc\/floorplan_imperial(?:_[a-z]{2})?\.pdf$/i.test(new URL(url).pathname));
+  const metric = plans.find((url) => /\/doc\/floorplan_metric(?:_[a-z]{2})?\.pdf$/i.test(new URL(url).pathname));
+  const floorPlanUrl = imperial ?? metric ?? plans[0];
 
   const rows: DeliverableInsert[] = [
     {
@@ -576,6 +610,8 @@ function buildDeliverableRowsFromRESO(
         source_api: "reso_autofill",
         asset_manifest: "1",
         floor_url: floorPlanUrl,
+        pdf_imperial: imperial ?? null,
+        pdf_metric: metric ?? null,
       },
       ready_at: now,
     });
@@ -613,13 +649,20 @@ function photoUrlsFromRESO(reso: IGuideRESOResponse, alias: string): string[] {
     if (
       !url ||
       seen.has(url) ||
-      (new URL(url).hostname === "youriguide.com" && parseIGuideAlias(url) !== alias)
+      parseIGuideAlias(url) !== alias
     )
       continue;
     seen.add(url);
     urls.push(url);
   }
-  return urls;
+  // RESO can include both the original and its _m thumbnail. Keep a
+  // smaller image only when it is the only available copy.
+  const originals = new Set(urls.map((url) => new URL(url).pathname));
+  return urls.filter((url) => {
+    const path = new URL(url).pathname;
+    const full = path.replace(/(\/f\/[^/]+)_m(\.jpe?g)$/i, "$1$2");
+    return path === full || !originals.has(full);
+  });
 }
 
 function photoDownloadUrlsFromMedia(
@@ -657,12 +700,6 @@ function usableIGuidePhotoZipUrl(
   } catch {
     return null;
   }
-}
-
-async function fetchRESOPhotoUrls(alias: string): Promise<string[]> {
-  const fetched = await fetchIGuideRESO(alias);
-  if (!fetched.ok || !fetched.data) return [];
-  return photoUrlsFromRESO(fetched.data, alias);
 }
 
 function readyEventAlias(
@@ -742,7 +779,7 @@ function isPhotoMedia(media: IGuideRESOMedia): boolean {
     .join(" ")
     .toLowerCase();
   if (/floor[ _-]?plan|video|tour|panorama|logo|document/.test(haystack)) return false;
-  if (media.MediaURL && /\/doc\/(floor_|floorplan|embed_preview)|\.(zip|pdf|mp4)(\?|$)/i.test(media.MediaURL)) return false;
+  if (media.MediaURL && /\/doc\/(floor_|floor-page|floorplan|embed_preview)|\.(zip|pdf|mp4)(\?|$)/i.test(media.MediaURL)) return false;
   if (haystack.includes("photo") || haystack.includes("image")) return true;
   return Boolean(media.MediaURL && /\.(jpg|jpeg|png|webp)$/i.test(media.MediaURL));
 }

@@ -1249,6 +1249,7 @@ export async function saveIGuideId(
       .eq("organization_id", admin.organizationId);
     if (error) return { ok: false, error: "Could not complete this action." };
     revalidatePath(`/admin/bookings/${bookingId}`);
+    revalidatePath("/admin/iguide");
     return { ok: true, iguideId: null, portalId: null };
   }
 
@@ -1308,6 +1309,7 @@ export async function saveIGuideId(
   if (error) return { ok: false, error: "Could not complete this action." };
 
   revalidatePath(`/admin/bookings/${bookingId}`);
+  revalidatePath("/admin/iguide");
   return { ok: true, iguideId: alias, portalId };
 }
 
@@ -1365,12 +1367,12 @@ type BookingUpdatePayload = {
  * Sync deliverables for the iGuide tour tagged on this booking. Uses
  * the authenticated Portal API when possible (requires the booking to
  * carry an `iguide_portal_id`, which the webhook sets automatically);
- * falls back to the public RESO autofill endpoint keyed by alias when
+ * falls back to the viewer.data endpoint keyed by alias when
  * the portal id isn't known yet.
  */
 export async function syncIGuide(
   bookingId: string,
-): Promise<ActionResult & { upserts?: number; address?: string; portalId?: string }> {
+): Promise<ActionResult & { upserts?: number; address?: string; portalId?: string; alias?: string; guidance?: string }> {
   const admin = await requireAdminForBooking(bookingId);
   if (!admin) return { ok: false, error: "Booking not found." };
 
@@ -1393,12 +1395,17 @@ export async function syncIGuide(
   const result = await syncIGuideForBooking(booking, {
     organizationId: admin.organizationId,
   });
-  if (!result.ok) return { ok: false, error: "Could not synchronize this iGUIDE." };
+  if (!result.ok) {
+    return { ok: false, error: result.guidance ?? "Couldn’t save the iGUIDE media. Refresh the shoot and retry." };
+  }
 
+  revalidatePath("/admin/iguide");
   revalidatePath(`/admin/bookings/${bookingId}`);
   return {
     ok: true,
     upserts: result.upserts,
+    guidance: result.guidance,
+    alias: result.alias,
     address: result.address,
     portalId: result.portalId,
   };

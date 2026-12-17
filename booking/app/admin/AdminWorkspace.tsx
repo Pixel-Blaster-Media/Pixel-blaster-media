@@ -22,7 +22,7 @@ export default function AdminWorkspace({ name, logoUrl, signOutAction, children 
   const pathname = usePathname();
   const moreRef = useRef<HTMLDetailsElement>(null);
   const active = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-  const section = navigation.find(item => active(item.href))?.label ?? (pathname.startsWith("/admin/settings") ? "Settings" : "Workspace");
+  const section = navigation.find(item => active(item.href))?.label ?? (active("/admin/iguide") ? "iGUIDE" : active("/admin/settings") ? "Settings" : "Workspace");
   useEffect(() => { if (moreRef.current) moreRef.current.open = false; }, [pathname]);
   useEffect(() => {
     const close = (event: KeyboardEvent) => {

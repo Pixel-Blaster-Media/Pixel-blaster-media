@@ -1,18 +1,10 @@
 import "server-only";
 
-import { iguideRESOAutofillUrl } from "./parse-id";
+import { getCredential } from "@/lib/integrations/credentials";
+import { iguideRESOAutofillUrl, parseIGuideAlias } from "./parse-id";
+import { readProviderBytes } from "./bounded-media";
 
-/**
- * Read-only client for the iGuide RESO autofill endpoint.
- *
- * The RESO autofill response is publicly accessible per-view (no API key
- * required), so this is a thin fetch wrapper. The shape we model below is
- * the *subset of fields* we actually consume — RESO returns far more
- * (room dimensions, photos array, branded vs unbranded URLs, etc.). When
- * we need additional fields we extend this interface; the runtime will
- * tolerate the extra keys we don't model.
- */
-
+/** Subset of the published view used by the listing. See https://docs.youriguide.com/reso. */
 export interface IGuideRESOMedia {
   MediaObjectID?: string;
   ResourceName?: string;
@@ -53,60 +45,98 @@ export interface IGuideFetchResult {
   error?: string;
 }
 
-/**
- * Fetch the RESO autofill payload for one published iGuide view.
- *
- * - 404 means the iGuide ID doesn't exist (or isn't yet published).
- * - 5xx is treated as transient — caller may want to retry.
- * - We pass `cache: 'no-store'` so the admin "Sync" button always sees
- *   the freshest data, not whatever Vercel cached.
- */
-export async function fetchIGuideRESO(
-  iguideId: string,
-): Promise<IGuideFetchResult> {
-  const url = iguideRESOAutofillUrl(iguideId);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
-  let res: Response;
+function readProperty(payload: unknown): IGuideRESOResponse | null {
+  if (!isRecord(payload)) return null;
+  // RESO's collection always represents one view. Also accept the older direct object.
+  const property =
+    "value" in payload
+      ? Array.isArray(payload.value) && payload.value.length === 1
+        ? payload.value[0]
+        : null
+      : payload;
+  if (!isRecord(property)) return null;
+  const { Media } = property;
+  if (
+    Media !== undefined &&
+    (!Array.isArray(Media) ||
+      !Media.every(
+        (m) =>
+          isRecord(m) &&
+          ["MediaURL", "MediaCategory", "ResourceName", "MediaType"].every(
+            (key) => m[key] == null || typeof m[key] === "string",
+          ),
+      ))
+  )
+    return null;
+  if (
+    !Media?.length &&
+    ![
+      "StreetNumber",
+      "StreetName",
+      "City",
+      "PostalCode",
+      "LivingArea",
+      "AboveGradeInteriorArea",
+      "AboveGradeExteriorArea",
+      "BelowGradeInteriorArea",
+      "BelowGradeExteriorArea",
+      "AboveGradeFinishedArea",
+    ].some((key) => typeof property[key] === "string" || typeof property[key] === "number")
+  )
+    return null;
+  return property;
+}
+
+/** Use only the requesting studio's viewer.data credentials, on the fixed viewer host. */
+export async function fetchIGuideRESO(
+  alias: string,
+  { organizationId }: { organizationId: string },
+): Promise<IGuideFetchResult> {
+  if (!organizationId || parseIGuideAlias(alias) !== alias) {
+    return { ok: false, status: 400, error: "Invalid iGUIDE view." };
+  }
   try {
-    res = await fetch(url, {
-      method: "GET",
-      signal: AbortSignal.timeout(6000),
+    const appId = await getCredential("iguide", "app_id", "IGUIDE_APP_ID", organizationId);
+    const token = await getCredential("iguide", "app_token", "IGUIDE_APP_TOKEN", organizationId);
+    const signal = AbortSignal.timeout(6000);
+    const res = await fetch(iguideRESOAutofillUrl(alias), {
+      signal,
       redirect: "error",
-      headers: { Accept: "application/json" },
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "identity",
+        "User-Agent": "PixelBlasterMedia-Booking/1.0",
+        ...(appId && token ? { "X-Plntr-App-Id": appId, "X-Plntr-App-Token": token } : {}),
+      },
       cache: "no-store",
     });
-  } catch (err) {
-    return {
-      ok: false,
-      status: 0,
-      error:
-        err instanceof Error ? err.message : "Network error fetching iGuide.",
-    };
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {});
+      return { ok: false, status: res.status, error: "iGUIDE view unavailable." };
+    }
+    const bytes = await readProviderBytes(res, {
+      maxBytes: 1024 * 1024,
+      signal,
+      decodedJson: true,
+    });
+    const data = readProperty(JSON.parse(new TextDecoder().decode(bytes)));
+    // A valid response cannot redirect the listing to an unrelated published view.
+    const wrongTour = data?.Media?.some(
+      (item) =>
+        /virtual[ _-]?tour/i.test(item.MediaCategory ?? "") &&
+        item.MediaURL &&
+        parseIGuideAlias(item.MediaURL) !== alias,
+    );
+    if (!data || wrongTour)
+      return { ok: false, status: 502, error: "Expected a single published iGUIDE view." };
+    return { ok: true, status: res.status, data };
+  } catch {
+    return { ok: false, status: 0, error: "Couldn’t read the iGUIDE view." };
   }
-
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error:
-        res.status === 404
-          ? `iGuide ID "${iguideId}" not found (or not yet published).`
-          : `iGuide returned ${res.status}.`,
-    };
-  }
-
-  let data: IGuideRESOResponse;
-  try {
-    data = (await res.json()) as IGuideRESOResponse;
-  } catch (err) {
-    return {
-      ok: false,
-      status: res.status,
-      error: "iGuide response wasn't valid JSON.",
-    };
-  }
-
-  return { ok: true, status: res.status, data };
 }
 
 // ---- Media helpers ----

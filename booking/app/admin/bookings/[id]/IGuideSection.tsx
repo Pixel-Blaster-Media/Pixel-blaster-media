@@ -142,8 +142,9 @@ export default function IGuideSection({
         return;
       }
       if (res.portalId) setPortalId(res.portalId);
+      if (res.alias) setSavedId(res.alias);
       setOkMessage(
-        `Synced ${res.upserts ?? 0} deliverable(s)${res.address ? ` from ${res.address}` : ""}.`,
+        `Media refreshed${res.address ? ` for ${res.address}` : ""}. ${res.guidance ?? ""}`.trim(),
       );
     });
   }
@@ -247,10 +248,9 @@ export default function IGuideSection({
         return;
       }
       if (synced.portalId) setPortalId(synced.portalId);
+      if (synced.alias) setSavedId(synced.alias);
       setOkMessage(
-        `Linked${tour.address ? ` ${tour.address}` : " the selected iGUIDE"} and synced ${
-          synced.upserts ?? 0
-        } deliverable(s).`,
+        `Tour linked and media refreshed. ${synced.guidance ?? ""}`.trim(),
       );
     });
   }
@@ -557,7 +557,7 @@ export default function IGuideSection({
             />
             <button
               type="button"
-              disabled={saving || !canSave}
+              disabled={cancelled || saving || syncing || !canSave}
               onClick={onSave}
               className="rounded-full border border-realtor-primary/20 px-3 py-2 text-sm text-realtor-text/90 hover:border-realtor-primary/40 hover:bg-realtor-primary/10 disabled:opacity-50"
             >
@@ -565,7 +565,7 @@ export default function IGuideSection({
             </button>
             <button
               type="button"
-              disabled={syncing || !hasLink || canSave}
+              disabled={cancelled || saving || syncing || !hasLink || canSave}
               onClick={onSync}
               className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
             >
@@ -601,8 +601,7 @@ export default function IGuideSection({
                 </p>
               ) : savedId ? (
                 <p className="text-amber-700">
-                  No portal ID yet — sync will use the public RESO endpoint until the ready webhook
-                  fires. If that 401s, paste the Portal ID (igXXXXX) from manage.youriguide.com.
+                  Linked by tour URL. Choose the existing iGUIDE or paste its Portal ID for all available formats.
                 </p>
               ) : null}
               {job ? (

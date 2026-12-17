@@ -20,6 +20,7 @@ import type { Banner, Person, Package, Industry } from "./setup";
  * Management → API Tokens tab). Scopes used by the full workflow:
  *
  *   - iguide.read   – asset URLs, editors, work-order status
+ *   - viewer.data  – published gallery photos and measurements via RESO
  *   - iguide.events – re-fetch the ready event payload on demand
  *   - iguide.write  – create an iGUIDE from a booking
  *   - iguide.process – upload Stitch scans and process gallery uploads
@@ -102,6 +103,7 @@ async function portalFetch<T>(
       ...init,
       headers: {
         Accept: "application/json",
+        "Accept-Encoding": "identity",
         "User-Agent": "PixelBlasterMedia-Booking/1.0",
         "X-Plntr-App-Id": creds.appId,
         "X-Plntr-App-Token": creds.appToken,
@@ -136,9 +138,12 @@ async function portalFetch<T>(
 
   let text: string;
   try {
-    text = new TextDecoder().decode(await readProviderBytes(res, { maxBytes: 1024 * 1024, signal }));
+    text = new TextDecoder().decode(
+      await readProviderBytes(res, { maxBytes: 1024 * 1024, signal, decodedJson: true }),
+    );
   } catch {
-    return { ok: false, status: 502, error: "iGUIDE response unavailable or exceeds limits." };
+    // Preserve a permission or availability status even for an empty error body.
+    return { ok: false, status: res.ok ? 502 : res.status, error: "iGUIDE response unavailable or exceeds limits." };
   }
   let parsed: unknown = undefined;
   if (text) {
@@ -499,9 +504,24 @@ export async function getAssetUrls(
 ): Promise<PortalResult<IGuideAssetUrlsResponse>> {
   return portalFetch<IGuideAssetUrlsResponse>(
     `/iguides/${encodeURIComponent(iguideId)}/asset-urls`,
-    {},
+    { redirect: "error" },
     scope,
   );
+}
+
+/** A linked job can predate webhook delivery. Only trust the exact Portal record. */
+export async function getPublishedAlias(iguideId: string, scope: PortalScope): Promise<string | null> {
+  const result = await portalFetch<unknown>(
+    `/iguides/${encodeURIComponent(iguideId)}`,
+    { signal: AbortSignal.timeout(6000), redirect: "error" },
+    scope,
+  );
+  const data = result.data;
+  if (!result.ok || !isRecord(data) || data.id !== iguideId) return null;
+  if (Array.isArray(data.views) && data.views.some(
+    (view) => isRecord(view) && view.isDefault === true && view.isLocked === true,
+  )) return null;
+  return typeof data.alias === "string" && /^[a-z0-9_-]{3,128}$/i.test(data.alias) ? data.alias : null;
 }
 
 /**

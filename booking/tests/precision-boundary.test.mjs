@@ -1,3 +1,4 @@
+import {beforeIGuideRecovery, recoveryComponents} from "./helpers/iguide-recovery-boundary.mjs";
 import {beforeWorkflow,workflowComponents,beforeDelivery,deliveryComponents} from "./helpers/listing-delivery-boundary.mjs";
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,15 +13,18 @@ import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './help
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
-const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,beforeIGuideUpload(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')))));
+const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,beforeIGuideUpload(p,beforeIGuideRecovery(p)))));
+test('iGUIDE directory and recovery screens preserve the reviewed source changes', () => {
+  for (const path of recoveryComponents) beforeIGuideRecovery(path);
+});
 test('booking upload controls match the exact functional change', () => {
   for (const path of uploadComponents) read(path);
 });
 test('the new delivery components match the reviewed listing slice',()=>{
-  for (const path of deliveryComponents)beforeDelivery(path,readFileSync(new URL('../'+path,import.meta.url),'utf8'));
+  for (const path of deliveryComponents)beforeDelivery(path,beforeIGuideRecovery(path));
 });
 test('delivery workflow preserves its own source boundary',()=>{
-  for (const path of workflowComponents) beforeWorkflow(path,readFileSync(new URL('../'+path,import.meta.url),'utf8'));
+  for (const path of workflowComponents) beforeWorkflow(path,beforeIGuideRecovery(path));
 });
 const changes = {
   'app/admin/bookings/[id]/BookingWorkspaceTabs.tsx': [['precision-panel ', ''], ['precision-shoot-tabs ', '']],
@@ -88,6 +92,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     // Only the newly themed surfaces verified against the release above.
     .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
     // The booking upload and setup controls have a separate exact source check above.
+    .filter(f => !['app/admin/iguide/TourDirectory.tsx', 'app/admin/iguide/page.tsx'].includes(f))
     .filter(f => !uploadComponents.includes(f))
     .filter(f => !deliveryComponents.includes(f))
     .filter(f => !workflowComponents.includes(f) || Object.hasOwn(changes,f))

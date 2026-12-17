@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createRequire } from "node:module";
 import { loadSource, resultQuery } from "./helpers/source-module.mjs";
 
@@ -52,6 +53,13 @@ function harness() {
         select() {
           return query;
         },
+        update(changes) {
+          query.changes = changes;
+          return query;
+        },
+        is(k, v) {
+          return query.eq(k, v);
+        },
         eq(k, v) {
           filters.push((r) => r[k] === v);
           return query;
@@ -70,6 +78,7 @@ function harness() {
         },
         returns() {
           const matches = rows.filter((row) => filters.every((fn) => fn(row)));
+          if (query.changes) for (const row of matches) Object.assign(row, query.changes);
           if (remove) for (const row of matches) rows.splice(rows.indexOf(row), 1);
           return { data: structuredClone(matches), error: null };
         },
@@ -96,11 +105,37 @@ function harness() {
   };
   const client = loadSource(
     lib + "client.ts",
-    { "./parse-id": parse },
+    {
+      "./parse-id": parse,
+      "./bounded-media": loadSource(
+        lib + "bounded-media.ts",
+        { "node:async_hooks": { AsyncLocalStorage } },
+        { AbortSignal },
+      ),
+      "@/lib/integrations/credentials": {
+        getCredential: async (provider, field, _env, tenant) => {
+          assert.equal(provider, "iguide");
+          assert.equal(tenant, org);
+          return fixture.credentials ? "fake-" + field : null;
+        },
+      },
+    },
     {
       AbortSignal,
-      fetch: async (url) => {
+      TextDecoder,
+      fetch: async (url, init) => {
         assert.equal(url, base + "reso/autofill");
+        assert.equal(init.redirect, "error");
+        assert.equal(
+          init.headers["X-Plntr-App-Token"],
+          fixture.credentials ? "fake-app_token" : undefined,
+        );
+        assert.equal(
+          init.headers["X-Plntr-App-Id"],
+          fixture.credentials ? "fake-app_id" : undefined,
+        );
+        fixture.duringFetch?.();
+        if (fixture.payload) return Response.json(fixture.payload);
         return fixture.media === null
           ? new Response("", { status: 401 })
           : Response.json({ Media: fixture.media });
@@ -115,9 +150,16 @@ function harness() {
     "./client": client,
     "./portal-client": {
       hasPortalCredentials: async () => fixture.credentials,
+      getPublishedAlias: async (id, scope) => {
+        assert.equal(scope.organizationId, org);
+        assert.equal(id, portal);
+        return fixture.publishedAlias ?? null;
+      },
       getAssetUrls: async (p, { organizationId }) => {
         assert.equal(organizationId, org);
         assert.equal(p, booking.iguide_portal_id);
+        if (fixture.status)
+          return { ok: false, status: fixture.status, error: "signed-url-secret" };
         return { ok: true, data: { languages: { en: fixture.assets } } };
       },
     },
@@ -144,7 +186,7 @@ function harness() {
     rows: tables.deliverables,
     model: () => listingMedia(tables.deliverables, booking),
     links: () => buildDeliveryLinks(tables.deliverables, ""),
-    resync: () => sync.syncIGuideForBooking(booking, { organizationId: org }),
+    resync: () => sync.syncIGuideForBooking({ ...booking }, { organizationId: org }),
   };
 }
 
@@ -294,7 +336,7 @@ test("a verified webhook can populate gallery images even without an authenticat
 test("an authenticated floor image refresh requests the exact unit and floor, with no URL token in the page", async () => {
   const requests = [];
   const target = doc + "floor_imperial_en_2.jpg";
-  const user = {role:"admin", organizationId:org, userId:"owner"};
+  const user = { role: "admin", organizationId: org, userId: "owner" };
   const route = loadSource(
     "app/api/iguide/download/route.ts",
     {
@@ -347,5 +389,116 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
     });
     assert.equal(denied.status, 403);
   }
-  assert.equal(requests.length, 1, "view only cannot fetch a package or document using an old link");
+  assert.equal(
+    requests.length,
+    1,
+    "view only cannot fetch a package or document using an old link",
+  );
+});
+
+test("a Portal ID alone backfills its published link and refreshes original photos once", async () => {
+  const h = harness();
+  h.booking.iguide_id = null;
+  h.fixture.assets = rich;
+  const photo = (name) => ({ MediaCategory: "Photo", MediaURL: base + "f/" + name + ".jpg" });
+  h.fixture.payload = {
+    "@reso.context": "urn:reso:metadata:1.7:resource:property",
+    value: [
+      {
+        Media: [
+          photo("a_m"),
+          photo("a"),
+          photo("b"),
+          photo("b_m"),
+          photo("c_m"),
+          { MediaCategory: "Photo", MediaURL: "https://youriguide.com/wrong/f/other.jpg" },
+          { MediaCategory: "Photo", MediaURL: doc + "floor-page_metric_1.jpg" },
+        ],
+      },
+    ],
+  };
+  for (let i = 0; i < 2; i++) {
+    const saved = await h.resync();
+    assert.equal(saved.ok, true);
+    assert.equal(saved.alias, alias);
+    assert.equal(h.booking.iguide_id, alias);
+    assert.equal(h.rows.length, 3);
+    assert.deepEqual(
+      h.model().photos.map((x) => x.label),
+      ["a.jpg", "b.jpg", "c_m.jpg"],
+    );
+  }
+  h.fixture.payload = null;
+  h.fixture.media = null;
+  assert.match((await h.resync()).guidance, /viewer\.data/);
+  assert.equal(h.model().photos.length, 3);
+});
+
+test("an unreadable asset response recovers via the exact Portal job and RESO, including both PDFs", async () => {
+  const h = harness();
+  h.booking.iguide_id = null;
+  h.fixture.status = 502;
+  h.fixture.publishedAlias = alias;
+  h.fixture.payload = {
+    value: [
+      {
+        Media: [
+          { MediaCategory: "Floor Plan", MediaURL: rich.pdfMetric },
+          { MediaCategory: "Floor Plan", MediaURL: rich.pdfImperial },
+          { MediaCategory: "Photo", MediaURL: base + "f/photo.jpg" },
+        ],
+      },
+    ],
+  };
+  const saved = await h.resync();
+  assert.equal(saved.ok, true);
+  assert.equal(h.booking.iguide_id, alias);
+  assert.equal(h.model().pdfs.length, 2);
+  assert.equal(h.model().photos.length, 1);
+  assert.equal(h.model().tours.length, 2);
+});
+
+test("failed or ambiguous views, cancellations and changed links cannot save stale media", async () => {
+  for (const status of [401, 403, 404, 429, 502]) {
+    const h = harness();
+    h.booking.iguide_id = null;
+    h.fixture.status = status;
+    const saved = await h.resync();
+    assert.equal(saved.ok, false);
+    assert.ok(saved.guidance);
+    assert.doesNotMatch(JSON.stringify(saved), /signed-url-secret/);
+    assert.equal(h.rows.length, 0);
+  }
+  for (const payload of [
+    {},
+    { value: [] },
+    { value: [{ City: "One" }, { City: "Two" }] },
+    { Media: [null] },
+    {
+      Media: [
+        { MediaCategory: "Branded Virtual Tour", MediaURL: "https://youriguide.com/elsewhere/" },
+      ],
+    },
+  ]) {
+    const h = harness();
+    h.booking.iguide_portal_id = null;
+    h.fixture.payload = payload;
+    assert.equal((await h.resync()).ok, false);
+    assert.equal(h.rows.length, 0);
+  }
+  for (const status of [502, 0]) {
+    for (const change of [
+      { status: "cancelled" },
+      { iguide_id: "another_home" },
+      { iguide_portal_id: "igREPLACEMENT" },
+    ]) {
+      const h = harness();
+      h.fixture.status = status;
+      h.fixture.assets = rich;
+      h.fixture.media = [{ MediaCategory: "Photo", MediaURL: base + "f/a.jpg" }];
+      h.fixture.duringFetch = () => Object.assign(h.booking, change);
+      assert.equal((await h.resync()).ok, false);
+      assert.equal(h.rows.length, 0);
+    }
+  }
 });
