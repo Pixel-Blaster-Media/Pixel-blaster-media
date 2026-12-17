@@ -1,3 +1,4 @@
+import {isMediaOrganizationId} from '../organization-id.ts';
 // Configuration eligibility only: never an authorization or storage capability.
 // Code-dark until the complete transactional workflow and adapters are reviewed.
 export interface PhotoFinalsScope {
@@ -17,7 +18,8 @@ function isScope(value: unknown): value is PhotoFinalsScope {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   return Object.keys(row).sort().join(',') === SCOPE_KEYS.join(',')
-    && SCOPE_KEYS.every((key) => typeof row[key] === 'string' && UUID.test(row[key] as string));
+    && SCOPE_KEYS.every((key) => key === 'organizationId' ? isMediaOrganizationId(row[key])
+      : (typeof row[key] === 'string' && UUID.test(row[key] as string)));
 }
 
 function scopeKey(scope: PhotoFinalsScope): string {

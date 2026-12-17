@@ -1,3 +1,4 @@
+import {isMediaOrganizationId} from '../organization-id.ts';
 import { createHash } from 'node:crypto';
 import type { Database } from '../../supabase/database.types.ts';
 import { buildMasterKey } from '../storage/keys.ts';
@@ -44,7 +45,8 @@ export function preparePhotoFinalsManifest(input: {
   now: number;
 }) {
   const { scope, batch, selectedVersionIds, versions, now } = input;
-  for (const id of [scope.organizationId, scope.bookingId, scope.propertyId, scope.batchId, scope.releaseId]) {
+  requireTrue(isMediaOrganizationId(scope.organizationId));
+  for (const id of [scope.bookingId, scope.propertyId, scope.batchId, scope.releaseId]) {
     requireTrue(typeof id === 'string' && UUID.test(id));
   }
   requireTrue(positive(scope.revisionNumber, 2_147_483_647) && Number.isFinite(now));

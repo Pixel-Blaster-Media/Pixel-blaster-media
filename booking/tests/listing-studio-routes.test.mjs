@@ -1,0 +1,259 @@
+// Route-level rehearsal. All network and identity boundaries are local doubles.
+// Use the actual parsing, access checks, quota, JPEG handling, HMAC and storage keys.
+import assert from "node:assert/strict";
+import {test} from "node:test";
+import {compileFunction} from "node:vm";
+import {createRequire} from "node:module";
+import {createHash, randomUUID} from "node:crypto";
+import {Readable} from "node:stream";
+import {build} from "esbuild";
+import sharp from "sharp";
+import {buildDerivativeKey} from "../lib/media/storage/keys.ts";
+
+const driver = {
+  "server-only": "",
+  "@/lib/auth/current-user": "export const getCurrentUserResult = async () => fixture.identity",
+  "@/lib/supabase/server": "export const getServerSupabase = async () => fixture.db",
+  "@/lib/media/finals/production": "export const createProductionFinalsRuntime = async () => fixture.runtime",
+  "@smithy/node-http-handler": "export class NodeHttpHandler {}",
+  "@aws-sdk/client-s3": `
+    class Command { constructor(input) { this.input=input; } }
+    export class PutObjectCommand extends Command {}
+    export class GetObjectCommand extends Command {}
+    export class ListObjectsV2Command extends Command {}
+    export class S3Client {
+      send(command) { return fixture.send(command.constructor.name,command.input); }
+      destroy() {}
+    }`,
+};
+const entry = "./app/api/portal/photo-studio/[propertyId]";
+const app = await build({
+  stdin: {resolveDir:process.cwd(),contents:`
+    export * as single from "${entry}/route.ts";
+    export * as room from "${entry}/room/route.ts";
+    export * as copies from "${entry}/copies/route.ts";
+    export * as credits from "${entry}/credits/route.ts";`},
+  platform:"node", bundle:true, format:"cjs", write:false, external:["sharp"],
+  plugins:[{name:"fictional-services",setup(build){
+    build.onResolve({filter:/.*/},args=>Object.hasOwn(driver,args.path)?{path:args.path,namespace:"fake"}:undefined);
+    build.onLoad({filter:/.*/,namespace:"fake"},args=>({contents:driver[args.path]}));
+  }}],
+});
+const load = compileFunction(app.outputFiles[0].text,["module","require","process","fetch","fixture"]);
+const origin="https://gallery.example.invalid";
+const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
+const image=await sharp({create:{width:640,height:440,channels:3,background:"#cbb698"}}).jpeg().toBuffer();
+const uid=randomUUID;
+const company="00000000-0000-0000-0000-000000000001";
+const user=uid(), property=uid(), booking=uid();
+const ids=Array.from({length:5},()=>uid());
+const creditPrefix="listing-studio/pilot-v1/"+sha(company)+"/photo/";
+const bucket="pb-listing-studio-pilot-quota";
+const base=origin+"/api/portal/photo-studio/"+property;
+const request=(path,init)=>new Request(base+path,init);
+const params={params:Promise.resolve({propertyId:property})};
+
+function setup(used=0) {
+  const env={
+    VERCEL_ENV:"production",NEXT_PUBLIC_APP_URL:origin,PHOTO_FINALS_ENABLED:"true",
+    PHOTO_FINALS_ENVIRONMENT:"production",PHOTO_FINALS_PRODUCTION_ACK:"private-resources-schema-runtime-certified-v1",
+    PHOTO_FINALS_R2_BUCKET:"fictional-originals",PHOTO_FINALS_R2_ACCESS_KEY_ID:"1".repeat(32),
+    PHOTO_FINALS_R2_SECRET_ACCESS_KEY:"2".repeat(64),
+    LISTING_STUDIO_CLIENT_PHOTOS:"true",LISTING_STUDIO_CLIENT_OPENAI_PROJECT_ID:"proj_fictional12345",
+    LISTING_STUDIO_CLIENT_OPENAI_API_KEY:"example-only",LISTING_STUDIO_PILOT_USERS:company+":"+user,
+    LISTING_STUDIO_APPROVED_GALLERY:[company,booking,property].join(":"),
+    LISTING_STUDIO_R2_ACCOUNT_ID:"3".repeat(32),LISTING_STUDIO_R2_QUOTA_BUCKET:bucket,
+    LISTING_STUDIO_R2_ACCESS_KEY_ID:"4".repeat(32),LISTING_STUDIO_R2_SECRET_ACCESS_KEY:"5".repeat(64),
+    LISTING_STUDIO_QUOTA_ACK:"private-nonexpiring-atomic-r2-v1",LISTING_STUDIO_STAGE_ROOM:"true",
+    LISTING_STUDIO_SAVE_COPIES:"true",LISTING_STUDIO_COPY_R2_BUCKET:"fictional-copies",
+    LISTING_STUDIO_COPY_STORAGE_ACK:"dedicated-private-bucket-retention-verified-v1",
+    LISTING_STUDIO_COPY_R2_ACCOUNT_ID:"6".repeat(32),LISTING_STUDIO_COPY_R2_ACCESS_KEY_ID:"7".repeat(32),
+    LISTING_STUDIO_COPY_R2_SECRET_ACCESS_KEY:"8".repeat(64),LISTING_STUDIO_COPY_RECEIPT_KEY_HEX:"9".repeat(64),
+  };
+  const profile={organizationId:company,userId:user,role:"realtor",archivedAt:null};
+  const claims={sub:user,session_id:uid()};
+  const rows={properties:{id:property,organization_id:company,owner_id:user},
+    bookings:{id:booking,status:"confirmed",property_id:property,owner_id:user,organization_id:company}};
+  const state={complete:true,release:{id:uid(),revision_number:1},
+    items:ids.map(id=>({id,derivative:{object_key:buildDerivativeKey(company,uid(),1,sha(image),"jpg"),
+      bucket_name:env.PHOTO_FINALS_R2_BUCKET,sha256:"\\x"+sha(image),byte_size:image.length}})),
+    packages:[{id:uid(),package_type:"full_res_zip"},{id:uid(),package_type:"mls_zip"}]};
+  const quota=new Map(Array.from({length:used},(_,i)=>[creditPrefix+(i+1),"1"])), saved=new Map();
+  const fixture={
+    env,profile,claims,rows,state,quota,saved,edits:[],reads:0,
+    identity:{kind:"active",profile},
+    db:{
+      auth:{getClaims:async()=>({data:{claims}})},
+      from(table){
+        let row=rows[table];
+        return {select(){return this},eq(field,value){if(row?.[field]!==value)row=null;return this},
+          async maybeSingle(){return {data:row,error:null}}};
+      },
+    },
+    runtime:{
+      db:{async rpc(name,args){
+        assert.deepEqual(args,{p_actor:user,p_org:company,p_booking:booking,p_property:property,p_operator:false});
+        assert.ok(["photo_finals_access","photo_finals_current"].includes(name));
+        return {data:name==="photo_finals_current"?state:null,error:null};
+      }},
+      storage:{location:()=>({bucket:env.PHOTO_FINALS_R2_BUCKET}),async getVerified(key){
+        assert.ok(state.items.some(i=>i.derivative.object_key===key));
+        fixture.reads++;fixture.onRead?.();
+        return {bytes:image.length,sha256:sha(image),body:Readable.from([image])};
+      }},
+    },
+    async send(kind,{Bucket,Key,Body,IfNoneMatch,Prefix,MaxKeys}){
+      assert.ok(Bucket===bucket||Bucket==="fictional-copies");
+      const objects=Bucket===bucket?quota:saved;
+      if(kind==="ListObjectsV2Command"){
+        if(Bucket===bucket)assert.equal(Prefix,creditPrefix);
+        const keys=[...objects.keys()].filter(k=>k.startsWith(Prefix));
+        return {IsTruncated:fixture.truncated||keys.length>MaxKeys,KeyCount:keys.length,Contents:keys.map(Key=>({Key}))};
+      }
+      if(kind==="PutObjectCommand"){
+        assert.equal(IfNoneMatch,"*");
+        if(objects.has(Key))throw {$metadata:{httpStatusCode:412}};
+        objects.set(Key,Body);
+        if(fixture.ambiguous&&Key.startsWith(creditPrefix))throw Error("Storage timed out after write");
+        return {};
+      }
+      assert.equal(kind,"GetObjectCommand");
+      if(!objects.has(Key))throw {$metadata:{httpStatusCode:404}};
+      const data=objects.get(Key);
+      return {Body:Readable.from([data]),ContentType:"image/jpeg",ContentLength:data.length};
+    },
+  };
+  const routes={exports:{}};
+  load(routes,createRequire(import.meta.url),{env},async (url,{body,headers})=>{
+    assert.equal(url,"https://api.openai.com/v1/images/edits");
+    assert.equal(headers["OpenAI-Project"],env.LISTING_STUDIO_CLIENT_OPENAI_PROJECT_ID);
+    fixture.edits.push(body);
+    fixture.onRender?.();
+    return Response.json({data:[{b64_json:image.toString("base64")}]});
+  },fixture);
+  const api=routes.exports;
+  const payload={confirmed:true,mode:"stage",style:"Coastal",room:"Living room",instruction:"",
+    source:{bookingId:booking,imageId:ids[0]}};
+  const plan={confirmed:true,batchId:uid(),bookingId:booking,room:payload.room,style:payload.style,ids,imageId:ids[0]};
+  function post(value=payload,key=uid()){
+    const path=value.batchId?"/room":"";
+    return (path?api.room:api.single).POST(request(path,{method:"POST",body:JSON.stringify(value),
+      headers:{origin,"Content-Type":"application/json","X-Listing-Studio-Request":key}}),params);
+  }
+  const balance=(suffix="",site="same-origin")=>api.credits.GET(request("/credits?bookingId="+booking+suffix,
+    {headers:{"sec-fetch-site":site}}),params);
+  const copies="/copies?bookingId="+booking;
+  const copy=copies+"&mode=stage&sourceId="+ids[0];
+  const save=(receipt,bytes)=>api.copies.POST(request(copy,{method:"POST",body:bytes,
+    headers:{origin,"Content-Type":"image/jpeg","X-Listing-Studio-Receipt":receipt,"X-Listing-Studio-Reviewed":"yes"}}),params);
+  const getCopy=(list=false)=>api.copies.GET(request(list?copies:copy),params);
+  return {fixture,post,plan,payload,balance,save,getCopy};
+}
+
+test("realtor changes, wrong galleries and disabled settings reject all studio routes without charges",async()=>{
+  for(const change of [
+    f=>{f.identity.kind="missing"},f=>{f.profile.role="admin"},f=>{f.profile.archivedAt="2026-01-01"},
+    f=>{f.profile.userId=uid()},f=>{f.profile.organizationId=uid()},f=>{f.claims.sub=uid()},f=>{f.claims.session_id=""},
+    f=>{f.rows.properties.owner_id=uid()},f=>{f.rows.bookings.owner_id=uid()},f=>{f.rows.bookings.property_id=uid()},
+    f=>{f.rows.bookings.status="cancelled"},f=>{f.state.complete=false},f=>{f.runtime=null},
+    f=>{f.env.LISTING_STUDIO_APPROVED_GALLERY=[company,uid(),property].join(":")},
+    f=>{f.env.LISTING_STUDIO_PILOT_USERS+=",extra"},f=>{f.env.LISTING_STUDIO_CLIENT_PHOTOS="false"},
+    f=>{f.env.OPENAI_API_KEY=f.env.LISTING_STUDIO_CLIENT_OPENAI_API_KEY},
+    f=>{f.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY=f.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY},
+  ]){
+    const {fixture,post,plan,balance,getCopy}=setup();change(fixture);
+    for(const reply of [await post(),await post(plan),await balance(),await getCopy(true),await getCopy()]){
+      assert.equal(reply.status,404,String(change));
+      assert.equal(reply.headers.get("Cache-Control"),"private, no-store");
+    }
+    assert.equal(fixture.reads+fixture.quota.size+fixture.edits.length+fixture.saved.size,0);
+  }
+});
+
+test("single photo rechecks the gallery before debit and after rendering, even without copy storage",async()=>{
+  for(const change of [
+    f=>{f.state.release.id=uid()},f=>{f.state.complete=false},f=>{f.claims.session_id=uid()},
+    f=>{f.rows.properties.owner_id=uid()},f=>{f.state.items.shift()},f=>{f.rows.bookings.status="cancelled"},
+  ])for(const after of [false,true]){
+    const {fixture,post}=setup();
+    fixture.env.LISTING_STUDIO_SAVE_COPIES="false";
+    fixture[after?"onRender":"onRead"]=()=>change(fixture);
+    const result=await post();
+    assert.equal(result.status,409,String(change));
+    assert.equal(result.headers.get("X-Listing-Studio-Credits-Used"),after?"1":"0");
+    assert.equal(result.headers.get("X-Listing-Studio-Receipt"),null);
+    assert.equal(result.headers.get("Content-Type"),"application/json");
+    assert.equal(fixture.edits.length,after?1:0);
+    assert.equal(fixture.quota.size,after?2:0);
+  }
+});
+
+test("balances are read only, reject foreign input and never pretend an uncertain reservation was free",async()=>{
+  const {fixture,balance,post}=setup(8);
+  const reply=await balance();
+  assert.deepEqual(await reply.json(),{remaining:2});
+  assert.equal(reply.headers.get("Cache-Control"),"private, no-store");
+  assert.equal((await balance("&userId="+uid())).status,404);
+  assert.equal((await balance("&bookingId="+booking)).status,404);
+  assert.equal((await balance("","cross-site")).status,403);
+  assert.equal(fixture.reads+fixture.edits.length,0);
+  assert.equal(fixture.quota.size,8);
+  fixture.truncated=true;
+  assert.equal((await balance()).status,503);
+  fixture.truncated=false;fixture.ambiguous=true;
+  const stopped=await post();
+  assert.equal(stopped.status,503);
+  assert.equal(stopped.headers.has("X-Listing-Studio-Credits-Used"),false);
+  assert.equal(fixture.edits.length,0);
+  assert.deepEqual(await (await balance()).json(),{remaining:1});
+});
+
+test("insufficient room budget preserves single-photo credits and optional signing failures keep downloads available",async()=>{
+  const {fixture,post,plan,balance}=setup(9);
+  const stop=await post(plan);
+  assert.equal(stop.status,429);
+  assert.equal(stop.headers.get("X-Listing-Studio-Credits-Used"),"0");
+  assert.equal(fixture.edits.length,0);
+  assert.deepEqual(await (await balance()).json(),{remaining:1});
+  fixture.env.LISTING_STUDIO_COPY_RECEIPT_KEY_HEX=fixture.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY;
+  assert.equal((await post(plan)).status,404);
+  const result=await post();
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get("X-Photo-Disclosure"),"virtually staged");
+  assert.equal(result.headers.get("X-Listing-Studio-Receipt"),null);
+  assert.equal((await post()).status,429);
+  assert.equal(fixture.edits.length,1);
+  assert.deepEqual(await (await balance()).json(),{remaining:0});
+});
+
+test("five-angle run, repeated requests, approved saves and a new session share the existing allowance",async()=>{
+  const {fixture,post,plan,balance,save,getCopy}=setup(5);
+  const attempts=await Promise.all([post(plan),post(plan)]);
+  assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409]);
+  const first=attempts.find(r=>r.ok);
+  const receipt=first.headers.get("X-Listing-Studio-Receipt");
+  const jpeg=Buffer.from(await first.arrayBuffer());
+  assert.notEqual(sha(jpeg),sha(image));
+  assert.deepEqual(await (await balance()).json(),{remaining:4});
+  const match={...plan,receipt,reviewed:true,referenceJpeg:jpeg.toString("base64")};
+  for(const imageId of ids.slice(1)){
+    const result=await post({...match,imageId});
+    assert.equal(result.status,200);
+    const pair=fixture.edits.at(-1).getAll("image[]");
+    assert.equal(pair.length,2);
+    assert.deepEqual(Buffer.from(await pair[1].arrayBuffer()),jpeg);
+  }
+  assert.equal(fixture.edits.length,5);
+  assert.deepEqual(await (await balance()).json(),{remaining:0});
+  assert.equal((await save(receipt,jpeg)).status,200);
+  assert.equal((await save(receipt,jpeg)).status,200);
+  assert.equal(fixture.saved.size,1);
+  fixture.claims.session_id=uid();
+  assert.equal((await save(receipt,jpeg)).status,409);
+  assert.deepEqual(await (await getCopy(true)).json(),{copies:[{sourceId:ids[0],mode:"stage"}]});
+  assert.deepEqual(Buffer.from(await (await getCopy()).arrayBuffer()),jpeg);
+  fixture.state.release.id=uid();
+  assert.equal((await getCopy()).status,404);
+  assert.deepEqual(await (await getCopy(true)).json(),{copies:[]});
+  assert.deepEqual(await (await balance()).json(),{remaining:0});
+});

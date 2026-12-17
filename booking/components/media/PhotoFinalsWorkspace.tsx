@@ -7,14 +7,16 @@ import ResumableDownload from './ResumableDownload';
 import FinalsGallery from './FinalsGallery';
 import {useFinalsDirty} from './FinalsNavigationOwner';
 import {rememberUpload} from '@/lib/media/finals/upload-journal';
+import {validateHostedFinalsPut,type FinalsUploadDestination} from '@/lib/media/finals/browser-upload';
 import {selectDeliverySources,type DeliverySourceCandidate} from '@/lib/booking/delivery-source-policy';
 
-type State={resumable?:{identity:string;packageIds:string[]};packageJob?:{status:'pending'|'running'|'retryable'|'needs_attention'}|null;status:'enabled';recoveryKey:string|null;batchId:string|null;revision:number;release:{id:string;state:string;revision:number}|null;versions:{id:string;status:string;previewUrl:string|null;width:number|null;height:number|null}[];gallery:{releaseId:string;items:{id:string;url:string}[];downloads:DeliverySourceCandidate[]}|null};
+type State={roomEnabled?:boolean;studioPropertyId?:string;uploadDestination?:FinalsUploadDestination;resumable?:{identity:string;packageIds:string[]};packageJob?:{status:'pending'|'running'|'retryable'|'needs_attention'}|null;status:'enabled';recoveryKey:string|null;batchId:string|null;revision:number;release:{id:string;state:string;revision:number}|null;versions:{id:string;status:string;previewUrl:string|null;width:number|null;height:number|null}[];gallery:{releaseId:string;items:{id:string;url:string}[];downloads:DeliverySourceCandidate[]}|null};
 type Receipt={id:string;revision:number;manifestSha256:string};
 const button='min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 disabled:opacity-50';
 /** Keyed state prevents a booking switch from carrying another booking's draft. */
-export default function PhotoFinalsWorkspace(props:{bookingId:string;operator?:boolean;incumbent?:DeliverySourceCandidate[]}){return <Workspace key={props.bookingId} {...props}/>;}
-function Workspace({bookingId,operator=false,incumbent=[]}:{bookingId:string;operator?:boolean;incumbent?:DeliverySourceCandidate[]}){
+type WorkspaceProps={bookingId:string;operator?:boolean;incumbent?:DeliverySourceCandidate[]};
+export default function PhotoFinalsWorkspace(props:WorkspaceProps){return <Workspace key={props.bookingId} {...props}/>;}
+function Workspace({bookingId,operator=false,incumbent=[]}:WorkspaceProps){
  const endpoint='/api/photo-finals/'+bookingId;
  const [state,setState]=useState<State|null>(null),[selected,setSelected]=useState<string[]>([]),[receipt,setReceipt]=useState<Receipt|null>(null);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('Checking private photo availability…'),[disabled,setDisabled]=useState(false);
@@ -64,12 +66,17 @@ function Workspace({bookingId,operator=false,incumbent=[]}:{bookingId:string;ope
     if(intent.status==='accepted')continue;
     if(!live.current)return;
     if(intent.status==='uploaded'){const accepted=await post({op:'complete',jobId:intent.jobId});if(accepted.status!=='accepted')throw new Error('Acceptance pending');continue;}
+    if(intent.status!=='awaiting_upload'||!intent.upload)throw new Error('Upload not available');
     const capability=new URL(intent.upload.url,location.origin);
-    // Only an explicit server-issued capability is used; never accept a file URL.
-    if(capability.origin!==location.origin||Date.parse(intent.upload.expiresAt)<=Date.now())throw new Error('Unsupported upload capability');
+    const expiry=Date.parse(intent.upload.expiresAt);
+    const hosted=state.uploadDestination?validateHostedFinalsPut(state.uploadDestination,intent.upload,intent.jobId,sha256):null;
+    // Synthetic loopback keeps the existing same-origin transport. Every hosted
+    // upload must instead match the independently admitted private store.
+    const sameOrigin=!state.uploadDestination&&capability.origin===location.origin&&!capability.username&&!capability.password&&!capability.hash&&Number.isFinite(expiry)&&expiry>Date.now();
+    if(!sameOrigin&&!hosted)throw new Error('Unsupported upload capability');
     // A failed/lost PUT response may have committed. Only the canonical worker
     // can attest acceptance; it also rejects missing or mismatched bytes.
-    await fetch(capability,{method:'PUT',headers:intent.upload.headers,body:bytes}).catch(()=>null);
+    await fetch(hosted?.url??capability,{method:'PUT',headers:hosted?.headers??intent.upload.headers,body:bytes,redirect:'error',...(hosted?{credentials:'omit',referrerPolicy:'no-referrer'}:{})}).catch(()=>null);
     if(!live.current)return;
     const accepted=await post({op:'complete',jobId:intent.jobId});if(accepted.status!=='accepted')throw new Error('Acceptance pending');
    }};
@@ -98,7 +105,7 @@ function Workspace({bookingId,operator=false,incumbent=[]}:{bookingId:string;ope
    {receipt&&<button className={button+' border-blue-600 text-blue-700'} disabled={busy} onClick={()=>{const approved=receipt;void run(async()=>{const result=await post({op:'approve',releaseId:approved.id,revision:approved.revision,manifestSha256:approved.manifestSha256});if(result.status!=='packaging')throw new Error('Approval unconfirmed');setSelected([]);await refresh();});}}>Approve selected finals</button>}
    {state.release?.state==='packaging'&&state.packageJob?.status!=='needs_attention'&&<button className={button} disabled={busy} onClick={()=>void run(async()=>{const owner=state.recoveryKey;const result=await post({op:'work'});if(result.status!=='packaging')throw new Error('Scheduling unconfirmed');if(!live.current||identityKey.current!==owner)return;setState(current=>current?{...current,packageJob:{status:'pending'}}:current);setPollGeneration(n=>n+1);setMessage('Preparation requested for the saved approved job. Checking status; this is not confirmation that packages are ready. You may leave without cancelling the job.');})}>Prepare private packages</button>}</div>
   </>}
-  {state?.gallery&&<FinalsGallery key={state.gallery.releaseId} items={state.gallery.items}/> }
+  {state?.gallery&&<FinalsGallery key={state.gallery.releaseId} items={state.gallery.items} studio={!operator && state.studioPropertyId ? {propertyId:state.studioPropertyId,bookingId,presetsOnly:true,roomEnabled:state.roomEnabled} : undefined}/> }
   {!!downloads.length&&<div className="flex flex-wrap gap-2">{downloads.map(d=>{
    const packageId=d.url.startsWith(endpoint+'?download=')?d.url.slice((endpoint+'?download=').length):null;
    return packageId&&d.source==='pixel_release'&&state?.resumable?.packageIds.includes(packageId)?<ResumableDownload key={state.resumable.identity+':'+packageId} endpoint={endpoint+'/resume'} identity={state.resumable.identity} packageId={packageId} packageType={d.slot==='photos_mls'?'web':'originals'} label={d.label}/>:<a key={d.slot??d.url} href={d.url} className={button}>{d.label}</a>;
