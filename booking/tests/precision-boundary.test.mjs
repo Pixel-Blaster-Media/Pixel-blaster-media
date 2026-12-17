@@ -1,3 +1,4 @@
+import {beforeDelivery,deliveryComponents} from "./helpers/listing-delivery-boundary.mjs";
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -14,6 +15,9 @@ const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
 const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,beforeIGuideUpload(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')))));
 test('booking upload controls match the exact functional change', () => {
   for (const path of uploadComponents) read(path);
+});
+test('the new delivery components match the reviewed listing slice',()=>{
+  for (const path of deliveryComponents)beforeDelivery(path,readFileSync(new URL('../'+path,import.meta.url),'utf8'));
 });
 const changes = {
   'app/admin/bookings/[id]/BookingWorkspaceTabs.tsx': [['precision-panel ', ''], ['precision-shoot-tabs ', '']],
@@ -82,6 +86,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
     // The booking upload and setup controls have a separate exact source check above.
     .filter(f => !uploadComponents.includes(f))
+    .filter(f => !deliveryComponents.includes(f))
     // The editorial catalogue has separate interaction and pricing checks.
     .filter(f => !['Icon','Picker','Masthead','OrderCover'].some(name => f === 'app/book/_editorial/' + name + '.tsx'))
     // New sign-in controls and the exact auth changes checked above.

@@ -1,5 +1,7 @@
 # Listing Studio client photo rollout (disabled candidate)
 
+> Historical plan. Follow [Booking photos and realtor delivery](listing-studio-delivery.md) for the current admin-only editor and optional realtor requests.
+
 Client scope is Declutter and Virtual Stage on photos from an approved Finished Photos release. It does not cover uploads, freeform prompts, twilight, copy generation, older iGUIDE ZIPs, or client notifications. Results remain separate JPEGs; review is required before the download link is enabled. No existing files or MLS packages are changed.
 
 ## Current blockers

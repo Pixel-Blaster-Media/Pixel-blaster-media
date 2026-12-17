@@ -69,5 +69,5 @@ export function getGalleryCopyRuntime(){
    }finally{client.destroy()}
   },
  };
- return createGalleryCopies({secret:Buffer.from(receiptKey,'hex'),store});
+ return createGalleryCopies({delivery:true,secret:Buffer.from(receiptKey,'hex'),store});
 }

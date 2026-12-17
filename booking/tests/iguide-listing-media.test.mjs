@@ -294,12 +294,13 @@ test("a verified webhook can populate gallery images even without an authenticat
 test("an authenticated floor image refresh requests the exact unit and floor, with no URL token in the page", async () => {
   const requests = [];
   const target = doc + "floor_imperial_en_2.jpg";
+  const user = {role:"admin", organizationId:org, userId:"owner"};
   const route = loadSource(
     "app/api/iguide/download/route.ts",
     {
       "next/server": { NextResponse: Response },
       "@/lib/integrations/iguide/bounded-media": { boundedMediaResponse: async (res) => res },
-      "@/lib/auth/require-user": { requireUser: async () => ({ organizationId: org }) },
+      "@/lib/auth/require-user": { requireUser: async () => user },
       "@/lib/integrations/iguide/portal-client": {
         getAssetUrls: async () => ({ ok: true, data: { languages: { en: rich } } }),
         getReadyEventObject: async () => ({ ok: false }),
@@ -312,6 +313,9 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
             resultQuery({
               data: {
                 id: "booking",
+                owner_id: "owner",
+                realtor_media_access: "view",
+                status: "delivered",
                 organization_id: org,
                 iguide_id: alias,
                 iguide_portal_id: portal,
@@ -336,4 +340,12 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
   assert.equal(result.status, 200);
   assert.deepEqual(requests, [target + "?accessToken=fixture"]);
   assert.equal(result.headers.get("cache-control"), "private, no-store");
+  user.role = "realtor";
+  for (const file of [rich.galleryZip, rich.pdfImperial]) {
+    const denied = await route.GET({
+      nextUrl: new URL("https://local.invalid/api/iguide/download?url=" + encodeURIComponent(file)),
+    });
+    assert.equal(denied.status, 403);
+  }
+  assert.equal(requests.length, 1, "view only cannot fetch a package or document using an old link");
 });

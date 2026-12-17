@@ -10,12 +10,12 @@ export async function deliveryProof({db,storage,env,scope,actorId,sql,state}){
  const file=resolve('app/admin/bookings/[id]/actions.ts');
  const ast=ts.createSourceFile(file,await readFile(file,'utf8'),ts.ScriptTarget.Latest,true);
  const imports=new Map();for(const node of ast.statements){if(!ts.isImportDeclaration(node)||!node.importClause||node.importClause.isTypeOnly)continue;const bindings=node.importClause.namedBindings;if(bindings&&ts.isNamedImports(bindings))imports.set(node.moduleSpecifier.text,bindings.elements.filter(n=>!n.isTypeOnly).map(n=>(n.propertyName??n.name).text));}
- const real=new Set(['@/lib/booking/delivery-links','@/lib/media/finals/delivery','@/lib/media/finals/application','@/lib/email/templates']);
+ const real=new Set(['@/lib/booking/listing-media','@/lib/booking/delivery-links','@/lib/media/finals/delivery','@/lib/media/finals/application','@/lib/email/templates']);
  const sent=[];let withdraw=false,reads=0,disabled=false;
  const video={id:randomUUID(),type:'video',source:'manual',url:'https://example.invalid/video',metadata:null,ready_at:'2026-01-01'};
  const iguide={id:randomUUID(),type:'photo_gallery',source:'iguide',url:'https://youriguide.com/synthetic',metadata:{mls_photo_zip_url:'https://youriguide.com/synthetic/doc/gallery-low-res.zip?authtoken=fixture%2Fmls&download=1'},ready_at:'2026-01-01'};
  let deliverables=[video];
- const booking={id:scope.bookingId,property_id:scope.propertyId,quickbooks_invoice_url:'https://example.invalid/invoice',properties:{street_address:'Synthetic shoot'},profiles:{email:'realtor@example.invalid',full_name:'Synthetic Realtor',delivery_cc_emails:[]}};
+ const booking={id:scope.bookingId,iguide_id:'synthetic',iguide_portal_id:null,realtor_media_access:'download',status:'delivered',property_id:scope.propertyId,quickbooks_invoice_url:'https://example.invalid/invoice',properties:{street_address:'Synthetic shoot'},profiles:{email:'realtor@example.invalid',full_name:'Synthetic Realtor',delivery_cc_emails:[]}};
  const service={from(table){const q={select(){return q},eq(){return q},not(){return q},async single(){return {data:booking,error:null}},async maybeSingle(){return {data:table==='bookings'?booking:null,error:null}},async returns(){return {data:deliverables,error:null}},async upsert(){return {error:null}}};return q;}};
  const bridge={requireAdmin:async()=>({userId:actorId,organizationId:scope.organizationId,email:'operator@example.invalid'}),getServiceSupabase:()=>service,createProductionFinalsRuntime:async()=>{reads++;return disabled?null:{db,storage,env};},getOrganizationEmailSettings:async()=>{if(withdraw)sql(`update gallery_releases set state='withdrawn',withdrawn_at=now() where id='${state.gallery.releaseId}'`);return {invoiceTiming:'on_delivery'};},sendEmail:async value=>{sent.push(value);return {ok:true};},sendPushBestEffort:async()=>{},revalidatePath:()=>{}};
  const name='__PF_EMAIL_'+randomUUID().replaceAll('-','');globalThis[name]=bridge;

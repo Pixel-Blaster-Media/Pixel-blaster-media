@@ -15,8 +15,8 @@ const handler=createResumeHandler({
   if(!session)return null;signal.throwIfAborted();
   const {data:p,error}=await db.from('profiles').select('id,organization_id,role,archived_at').eq('id',session.actorId).abortSignal(signal).maybeSingle<{id:string;organization_id:string;role:string;archived_at:string|null}>();
   if(error||!p||p.archived_at)return null;
-  const {data:b,error:bookingError}=await db.from('bookings').select('id,property_id,status').eq('id',bookingId).eq('organization_id',p.organization_id).abortSignal(signal).maybeSingle<{id:string;property_id:string;status:string}>();
-  if(bookingError||!b||b.status==='cancelled')return null;
+  const {data:b,error:bookingError}=await db.from('bookings').select('id,property_id,status,realtor_media_access,owner_id').eq('id',bookingId).eq('organization_id',p.organization_id).abortSignal(signal).maybeSingle<{id:string;property_id:string;status:string;realtor_media_access:string;owner_id:string}>();
+  if(bookingError||!b||b.status==='cancelled'||(p.role!=='admin'&&(b.owner_id!==session.actorId||b.realtor_media_access!=='download')))return null;
   return {...session,operator:p.role==='admin',scope:{organizationId:p.organization_id,bookingId:b.id,propertyId:b.property_id}};
  },
  runtime:createProductionFinalsRuntime,

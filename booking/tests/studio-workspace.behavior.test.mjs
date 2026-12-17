@@ -96,6 +96,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
   const calls = [];
   const db = { from(table) { calls.push(table); return resultQuery({ data: table === 'bookings' ? (missing ? null : booking) : table === 'deliverables' ? [] : null }); } };
   const dependencies = {
+    './RealtorAccess': { default: Empty },
     './VendorInvites': { default: Empty },
     '@/lib/booking/vendor-invite-server': {
       loadVendorContacts: async org => { calls.push('contacts'); assert.equal(org, 'tenant'); return []; },

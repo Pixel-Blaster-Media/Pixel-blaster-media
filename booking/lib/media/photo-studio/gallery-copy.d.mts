@@ -11,7 +11,7 @@ export const MAX_BYTES:number;
 export const RECEIPT_SECONDS:number;
 export const ROOM_RECEIPT_SECONDS:number;
 export function sha(bytes:Buffer):string;
-export function createGalleryCopies(deps:{secret:Buffer;store:CopyStore;now?:()=>number}):{
+export function createGalleryCopies(deps:{delivery?:boolean;secret:Buffer;store:CopyStore;now?:()=>number}):{
  issue(args:{scope:CopyScope;sessionId:string;bytes:Buffer;label:CopyLabel;room?:string}):string;
  isRoomReference(args:{scope:CopyScope;sessionId:string;bytes:Buffer;receipt:string;room:string}):boolean;
  save(args:{scope:CopyScope;sessionId:string;bytes:Buffer;receipt:string|null;reviewed:boolean;expectedLabel:CopyLabel}):Promise<{kind:'saved';label:CopyLabel}|{kind:'invalid'|'slot_used'|'not_reviewed'}>;

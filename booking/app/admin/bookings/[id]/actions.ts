@@ -37,6 +37,7 @@ import {
   type CatalogItemRow,
 } from "@/lib/booking/catalog";
 import { buildDeliveryLinks } from "@/lib/booking/delivery-links";
+import { currentListingRow } from "@/lib/booking/listing-media";
 import {resolveFinalsDelivery} from '@/lib/media/finals/delivery';
 import {createProductionFinalsRuntime} from '@/lib/media/finals/production';
 import {currentFinals,currentFinalsDto} from '@/lib/media/finals/application';
@@ -178,6 +179,10 @@ interface BookingForInvoiceRow {
 }
 
 interface BookingForDeliveryEmailRow {
+  iguide_id: string | null;
+  iguide_portal_id: string | null;
+  realtor_media_access: "view" | "download";
+  status: string;
   id: string;
   property_id: string;
   quickbooks_invoice_url: string | null;
@@ -1137,7 +1142,7 @@ export async function sendDeliveryReadyEmail(
   const { data: booking, error: bookingError } = await service
     .from("bookings")
     .select(
-      "id, property_id, quickbooks_invoice_url, properties(street_address), profiles(email, full_name, delivery_cc_emails)",
+      "id, property_id, iguide_id, iguide_portal_id, realtor_media_access, status, quickbooks_invoice_url, properties(street_address), profiles(email, full_name, delivery_cc_emails)",
     )
     .eq("id", bookingId)
     .eq("organization_id", admin.organizationId)
@@ -1145,6 +1150,9 @@ export async function sendDeliveryReadyEmail(
 
   if (bookingError || !booking) {
     return { ok: false, error: "Booking not found." };
+  }
+  if (booking.status === "cancelled" || booking.realtor_media_access !== "download") {
+    return {ok:false,error:"Enable View & download for this booking before sending files."};
   }
   if (!booking.properties) {
     return { ok: false, error: "Booking has no property." };
@@ -1174,6 +1182,8 @@ export async function sendDeliveryReadyEmail(
   const { data: deliverables } = await service
     .from("deliverables")
     .select("id, type, url, source, thumbnail_url, metadata, ready_at")
+    .eq("organization_id", admin.organizationId)
+    .eq("property_id", booking.property_id)
     .eq("booking_id", booking.id)
     .not("ready_at", "is", null)
     .returns<ReadyDeliverableRow[]>();
@@ -1182,7 +1192,8 @@ export async function sendDeliveryReadyEmail(
     (deliverable) =>
       deliverable.source !== "fotello" &&
       deliverable.url &&
-      deliverable.url !== "about:blank",
+      deliverable.url !== "about:blank" &&
+      currentListingRow(deliverable, booking),
   );
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
   const finalsIdentity={actorId:admin.userId,operator:true,scope:{organizationId:admin.organizationId,bookingId:booking.id,propertyId:booking.property_id}};
@@ -1248,9 +1259,12 @@ export async function sendDeliveryReadyEmail(
   // Re-read after awaited billing and cover lookup, immediately before constructing the email.
   const deliveryLinks=await resolveFinalsDelivery(incumbentLinks,readFinals);
   if(!deliveryLinks.length)return {ok:false,error:'No currently confirmed media is available for delivery.',billingWarning};
-  const portalLink = appUrl
-    ? `${appUrl}/portal/${booking.property_id}`
-    : `/portal/${booking.property_id}`;
+  const gate = await service.from("bookings").select("realtor_media_access,status,iguide_id,iguide_portal_id")
+    .eq("organization_id",admin.organizationId).eq("id",booking.id).eq("property_id",booking.property_id).maybeSingle();
+  if (gate.error || gate.data?.realtor_media_access !== "download" || gate.data.status === "cancelled" ||
+      gate.data.iguide_id !== booking.iguide_id || gate.data.iguide_portal_id !== booking.iguide_portal_id)
+    return {ok:false,error:"Delivery access changed. Review this booking before sending.",billingWarning};
+  const portalLink = `${appUrl}/portal/${booking.property_id}?booking=${booking.id}`;
   const email = deliveryReadyEmail({
     contactName: booking.profiles.full_name ?? booking.profiles.email,
     streetAddress: booking.properties.street_address,

@@ -32,7 +32,7 @@ function quotaConfig() {
 
 export function isListingStudioPilot(identity: StudioIdentity) {
   const allowed = process.env.LISTING_STUDIO_PILOT_USERS;
-  // First release is intentionally one opted-in realtor, never a whole org.
+  // First release is intentionally one opted-in photographer, never a whole org.
   return listingStudioClientPhotoRolloutEnabled(process.env) && !!allowed && !allowed.includes(",") &&
     pilotIncludes(allowed, identity) && quotaConfig() !== null;
 }

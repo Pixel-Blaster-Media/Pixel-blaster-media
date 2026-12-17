@@ -13,7 +13,7 @@ import {buildDerivativeKey} from "../lib/media/storage/keys.ts";
 const driver = {
   "server-only": "",
   "@/lib/auth/current-user": "export const getCurrentUserResult = async () => fixture.identity",
-  "@/lib/supabase/server": "export const getServerSupabase = async () => fixture.db",
+  "@/lib/supabase/server": "export const getServerSupabase = async () => fixture.db; export const getServiceSupabase = () => fixture.service",
   "@/lib/media/finals/production": "export const createProductionFinalsRuntime = async () => fixture.runtime",
   "@smithy/node-http-handler": "export class NodeHttpHandler {}",
   "@aws-sdk/client-s3": `
@@ -32,6 +32,7 @@ const app = await build({
     export * as single from "${entry}/route.ts";
     export * as room from "${entry}/room/route.ts";
     export * as copies from "${entry}/copies/route.ts";
+    export * as stagingRequests from "${entry}/requests/route.ts";
     export * as credits from "${entry}/credits/route.ts";`},
   platform:"node", bundle:true, format:"cjs", write:false, external:["sharp"],
   plugins:[{name:"fictional-services",setup(build){
@@ -45,7 +46,7 @@ const sha=bytes=>createHash("sha256").update(bytes).digest("hex");
 const image=await sharp({create:{width:640,height:440,channels:3,background:"#cbb698"}}).jpeg().toBuffer();
 const uid=randomUUID;
 const company="00000000-0000-0000-0000-000000000001";
-const user=uid(), property=uid(), booking=uid();
+const owner=uid(), user=uid(), property=uid(), booking=uid();
 const ids=Array.from({length:5},()=>uid());
 const creditPrefix="listing-studio/pilot-v1/"+sha(company)+"/photo/";
 const bucket="pb-listing-studio-pilot-quota";
@@ -70,11 +71,11 @@ function setup(used=0) {
     LISTING_STUDIO_COPY_R2_ACCOUNT_ID:"6".repeat(32),LISTING_STUDIO_COPY_R2_ACCESS_KEY_ID:"7".repeat(32),
     LISTING_STUDIO_COPY_R2_SECRET_ACCESS_KEY:"8".repeat(64),LISTING_STUDIO_COPY_RECEIPT_KEY_HEX:"9".repeat(64),
   };
-  const profile={organizationId:company,userId:user,role:"realtor",archivedAt:null};
+  const profile={organizationId:company,userId:user,role:"admin",archivedAt:null};
   const claims={sub:user,session_id:uid()};
-  const rows={properties:{id:property,organization_id:company,owner_id:user},
-    bookings:{id:booking,status:"confirmed",property_id:property,owner_id:user,organization_id:company}};
-  const state={complete:true,release:{id:uid(),revision_number:1},
+  const rows={properties:{id:property,organization_id:company,owner_id:owner},
+    bookings:{id:booking,status:"confirmed",property_id:property,owner_id:owner,organization_id:company,realtor_media_access:"download",allow_staging_requests:true}};
+  const state={versions:[],complete:true,release:{id:uid(),revision_number:1},
     items:ids.map(id=>({id,derivative:{object_key:buildDerivativeKey(company,uid(),1,sha(image),"jpg"),
       bucket_name:env.PHOTO_FINALS_R2_BUCKET,sha256:"\\x"+sha(image),byte_size:image.length}})),
     packages:[{id:uid(),package_type:"full_res_zip"},{id:uid(),package_type:"mls_zip"}]};
@@ -85,14 +86,14 @@ function setup(used=0) {
     db:{
       auth:{getClaims:async()=>({data:{claims}})},
       from(table){
-        let row=rows[table];
+        let row=rows[table];if(table==="bookings")row={...row,properties:rows.properties};
         return {select(){return this},eq(field,value){if(row?.[field]!==value)row=null;return this},
           async maybeSingle(){return {data:row,error:null}}};
       },
     },
     runtime:{
       db:{async rpc(name,args){
-        assert.deepEqual(args,{p_actor:user,p_org:company,p_booking:booking,p_property:property,p_operator:false});
+        assert.deepEqual(args,{p_actor:profile.userId,p_org:company,p_booking:booking,p_property:property,p_operator:profile.role==="admin"});
         assert.ok(["photo_finals_access","photo_finals_current"].includes(name));
         return {data:name==="photo_finals_current"?state:null,error:null};
       }},
@@ -147,12 +148,22 @@ function setup(used=0) {
   const save=(receipt,bytes)=>api.copies.POST(request(copy,{method:"POST",body:bytes,
     headers:{origin,"Content-Type":"image/jpeg","X-Listing-Studio-Receipt":receipt,"X-Listing-Studio-Reviewed":"yes"}}),params);
   const getCopy=(list=false)=>api.copies.GET(request(list?copies:copy),params);
-  return {fixture,post,plan,payload,balance,save,getCopy};
+  const staging=(data,release=state.release.id,site=origin)=>{
+    const init=data?{method:"POST",headers:{origin:site,"content-type":"application/json"},body:JSON.stringify(data)}:{};
+    return api.stagingRequests[data?"POST":"GET"](request("/requests?bookingId="+booking+"&releaseId="+release,init),params);
+  };
+  const signIn=(role,actor)=>{
+    profile.userId=actor;
+    profile.role=role;
+    claims.sub=actor;
+    claims.session_id=uid();
+  };
+  return {fixture,post,plan,payload,balance,save,getCopy,staging,signIn};
 }
 
-test("realtor changes, wrong galleries and disabled settings reject all studio routes without charges",async()=>{
+test("operator changes, wrong galleries and disabled settings reject paid studio routes without charges",async()=>{
   for(const change of [
-    f=>{f.identity.kind="missing"},f=>{f.profile.role="admin"},f=>{f.profile.archivedAt="2026-01-01"},
+    f=>{f.identity.kind="missing"},f=>{f.profile.role="realtor"},f=>{f.profile.archivedAt="2026-01-01"},
     f=>{f.profile.userId=uid()},f=>{f.profile.organizationId=uid()},f=>{f.claims.sub=uid()},f=>{f.claims.session_id=""},
     f=>{f.rows.properties.owner_id=uid()},f=>{f.rows.bookings.owner_id=uid()},f=>{f.rows.bookings.property_id=uid()},
     f=>{f.rows.bookings.status="cancelled"},f=>{f.state.complete=false},f=>{f.runtime=null},
@@ -161,8 +172,8 @@ test("realtor changes, wrong galleries and disabled settings reject all studio r
     f=>{f.env.OPENAI_API_KEY=f.env.LISTING_STUDIO_CLIENT_OPENAI_API_KEY},
     f=>{f.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY=f.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY},
   ]){
-    const {fixture,post,plan,balance,getCopy}=setup();change(fixture);
-    for(const reply of [await post(),await post(plan),await balance(),await getCopy(true),await getCopy()]){
+    const {fixture,post,plan,balance,save}=setup();change(fixture);
+    for(const reply of [await post(),await post(plan),await balance(),await save("invalid",image)]){
       assert.equal(reply.status,404,String(change));
       assert.equal(reply.headers.get("Cache-Control"),"private, no-store");
     }
@@ -256,4 +267,90 @@ test("five-angle run, repeated requests, approved saves and a new session share 
   assert.equal((await getCopy()).status,404);
   assert.deepEqual(await (await getCopy(true)).json(),{copies:[]});
   assert.deepEqual(await (await balance()).json(),{remaining:0});
+});
+
+test("studio approvals reach the current realtor, with no edit rights or dependency on paid access",async()=>{
+  const {post,fixture,save,getCopy,signIn,plan,balance}=setup();
+  const result=await post();
+  const receipt=result.headers.get("X-Listing-Studio-Receipt");
+  const jpeg=Buffer.from(await result.arrayBuffer());
+  assert.deepEqual((await (await getCopy(true)).json()).copies,[],"a render alone is private");
+  assert.equal((await save(receipt,jpeg)).status,200);
+  assert.match([...fixture.saved.keys()][0],/^delivery\/v1\//);
+  signIn("realtor",owner);
+  // Even a misconfigured pilot entry cannot give an owner render access.
+  fixture.env.LISTING_STUDIO_PILOT_USERS=company+":"+owner;
+  for(const r of [await post(),await post(plan),await balance(),await save(receipt,jpeg)])assert.equal(r.status,404);
+  assert.equal(fixture.edits.length,1);
+  fixture.env.LISTING_STUDIO_CLIENT_PHOTOS="false";
+  assert.equal((await (await getCopy(true)).json()).copies[0].mode,"stage");
+  const delivered=await getCopy();
+  assert.equal(delivered.headers.get("content-length"),String(jpeg.length),"ZIP selection requires a known size");
+  assert.deepEqual(Buffer.from(await delivered.arrayBuffer()),jpeg);
+  fixture.rows.bookings.realtor_media_access="view";
+  const proof=await getCopy();
+  assert.equal(proof.status,200);
+  assert.equal(proof.headers.get("cache-control"),"private, no-store");
+  const marked=Buffer.from(await proof.arrayBuffer());
+  assert.notDeepEqual(marked,jpeg);
+  assert.equal((await sharp(marked).metadata()).format,"jpeg");
+  signIn("realtor",uid());
+  assert.equal((await getCopy()).status,404);
+  assert.equal((await getCopy(true)).status,404);
+  signIn("realtor",owner);
+  fixture.rows.bookings.status="cancelled";
+  assert.equal((await getCopy()).status,404);
+});
+
+test("requesting one or several angles records a bounded selection, never a render or credit",async()=>{
+  const {fixture,staging,signIn}=setup();
+  let active=null;
+  const release=fixture.state.release.id;
+  fixture.service={from(table){
+    assert.equal(table,"listing_staging_requests");
+    let patch,match=true;
+    return {select(){return this},eq(k,v){match&&=active?.[k]===v;return this},
+      order(){return this},limit(){return this},async maybeSingle(){
+        if(match&&patch)Object.assign(active,patch);
+        return {data:match?active:null,error:null};
+      },
+      async insert(row){
+        if(active?.status==="pending")return {error:{code:"23505"}};
+        active={id:uid(),...row,status:"pending"};
+        return {error:null};
+      },
+      update(data){patch=data;return this},
+    };
+  }};
+  const selection={ids:[ids[3],ids[0],ids[1]],style:"Coastal",room:"Bedroom"};
+  signIn("realtor",uid());
+  assert.equal((await staging(selection)).status,404);
+  signIn("realtor",owner);
+  fixture.rows.bookings.allow_staging_requests=false;
+  assert.equal((await staging(selection)).status,404);
+  fixture.rows.bookings.allow_staging_requests=true;
+  assert.equal((await staging(selection,uid())).status,404);
+  assert.equal((await staging(selection,release,"https://foreign.invalid")).status,403);
+  for(const patch of [{ids:[]},{ids:ids.slice(0,2)},{ids:[ids[0],ids[0],ids[0]]},{ids:[uid()]},
+    {room:"unlisted"},{style:"unknown"},{charge:1},{owner_id:uid()}]){
+    assert.equal((await staging({...selection,...patch})).status,400);
+  }
+  assert.equal(active,null);
+  assert.equal((await staging(selection)).status,201);
+  assert.equal(active.owner_id,owner);
+  assert.equal(active.organization_id,company);
+  assert.equal(active.release_id,release);
+  assert.equal((await staging(selection)).status,409);
+  const review={id:active.id,status:"completed"};
+  assert.equal((await staging(review)).status,400);
+  signIn("admin",user);
+  const record=(await (await staging()).json()).request;
+  assert.deepEqual(record,{...selection,id:active.id,status:"pending"});
+  assert.equal((await staging({...review,id:uid()})).status,409);
+  assert.equal((await staging(review)).status,200);
+  assert.equal((await staging(review)).status,409);
+  signIn("realtor",owner);
+  assert.equal((await (await staging()).json()).request.status,"completed");
+  assert.equal((await staging({...selection,ids:[ids[1]]})).status,201);
+  assert.equal(fixture.edits.length+fixture.reads+fixture.quota.size+fixture.saved.size,0);
 });

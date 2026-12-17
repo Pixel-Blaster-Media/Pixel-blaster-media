@@ -17,6 +17,9 @@ export const dynamic = "force-dynamic";
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 
 interface IGuideBookingRow {
+  realtor_media_access: string;
+  owner_id: string;
+  status: string;
   id: string;
   organization_id: string;
   iguide_id: string | null;
@@ -46,7 +49,7 @@ export async function GET(req: NextRequest) {
   const supabase = await getServerSupabase();
   const { data: booking, error: bookingError } = await supabase
     .from("bookings")
-    .select("id, organization_id, iguide_id, iguide_portal_id")
+    .select("id, organization_id, iguide_id, iguide_portal_id, realtor_media_access, owner_id, status")
     .eq("organization_id", user.organizationId)
     .eq("iguide_id", alias)
     .maybeSingle<IGuideBookingRow>();
@@ -58,6 +61,12 @@ export async function GET(req: NextRequest) {
   if (!booking) {
     return new NextResponse("This file is not part of your listing.", { status: 403 });
   }
+
+  if (user.role !== "admin" && (booking.status === "cancelled" || booking.owner_id !== user.userId))
+    return new NextResponse("File unavailable.", { status: 403 });
+  const proof = req.nextUrl.searchParams.get("preview") === "1" || (user.role !== "admin" && booking.realtor_media_access !== "download");
+  if (proof && !/^\/[a-z0-9_-]+\/doc\/floor_(?:imperial|metric)[a-z0-9_-]*\.jpe?g$/i.test(safeUrl.pathname))
+    return new NextResponse("Preview access only.", { status: 403 });
 
   let downloadUrl = safeUrl;
   let refreshed = false;
@@ -89,6 +98,15 @@ export async function GET(req: NextRequest) {
     return new NextResponse("File unavailable. Ask the photographer to sync iGUIDE again.", {
       status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
     });
+  }
+
+  if (proof) {
+    try {
+      const { proofResponse } = await import("@/lib/media/proof");
+      return await proofResponse(upstream);
+    } catch {
+      return new NextResponse("Preview unavailable.", {status:502});
+    }
   }
 
   return new NextResponse(upstream.body, {

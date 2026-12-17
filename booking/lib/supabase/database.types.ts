@@ -181,8 +181,30 @@ interface PropertiesTable {
   Relationships: [];
 }
 
+interface StagingRequestTable {
+  Row: {
+    id: string;
+    organization_id: string;
+    property_id: string;
+    owner_id: string;
+    booking_id: string;
+    release_id: string;
+    source_ids: string[];
+    room: string;
+    style: string;
+    status: "pending" | "completed" | "declined";
+    created_at: string;
+    resolved_at: string | null;
+  };
+  Insert: Omit<StagingRequestTable["Row"], "created_at" | "status" | "resolved_at" | "id">;
+  Update: Pick<StagingRequestTable["Row"], "status" | "resolved_at">;
+  Relationships: [];
+}
+
 interface BookingsTable {
   Row: {
+    realtor_media_access: "view" | "download";
+    allow_staging_requests: boolean;
     id: string;
     organization_id: string;
     property_id: string;
@@ -227,6 +249,8 @@ interface BookingsTable {
     owner_id: string;
     public_request_id?: string | null;
     public_request_fingerprint?: string | null;
+    realtor_media_access?: "view" | "download";
+    allow_staging_requests?: boolean;
     status?: BookingStatus;
     scheduled_at?: string | null;
     scheduled_ends_at?: string | null;
@@ -1336,6 +1360,7 @@ export interface Database {
       beta_company_invites: BetaCompanyInvitesTable;
       properties: PropertiesTable;
       bookings: BookingsTable;
+      listing_staging_requests: StagingRequestTable;
       booking_internal_notes: BookingInternalNotesTable;
       deliverables: DeliverablesTable;
       booking_requests: BookingRequestsTable;

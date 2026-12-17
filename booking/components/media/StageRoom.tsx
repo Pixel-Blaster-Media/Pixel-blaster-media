@@ -9,6 +9,7 @@ import {saveRoomPhoto, stageAngle, type RoomPhoto, type RoomPlan, type RoomResul
 type Props = {
   propertyId: string; bookingId: string; items: RoomPhoto[]; fixturePreview?: boolean;
   example?: RoomExample;
+  preset?: {ids:string[];room:Room;style:Style};
   balance?: StudioBalance;
   onCopySaved?: (id: string) => void;
 };
@@ -25,11 +26,11 @@ export default function StageRoom(props: Props) {
   return props.items.length >= 3 ? <RoomSession key={key} {...props}/> : null;
 }
 
-function RoomSession({propertyId, bookingId, items, fixturePreview: sample, example, onCopySaved, balance}: Props) {
+function RoomSession({propertyId, bookingId, items, fixturePreview: sample, example, onCopySaved, balance, preset}: Props) {
   const root = sample ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
-  const [ids, setIds] = useState<string[]>(() => sample ? items.slice(0, 3).map(i => i.id) : []);
-  const [room, setRoom] = useState<Room>(sample && example ? example.room : "Living room");
-  const [style, setStyle] = useState<Style>(sample && example ? example.style : "Warm modern");
+  const [ids, setIds] = useState<string[]>(() => sample ? items.slice(0, 3).map(i => i.id) : preset?.ids ?? []);
+  const [room, setRoom] = useState<Room>(sample && example ? example.room : preset?.room ?? "Living room");
+  const [style, setStyle] = useState<Style>(sample && example ? example.style : preset?.style ?? "Warm modern");
   const [consent, setConsent] = useState(!!sample);
   const [plan, setPlan] = useState<RoomPlan>();
   const [results, setResults] = useState<Record<string, RoomResult>>({});
@@ -185,10 +186,10 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
           className="absolute inset-0 h-full w-full object-contain" style={{clipPath: "inset(0 0 0 " + split + "%)"}}
           onLoad={e => saveRatio(current.url, e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
           onError={() => saveRatio(current.url, -1)}/>}
-        {(!current || split > 22) && <span className="absolute left-3 top-3 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white">
+        {(!current || split > 22) && <span className="absolute left-3 top-3 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium !text-white">
           {current ? "Original" : "Photo " + two(index(selected)) + (first ? " · Reference" : "")}
         </span>}
-        {current && split < 75 && <span className="absolute right-3 top-3 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white">Staged</span>}
+        {current && split < 75 && <span className="absolute right-3 top-3 rounded-md bg-black/75 px-2.5 py-1.5 text-xs font-medium !text-white">Staged</span>}
         {current && <>
           <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{left: split + "%"}}>
             <span className="absolute top-1/2 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white text-stone-900 shadow-md"><ArrowLeftRight size={17}/></span>
@@ -196,7 +197,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
           <input type="range" min={0} max={100} value={split} aria-label="Compare original and staged photo" aria-valuetext={split + "% original"}
             onChange={e => setSplit(Number(e.target.value))} className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"/>
         </>}
-        {busy && <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/55 text-sm font-semibold text-white" role="status"><LoaderCircle className="animate-spin" size={20}/>{busy}</div>}
+        {busy && <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/55 text-sm font-semibold !text-white" role="status"><LoaderCircle className="animate-spin" size={20}/>{busy}</div>}
       </div>
       {current && <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={small}>Photo {index(selected)} of {items.length}</span>

@@ -17,10 +17,15 @@ function secureEqual(a,b){return a.length===b.length&&timingSafeEqual(a,b)}
 function jpeg(input) {
  return Buffer.isBuffer(input)&&input.length>=5&&input.length<=MAX_BYTES&&input[0]===255&&input[1]===216&&input[2]===255&&input.at(-2)===255&&input.at(-1)===217;
 }
-const keyFor=(sc,label)=>'v1/'+scopes.map(k=>sc[k]).join('/')+'/'+(label==='virtually staged'?'virtually-staged':'ai-edited')+'.jpg';
-export function createGalleryCopies({secret,store,now=()=>Math.floor(Date.now()/1000)}) {
+
+export function createGalleryCopies({secret,store,delivery=false,now=()=>Math.floor(Date.now()/1000)}) {
  if (!Buffer.isBuffer(secret)||secret.length<32) throw new Error('dedicated receipt key required');
- const sign=payload=>createHmac('sha256',secret).update('pixel-blaster/gallery-copy/v1.').update(payload).digest();
+ // A studio approval is shared only within this release. Private pilot edits
+ // retain their actor namespace. Receipts always include the reviewing actor.
+ const fields=scopes.slice(0,-1).filter(k=>!delivery||k!=='actorId');
+ const directory=sc=>(delivery?'delivery/v1/':'v1/')+fields.map(k=>sc[k]).join('/')+'/';
+ const keyFor=(sc,label)=>directory(sc)+sc.sourceId+'/'+(label==='virtually staged'?'virtually-staged':'ai-edited')+'.jpg';
+ const sign=payload=>createHmac('sha256',secret).update(delivery?'pixel-blaster/delivery/v1.':'pixel-blaster/gallery-copy/v1.').update(payload).digest();
  function inspect({receipt,scope,sessionId,bytes}) {
   if(!validScope(scope)||!validSession(sessionId)||typeof receipt!=='string'||receipt.length>1400||!jpeg(bytes))return null;
   try{
@@ -67,7 +72,7 @@ export function createGalleryCopies({secret,store,now=()=>Math.floor(Date.now()/
  async function list(scope,allowedSourceIds) {
   if(!scope||!scopes.slice(0,-1).every(k=>uuid.test(scope[k]??'')))throw new Error('invalid gallery');
   if(!Array.isArray(allowedSourceIds)||allowedSourceIds.length>100||!allowedSourceIds.every(v=>uuid.test(v)))throw new Error('invalid gallery membership');
-  const prefix='v1/'+scopes.slice(0,-1).map(k=>scope[k]).join('/')+'/';
+  const prefix=directory(scope);
   const allowed=new Set(allowedSourceIds);
   const found=await store.list(prefix,201);
   if(!Array.isArray(found)||found.length>200)throw new Error('private gallery needs support');

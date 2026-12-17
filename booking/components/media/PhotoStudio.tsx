@@ -13,7 +13,7 @@ type Original =
 type Result = {file: Blob; url: string; receipt?: string; saveUntil?: number; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
 type Gallery = {id: string; url: string}[];
 export type StudioBalance = {remaining: number | null | undefined; refresh(): void};
-type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void; balance?:StudioBalance};
+type StudioProps = {preset?:{room:Room;style:Style}; propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void; balance?:StudioBalance};
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureGallery = [{id: "67c32a06-8037-4936-ab6f-e5a6f6ef930b", url:"/listing-studio-sample/original.jpg"}];
 const button = "min-h-11 rounded-xl border border-realtor-primary/20 px-4 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
@@ -106,7 +106,7 @@ export function FurnishingStylePicker({value, choose, className}: {
 export default function PhotoStudio(props: StudioProps) {
   return <Studio key={props.propertyId + ":" + (props.bookingId ?? "") + ":" + (props.initialGalleryImageId ?? "")} {...props}/>;
 }
-function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved, balance}: StudioProps) {
+function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved, balance, preset}: StudioProps) {
   const noCredit = !!balance && (balance.remaining === 0 || balance.remaining === undefined);
   const selected = initialGalleryImageId && imageIdPattern.test(initialGalleryImageId)
     ? fixturePreview
@@ -125,8 +125,8 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
   const [angleConfirmed, setAngleConfirmed] = useState(false);
   const [roomLayout, setRoomLayout] = useState("");
   const [mode, setMode] = useState<Mode>(presetsOnly ? "stage" : "declutter");
-  const [room, setRoom] = useState<Room>(fixturePreview && example ? example.room : "Living room");
-  const [style, setStyle] = useState<Style>(fixturePreview && example ? example.style : styles[0]);
+  const [room, setRoom] = useState<Room>(fixturePreview && example ? example.room : preset?.room ?? "Living room");
+  const [style, setStyle] = useState<Style>(fixturePreview && example ? example.style : preset?.style ?? styles[0]);
   const [instruction, setInstruction] = useState("");
   const [confirmed, setConfirmed] = useState(Boolean(presetsOnly && fixturePreview));
   const [reviewedUrl, setReviewedUrl] = useState<string | null>(null);
@@ -331,7 +331,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
     const primary = "flex items-center justify-center gap-2 w-full min-h-12 rounded-lg bg-realtor-primary text-white font-medium px-3 py-3 disabled:opacity-45 hover:enabled:bg-realtor-primary-dark";
     const action = "flex items-center justify-center gap-2 w-full min-h-11 rounded-lg border border-realtor-primary/30 px-3 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
     const picker = "block w-full min-h-11 rounded-lg border border-realtor-primary/20 px-3 bg-white text-base text-realtor-text";
-    const badge = "pointer-events-none absolute top-3 rounded bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white";
+    const badge = "pointer-events-none absolute top-3 rounded bg-black/75 px-2.5 py-1.5 text-xs font-medium !text-white";
     const ratio = (i: HTMLImageElement) => i.naturalWidth && i.naturalHeight ? i.naturalWidth / i.naturalHeight : -1;
     const failure = sourceRatio < 0 || editRatio < 0;
     const modeLabel = mode === "stage" ? "Virtually staged" : "Decluttered";

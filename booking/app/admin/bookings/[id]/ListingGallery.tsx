@@ -52,7 +52,7 @@ export function MediaImage({ item, className }: { item: MediaLink; className: st
   );
 }
 
-export function PlanGallery({ floors }: { floors: ListingMedia["floors"] }) {
+export function PlanGallery({ floors, download = true }: { floors: ListingMedia["floors"]; download?: boolean }) {
   const [unit, setUnit] = useState<PlanUnit>(floors.feet.length ? "feet" : "metres");
   const shown = floors[unit].length ? unit : unit === "feet" ? "metres" : "feet";
   return (
@@ -82,7 +82,7 @@ export function PlanGallery({ floors }: { floors: ListingMedia["floors"] }) {
           </div>
         )}
       </div>
-      <ListingGallery key={shown} items={floors[shown]} plan />
+      <ListingGallery key={shown} items={floors[shown]} plan download={download} />
     </>
   );
 }
@@ -91,10 +91,12 @@ export default function ListingGallery({
   items,
   children,
   plan = false,
+  download = true,
 }: {
   items: MediaLink[];
   children?: ReactNode;
   plan?: boolean;
+  download?: boolean;
 }) {
   const upload = useRef<HTMLDetailsElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -105,6 +107,8 @@ export default function ListingGallery({
     const panel = upload.current;
     if (!panel) return;
     panel.open = true;
+    const tools = panel.querySelector<HTMLDetailsElement>("[data-photo-uploads]");
+    if (tools) tools.open = true;
     panel.querySelector("summary")?.focus({ preventScroll: true });
     panel.scrollIntoView({ block: "start" });
   }
@@ -184,7 +188,7 @@ export default function ListingGallery({
             {plan && (
               <div className="flex items-center justify-between gap-2 border-t border-realtor-primary/10 px-4 py-2 text-sm font-semibold">
                 <span className="break-words">{item.label}</span>
-                <a
+                {download && <a
                   href={item.url}
                   className="inline-flex min-h-11 items-center gap-2 text-realtor-primary"
                   download
@@ -192,7 +196,7 @@ export default function ListingGallery({
                 >
                   <Download size={17} aria-hidden />
                   JPG
-                </a>
+                </a>}
               </div>
             )}
           </div>
@@ -202,6 +206,7 @@ export default function ListingGallery({
         <details
           ref={upload}
           id="listing-uploads"
+          open
           className="border border-realtor-primary/15 bg-white px-4 py-2"
         >
           <summary className="cursor-pointer text-sm font-semibold">

@@ -1,3 +1,4 @@
+import RealtorAccess from "./RealtorAccess";
 import { currentListingRow, listingMedia } from "@/lib/booking/listing-media";
 import VendorInvites from "./VendorInvites";
 import { getVendorInvitePanelData, loadVendorContacts } from "@/lib/booking/vendor-invite-server";
@@ -74,6 +75,8 @@ import VideoLinksSection from "./VideoLinksSection";
 export const dynamic = "force-dynamic";
 
 interface BookingDetail {
+  realtor_media_access: "view" | "download";
+  allow_staging_requests: boolean;
   lifecycle_version: number;
   id: string;
   status: BookingStatus;
@@ -214,7 +217,7 @@ export default async function BookingDetailPage({
       supabase
         .from("bookings")
         .select(
-          "id, lifecycle_version, status, scheduled_at, scheduled_ends_at, services, add_ons, square_footage, unit_number, is_vacant, include_basement, client_notes, iguide_id, iguide_portal_id, quickbooks_invoice_id, quickbooks_invoice_number, quickbooks_invoice_url, quickbooks_invoice_status, quickbooks_invoice_total_cents, quickbooks_invoice_synced_at, created_at, properties(id, street_address, city, province, postal_code), profiles(id, full_name, email, phone, brokerage, delivery_cc_emails, internal_notes, ai_memory)",
+          "id, lifecycle_version, realtor_media_access, allow_staging_requests, status, scheduled_at, scheduled_ends_at, services, add_ons, square_footage, unit_number, is_vacant, include_basement, client_notes, iguide_id, iguide_portal_id, quickbooks_invoice_id, quickbooks_invoice_number, quickbooks_invoice_url, quickbooks_invoice_status, quickbooks_invoice_total_cents, quickbooks_invoice_synced_at, created_at, properties(id, street_address, city, province, postal_code), profiles(id, full_name, email, phone, brokerage, delivery_cc_emails, internal_notes, ai_memory)",
         )
         .eq("id", id)
         .eq("organization_id", admin.organizationId)
@@ -406,6 +409,11 @@ export default async function BookingDetailPage({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {booking.status !== "cancelled" && property && (
+              <RealtorAccess key={booking.id + ":" + booking.lifecycle_version}
+                bookingId={booking.id} version={booking.lifecycle_version} access={booking.realtor_media_access}
+                requests={booking.allow_staging_requests} />
+            )}
             <Link
               href={`/admin/bookings/${booking.id}?tab=delivery`}
               className="studio-primary text-sm"
@@ -574,7 +582,9 @@ export default async function BookingDetailPage({
               title="Send the media"
               body="Preview links, add extra recipients, and resend the email."
             />
-            <DeliveryEmailPanel
+            {booking.realtor_media_access !== "download" || booking.status === "cancelled" ? (
+              <p className="studio-panel p-4 text-sm">File delivery is paused. To send files, choose View &amp; download in Realtor access on an active booking.</p>
+            ) : <DeliveryEmailPanel
               bookingId={booking.id}
               deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}
               primaryRecipientEmail={deliveryRoutes?.delivery ?? profile?.email ?? null}
@@ -584,7 +594,7 @@ export default async function BookingDetailPage({
                 ...(deliveryRoutes?.copies ?? []),
               ]}
               adminEmail={admin.email}
-            />
+            />}
             {profile?.internal_notes || profileMemorySummary.length ? (
               <AgentNotesReminder
                 notes={profile?.internal_notes ?? null}

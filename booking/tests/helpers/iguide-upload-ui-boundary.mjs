@@ -1,3 +1,4 @@
+import {beforeDelivery} from "./listing-delivery-boundary.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,6 +32,7 @@ export const uploadComponents = [
 // Only the hash-checked iGUIDE and listing workspace files are projected back.
 export function beforeIGuideUpload(path, source) {
   if (!Object.hasOwn(hashes, path)) return source;
+  source=beforeDelivery(path,source);
   assert.equal(
     createHash("sha256").update(source).digest("hex"),
     hashes[path],

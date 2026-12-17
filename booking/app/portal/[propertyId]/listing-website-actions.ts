@@ -41,6 +41,7 @@ export async function savePortalListingWebsite(
   formData: FormData,
 ): Promise<ListingWebsiteSaveResult> {
   const user = await requireUser(`/portal/${propertyId}`);
+  if (user.role !== "admin") return {ok:false, error:"Ask your photographer to change this website."};
   const service = getServiceSupabase();
 
   const { data: property, error: propertyError } = await service

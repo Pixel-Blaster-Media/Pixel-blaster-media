@@ -2,6 +2,7 @@
 // runtimes can have Sharp/libvips but no installed fonts. Keep the label painted
 // into the JPEG rather than relying on a caption or a browser overlay.
 const glyphs: Record<string, string> = {
+  P: "11110/10001/10001/11110/10000/10000/10000",
   A: "01110/10001/10001/11111/10001/10001/10001",
   I: "111/010/010/010/010/010/111",
   a: "00000/00000/01110/00001/01111/10001/01111",
@@ -20,7 +21,7 @@ const glyphs: Record<string, string> = {
   y: "00000/10001/10001/10001/01111/00001/11110",
 };
 
-export function photoDisclosureMark(label: "virtually staged" | "AI edited" | "digitally altered twilight", imageWidth: number) {
+export function photoDisclosureMark(label: "Preview" | "virtually staged" | "AI edited" | "digitally altered twilight", imageWidth: number) {
   const scale = Math.max(1, Math.round(imageWidth * 0.0085 / 7));
   const padding = scale * 3;
   const height = 7 * scale + padding * 2;
