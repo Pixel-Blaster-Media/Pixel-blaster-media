@@ -1,19 +1,45 @@
 'use client';
 /* eslint-disable @next/next/no-img-element -- Session-bound private images bypass shared optimization. */
 import {useEffect,useRef,useState} from 'react';
-import PhotoStudio from './PhotoStudio';
+import PhotoStudio, {type StudioBalance} from './PhotoStudio';
 import StageRoom from './StageRoom';
 
 type Item={id:string;url:string};
 type Saved={sourceId:string;mode:"stage"|"declutter"};
-type StudioContext={propertyId:string;bookingId:string;fixturePreview?:boolean;presetsOnly?:boolean;roomEnabled?:boolean};
+type StudioContext={propertyId:string;bookingId:string;fixturePreview?:boolean;presetsOnly?:boolean;roomEnabled?:boolean;balance?:StudioBalance};
 const control='min-h-11 min-w-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
-export default function FinalsGallery({items,studio}:{items:Item[];studio?:StudioContext}){
+function usePhotoBalance(url:string|null):StudioBalance|undefined{
+ const [revision,refresh]=useState(0);
+ const [snapshot,setSnapshot]=useState<{url:string;revision:number;remaining:number|null}>();
+ useEffect(()=>{
+  if(!url)return;
+  const controller=new AbortController();
+  void (async()=>{
+   let remaining:number|null=null;
+   try{
+    const response=await fetch(url,{signal:controller.signal,cache:'no-store',redirect:'error'});
+    const value=response.ok?(await response.json())?.remaining:null;
+    if(Number.isSafeInteger(value)&&value>=0)remaining=value;
+   }catch{/* The server still enforces the quota on every attempt. */}
+   if(!controller.signal.aborted)setSnapshot({url,revision,remaining});
+  })();
+  return()=>controller.abort();
+ },[url,revision]);
+ if(!url)return undefined;
+ return {
+  remaining:snapshot?.url===url&&snapshot.revision===revision?snapshot.remaining:undefined,
+  refresh:()=>refresh(n=>n+1),
+ };
+}
+export default function FinalsGallery({items,studio:context}:{items:Item[];studio?:StudioContext}){
  const [active,setActive]=useState<number|null>(null);
  const [generation,setGeneration]=useState(0);
  const [saved,setSaved]=useState<Saved[]>([]);
- const root=studio?.presetsOnly&&!studio.fixturePreview?'/api/portal/photo-studio/'+studio.propertyId+'/copies':null;
- const bookingId=studio?.bookingId;
+ const base=context?.presetsOnly&&!context.fixturePreview?'/api/portal/photo-studio/'+context.propertyId:null;
+ const root=base?base+'/copies':null;
+ const bookingId=context?.bookingId;
+ const balance=usePhotoBalance(base&&bookingId?base+'/credits?'+new URLSearchParams({bookingId}):null);
+ const studio=context?{...context,balance}:undefined;
  useEffect(()=>{
   if(!root||!bookingId)return;
   const c=new AbortController();

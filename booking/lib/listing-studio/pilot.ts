@@ -1,9 +1,9 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { NodeHttpHandler } from "@smithy/node-http-handler";
-import { claimStudioSlot, pilotIncludes, type QuotaResult, type StudioIdentity, type StudioKind } from "./quota";
+import { claimStudioSlot, LISTING_STUDIO_CAP, pilotIncludes, remainingPhotoCredits, type QuotaResult, type StudioIdentity, type StudioKind } from "./quota";
 
 import { listingStudioClientPhotoRolloutEnabled } from "./client-rollout";
 
@@ -21,7 +21,9 @@ function quotaConfig() {
     process.env.LISTING_STUDIO_QUOTA_ACK !== "private-nonexpiring-atomic-r2-v1" ||
     !/^[a-f0-9]{32}$/.test(account) ||
     bucket !== "pb-listing-studio-pilot-quota" ||
+    bucket === process.env.PHOTO_FINALS_R2_BUCKET ||
     accessKeyId === process.env.PHOTO_FINALS_R2_ACCESS_KEY_ID ||
+    secretAccessKey === process.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY ||
     !/^[a-f0-9]{32}$/.test(accessKeyId) ||
     !/^[a-f0-9]{64}$/.test(secretAccessKey)
   ) return null;
@@ -65,10 +67,12 @@ export async function claimListingStudioPhotoRequest(identity: StudioIdentity, r
   }
 }
 
-export async function reserveListingStudioUse(input: StudioIdentity & { kind: StudioKind }): Promise<QuotaResult> {
-  if (!isListingStudioPilot(input) || input.kind !== "photo") return "unavailable";
+// Preserve the existing organization-wide pilot namespace, including all
+// previous charges. Never construct a second allowance from a user or booking.
+function photoSlots(input: StudioIdentity) {
+  if (!isListingStudioPilot(input)) return null;
   const config = quotaConfig();
-  if (!config) return "unavailable";
+  if (!config) return null;
   const company = createHash("sha256").update(input.organizationId.toLowerCase()).digest("hex");
   const client = new S3Client({
     region: "auto",
@@ -77,13 +81,39 @@ export async function reserveListingStudioUse(input: StudioIdentity & { kind: St
     requestHandler: new NodeHttpHandler({ connectionTimeout: 1000, requestTimeout: 3000 }),
     maxAttempts: 1,
   });
+  return {client, bucket: config.bucket, prefix: `listing-studio/pilot-v1/${company}/photo/`};
+}
+
+export async function availableListingStudioPhotos(identity: StudioIdentity) {
+  const slots = photoSlots(identity);
+  if (!slots) return null;
+  const {client, bucket, prefix} = slots;
+  try {
+    const result = await client.send(new ListObjectsV2Command({
+      Bucket: bucket, Prefix: prefix, MaxKeys: LISTING_STUDIO_CAP.photo + 1,
+    }), {abortSignal: AbortSignal.timeout(5000)});
+    const keys = (result.Contents ?? []).map(row => row.Key);
+    if (result.KeyCount !== keys.length) return null;
+    return remainingPhotoCredits(prefix, keys, result.IsTruncated);
+  } catch {
+    return null;
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function reserveListingStudioUse(input: StudioIdentity & {kind: StudioKind}, minimumAvailable = 1): Promise<QuotaResult> {
+  if (input.kind !== "photo") return "unavailable";
+  const slots = photoSlots(input);
+  if (!slots) return "unavailable";
+  const {client, bucket, prefix} = slots;
   const abortSignal = AbortSignal.timeout(7000);
   try {
     return await claimStudioSlot(input.kind, async (index) => {
       try {
         await client.send(new PutObjectCommand({
-          Bucket: config.bucket,
-          Key: `listing-studio/pilot-v1/${company}/${input.kind}/${index}`,
+          Bucket: bucket,
+          Key: prefix + index,
           Body: "1",
           ContentLength: 1,
           ContentType: "text/plain",
@@ -96,7 +126,7 @@ export async function reserveListingStudioUse(input: StudioIdentity & { kind: St
         }
         throw error;
       }
-    });
+    }, minimumAvailable);
   } finally {
     client.destroy();
   }

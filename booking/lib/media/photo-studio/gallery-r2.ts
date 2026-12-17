@@ -21,7 +21,8 @@ function config(){
  const receiptKey=required('LISTING_STUDIO_COPY_RECEIPT_KEY_HEX',/^[a-f0-9]{64}$/);
  if([process.env.PHOTO_FINALS_R2_BUCKET,process.env.LISTING_STUDIO_R2_QUOTA_BUCKET].includes(bucket)||
     [process.env.PHOTO_FINALS_R2_ACCESS_KEY_ID,process.env.LISTING_STUDIO_R2_ACCESS_KEY_ID].includes(accessKeyId)||
-    [process.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY,process.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY,receiptKey].includes(secretAccessKey))throw new Error('copy storage must be separate');
+    [process.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY,process.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY,receiptKey].includes(secretAccessKey)||
+    [process.env.PHOTO_FINALS_R2_SECRET_ACCESS_KEY,process.env.LISTING_STUDIO_R2_SECRET_ACCESS_KEY].includes(receiptKey))throw new Error('copy storage must be separate');
  return {account,bucket,accessKeyId,secretAccessKey,receiptKey};
 }
 export function galleryCopyConfigured(){try{config();return true}catch{return false}}

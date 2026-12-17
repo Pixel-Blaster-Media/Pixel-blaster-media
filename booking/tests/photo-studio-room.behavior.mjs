@@ -16,7 +16,7 @@ const images = await Promise.all(ids.map((_, i) => sharp({
 }).jpeg().toBuffer()));
 function setup(preset={}) {
   const state = {enabled:true, gallery:true, now:2000, scope, sessionId:uid(), ids, spent:0, reads:0, calls:[],
-    claims:new Set(), storage:new Map(), quota:"ok", source:true};
+    claims:new Set(), storage:new Map(), quota:"ok", source:true,minimums:[]};
   const copies = createGalleryCopies({secret:randomBytes(32), now:()=>state.now, store:{
     async putIfAbsent(key,data){if(state.storage.has(key))return "exists";state.storage.set(key,data);return "written"},
     async read(key){return state.storage.get(key)}, async list(){return [...state.storage.keys()]},
@@ -24,13 +24,13 @@ function setup(preset={}) {
   const stage = room.createStageRoomHandler({
     enabled:()=>state.enabled, sameOrigin:async r=>r.headers.get("origin")===origin, copies:()=>copies,
     resolveGallery:async()=>state.gallery?{scope:state.scope,sessionId:state.sessionId,sourceIds:state.ids,
-      async readSource(id){state.reads++;return state.source?new Response(images[ids.indexOf(id)]):null}}:null,
+      async readSource(id){state.reads++;if(state.withdrawOnRead)state.gallery=false;return state.source?new Response(images[ids.indexOf(id)]):null}}:null,
     claim:async(_,id)=>{
       assert.match(id,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
       if(state.claims.has(id))return "duplicate";
       state.claims.add(id);return "ok";
     },
-    reserve:async()=>{if(state.quota==="ok")state.spent++;return state.quota;},
+    reserve:async(_,minimum)=>{state.minimums.push(minimum);if(state.quota==="ok")state.spent++;return state.quota;},
     editor:async()=>state.offline?null:async(jpeg,prompt,reference)=>{
       state.calls.push({jpeg,prompt,reference});
       if(state.fail)throw new Error("provider error");
@@ -124,6 +124,7 @@ test("five gallery views use one identical reviewed first frame and separate sig
     saves.push([Buffer.from(await r.arrayBuffer()),r.headers.get("X-Listing-Studio-Receipt")]);
   }
   assert.equal(state.spent,5);
+  assert.deepEqual(state.minimums,[5,1,1,1,1]);
   assert.equal(state.storage.size,0);
   for(const [i,[bytes,receipt]] of saves.entries()){
     const args={scope:{...scope,sourceId:ids[i]},bytes,sessionId:state.sessionId,receipt,expectedLabel:"virtually staged"};
@@ -134,6 +135,15 @@ test("five gallery views use one identical reviewed first frame and separate sig
   }
   assert.equal(state.storage.size,5);
   assert.equal((await copies.list(scope,ids)).length,5);
+});
+
+test("gallery withdrawal while opening a photo cancels before any claim, render or reservation",async()=>{
+  const {state,run}=setup();
+  state.withdrawOnRead=true;
+  const response=await run();
+  assert.equal(response.status,409);
+  assert.equal(response.headers.get("X-Listing-Studio-Credits-Used"),"0");
+  assert.equal(state.claims.size+state.calls.length+state.minimums.length,0);
 });
 
 test("no claims on bad selections, missing permission, extra fields, forged uploads, cross-origin or disabled requests",async()=>{

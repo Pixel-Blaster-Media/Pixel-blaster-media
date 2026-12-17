@@ -20,7 +20,7 @@ const stage = createStageRoomHandler({
     return key && project ? (jpeg, prompt, reference) => editListingStudioPhoto(key, jpeg, prompt, reference, project) : null;
   },
   claim: claimListingStudioPhotoRequest,
-  reserve: principal => reserveListingStudioUse({...principal, kind: "photo"}),
+  reserve: (principal, minimumAvailable) => reserveListingStudioUse({...principal, kind: "photo"}, minimumAvailable),
 });
 
 export async function POST(request: Request, context: {params: Promise<{propertyId: string}>}) {

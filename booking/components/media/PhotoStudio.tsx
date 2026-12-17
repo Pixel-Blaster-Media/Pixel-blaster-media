@@ -12,7 +12,8 @@ type Original =
   | {kind: "upload"; file: File; url: string};
 type Result = {file: Blob; url: string; receipt?: string; saveUntil?: number; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
 type Gallery = {id: string; url: string}[];
-type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void};
+export type StudioBalance = {remaining: number | null | undefined; refresh(): void};
+type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void; balance?:StudioBalance};
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureGallery = [{id: "67c32a06-8037-4936-ab6f-e5a6f6ef930b", url:"/listing-studio-sample/original.jpg"}];
 const button = "min-h-11 rounded-xl border border-realtor-primary/20 px-4 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
@@ -70,6 +71,18 @@ function MatchedAngleReview({originalUrl, matchedUrl, busy}: {originalUrl: strin
   </section>;
 }
 
+export function CreditBalance({balance}: {balance?: StudioBalance}) {
+  if (!balance) return null;
+  const {remaining} = balance;
+  return <div className="flex items-center justify-between gap-2 text-sm">
+    <span role="status">{remaining === undefined ? "Checking available credits…" :
+      remaining === null ? "Balance unavailable. Credits will be checked before rendering." :
+      remaining + (remaining === 1 ? " photo credit available" : " photo credits available")}</span>
+    <button type="button" className="min-h-11 shrink-0 underline" disabled={remaining === undefined}
+      onClick={balance.refresh}>Refresh balance</button>
+  </div>;
+}
+
 export function FurnishingStylePicker({value, choose, className}: {
   value: Style; choose: (next: Style) => void; className: string;
 }) {
@@ -93,7 +106,8 @@ export function FurnishingStylePicker({value, choose, className}: {
 export default function PhotoStudio(props: StudioProps) {
   return <Studio key={props.propertyId + ":" + (props.bookingId ?? "") + ":" + (props.initialGalleryImageId ?? "")} {...props}/>;
 }
-function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved}: StudioProps) {
+function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved, balance}: StudioProps) {
+  const noCredit = !!balance && (balance.remaining === 0 || balance.remaining === undefined);
   const selected = initialGalleryImageId && imageIdPattern.test(initialGalleryImageId)
     ? fixturePreview
       ? example ? {id:initialGalleryImageId, url:example.originalUrl} : fixtureGallery.find(i => i.id === initialGalleryImageId)
@@ -224,7 +238,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
   }
   async function render(followUp: boolean) {
     if (presetsOnly && (original?.kind !== "gallery" || instruction || (mode !== "declutter" && mode !== "stage"))) return;
-    if (presetsOnly && (sourceRatio <= 0 || result)) return;
+    if (presetsOnly && (sourceRatio <= 0 || result || noCredit)) return;
     if (current.current || !original || !confirmed || (mode === "custom" && !instruction.trim()) || (followUp && (!instruction.trim() || !canRefine))) return;
     const controller = new AbortController();
     resetAngle(); current.current = controller; setBusy(true); setReviewedUrl(null);
@@ -281,6 +295,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "The preview could not be loaded.");
     } finally {
       if (current.current === controller) current.current = null;
+      if (presetsOnly && !fixturePreview) balance?.refresh();
       if (!controller.signal.aborted) {
         setBusy(false);
         if (presetsOnly) setConfirmed(Boolean(fixturePreview));
@@ -392,7 +407,8 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
             I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails.
           </label>}
-          <button type="button" disabled={busy || !confirmed || sourceRatio<=0} className={primary} onClick={()=>void render(false)}>
+          <CreditBalance balance={balance}/>
+          <button type="button" disabled={busy || !confirmed || sourceRatio<=0 || noCredit} className={primary} onClick={()=>void render(false)}>
             {busy ? <LoaderCircle size={18} className="animate-spin"/> : <WandSparkles size={18}/>}
             {busy ? "Preparing preview…" : fixturePreview ? "Show staged room" : "Generate preview · 1 credit"}
           </button>

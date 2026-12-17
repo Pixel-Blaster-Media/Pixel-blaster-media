@@ -267,6 +267,57 @@ test("room controls require explicit gallery eligibility and at least three appr
   }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch}
 });
 
+test("a refreshed balance blocks an unaffordable batch, preserves the selection and never starts a paid edit",async()=>{
+  const originalFetch=globalThis.fetch;
+  const items=[1,2,3,4].map(n=>({id:imageId.slice(0,-1)+n,url:url+n}));
+  let remaining=3,view;
+  const requests=[];
+  globalThis.fetch=async(path,options)=>{
+    requests.push([path,options.method]);
+    return Response.json(path.includes("/credits?")?{remaining}:{copies:[]});
+  };
+  try{
+    await act(async()=>{view=Renderer.create(React.createElement(Gallery,{items,studio:{propertyId,bookingId,presetsOnly:true,roomEnabled:true}}))});
+    const button=part=>view.root.findAllByType("button").find(n=>n.children.some(c=>typeof c==="string"&&c.includes(part)));
+    const start=()=>button("Stage first");
+    const pick=n=>act(async()=>view.root.findByProps({"aria-label":"Select photo "+n}).props.onClick());
+    const consent=()=>act(async()=>view.root.findByProps({type:"checkbox"}).props.onChange({target:{checked:true}}));
+    for(let n=1;n<=4;n++)await pick(n);
+    await consent();
+    assert.equal(start().props.disabled,true);
+    await pick(4);await consent();
+    assert.equal(start().props.disabled,false);
+    remaining=2;
+    await act(async()=>button("Refresh balance").props.onClick());
+    assert.equal(start().props.disabled,true);
+    assert.equal(view.root.findByProps({role:"status"}).children.join(""),"2 photo credits available");
+    remaining=3;
+    await act(async()=>button("Refresh balance").props.onClick());
+    assert.equal(start().props.disabled,false);
+    assert.equal(requests.filter(([path])=>path==="/api/portal/photo-studio/"+propertyId+"/credits?bookingId="+bookingId).length,3);
+    assert.ok(requests.every(([,method])=>!method||method==="GET"));
+  }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch}
+});
+
+test("a zero balance blocks a confirmed single edit without touching the original",async()=>{
+  let view;
+  const originalFetch=globalThis.fetch,requests=[];
+  globalThis.fetch=async path=>{requests.push(path);throw Error("unexpected request")};
+  try{
+    const studio=remaining=>React.createElement(PhotoStudio,{propertyId,bookingId,initialGalleryImageId:imageId,presetsOnly:true,balance:{remaining,refresh(){}}});
+    await act(async()=>{view=Renderer.create(studio(0))});
+    await act(async()=>view.root.findByProps({alt:"Original property photo"}).props.onLoad({currentTarget:{naturalWidth:900,naturalHeight:600}}));
+    await act(async()=>view.root.findByProps({type:"checkbox"}).props.onChange({target:{checked:true}}));
+    const button=()=>view.root.findAllByType("button").find(n=>n.children.includes("Generate preview · 1 credit"));
+    assert.equal(button().props.disabled,true);
+    await act(async()=>button().props.onClick());
+    assert.deepEqual(requests,[]);
+    await act(async()=>view.update(studio(1)));
+    assert.equal(button().props.disabled,false);
+    assert.equal(view.root.findByProps({alt:"Original property photo"}).props.src,url);
+  }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch}
+});
+
 test("actual gallery limits selection, blocks bad framing, and keeps approved work on an interrupted batch",async()=>{
   const originalFetch=globalThis.fetch,Reader=globalThis.FileReader;
   const items=[1,2,3,4,5,6].map(n=>({id:imageId.slice(0,-1)+n,url:url+n}));
@@ -276,6 +327,7 @@ test("actual gallery limits selection, blocks bad framing, and keeps approved wo
     async readAsDataURL(file){this.result="data:image/jpeg;base64,"+Buffer.from(await file.arrayBuffer()).toString("base64");this.onload()}
   };
   globalThis.fetch=async(path,options)=>{
+    if(path.includes("/credits?"))return Response.json({remaining:5-calls.length});
     if(!options.method)return Response.json({copies:[]});
     if(path.includes("/copies?")){
       saved.push(new URL(path,"https://local.test").searchParams.get("sourceId"));

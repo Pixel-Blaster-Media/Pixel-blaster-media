@@ -3,12 +3,13 @@
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeftRight, Check, CheckCircle2, Download, Images, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 import {ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
-import {FurnishingStylePicker} from "./PhotoStudio";
+import {CreditBalance, FurnishingStylePicker, type StudioBalance} from "./PhotoStudio";
 import {saveRoomPhoto, stageAngle, type RoomPhoto, type RoomPlan, type RoomResult} from "../../lib/media/photo-studio/room-client";
 
 type Props = {
   propertyId: string; bookingId: string; items: RoomPhoto[]; fixturePreview?: boolean;
   example?: RoomExample;
+  balance?: StudioBalance;
   onCopySaved?: (id: string) => void;
 };
 const control = "inline-flex w-full min-h-11 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-offset-2";
@@ -24,7 +25,7 @@ export default function StageRoom(props: Props) {
   return props.items.length >= 3 ? <RoomSession key={key} {...props}/> : null;
 }
 
-function RoomSession({propertyId, bookingId, items, fixturePreview: sample, example, onCopySaved}: Props) {
+function RoomSession({propertyId, bookingId, items, fixturePreview: sample, example, onCopySaved, balance}: Props) {
   const root = sample ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
   const [ids, setIds] = useState<string[]>(() => sample ? items.slice(0, 3).map(i => i.id) : []);
   const [room, setRoom] = useState<Room>(sample && example ? example.room : "Living room");
@@ -66,7 +67,9 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
   const pending = ids.slice(1).filter(id => !results[id] && !failed.includes(id));
   const done = Object.keys(results).length;
   const limit = Math.min(items.length, 5);
-  const ready = ids.length >= 3 && consent;
+  const available = balance?.remaining;
+  const insufficient = typeof available === "number" && available < (plan ? pending.length : Math.max(3, ids.length));
+  const ready = ids.length >= 3 && consent && !insufficient && (!balance || balance.remaining !== undefined);
   const ratio = geometry[photo.url], editedRatio = current && geometry[current.url];
   const comparable = ratio > 0 && editedRatio > 0 && Math.abs(editedRatio / ratio - 1) <= 0.01;
   const error = ratio === -1 || editedRatio === -1 ? "Could not load both views." :
@@ -137,6 +140,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
     } finally {
       lock.current = false;
       requests.current = null;
+      if (!sample) balance?.refresh();
       if (live.current) {
         show(nextReview || first);
         setBusy(""); setStopping(false);
@@ -236,6 +240,14 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
           "Check each edit against its original and the first view. Leave out any angle with changes to the room or furniture placement."}</p>
       </div>
 
+      {!busy && (!plan || pending.length > 0) && <>
+        <CreditBalance balance={balance}/>
+        {insufficient && <p className="text-sm leading-5 text-amber-900">{plan ?
+          "There aren’t enough credits to finish the remaining angles. You can still save your approved photos." :
+          available === 0 ? "You’re out of photo credits. Your original photos and saved copies are still available." :
+          available < 3 ? "Stage a Room needs at least 3 credits. Open a gallery photo and choose Edit with AI to edit one photo." :
+          "Select up to " + available + " angles with your remaining credits."}</p>}
+      </>}
       {!plan && <>
         <div className="space-y-1.5">
           <label className="block text-sm font-medium">Room type
@@ -301,7 +313,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
           }}>Undo approval</button>}
           {comparable && <a href={current.url} download={"virtually-staged-" + two(index(selected)) + ".jpg"} className="inline-flex min-h-10 items-center gap-1.5 underline"><Download size={15}/>Download JPEG</a>}
         </div>}
-        {matching && <button type="button" disabled={!comparable} className={done === 1 ? primary : secondary} onClick={generate}>
+        {matching && <button type="button" disabled={!comparable || !ready} className={done === 1 ? primary : secondary} onClick={generate}>
           <Images size={16}/>{done === 1 && !failed.length ? "Stage remaining angles" : "Continue with " + pending.length + " untried"} · {credits(pending.length)}
         </button>}
         {anchor?.approved && <div className="space-y-2 border-t border-stone-200 pt-4">

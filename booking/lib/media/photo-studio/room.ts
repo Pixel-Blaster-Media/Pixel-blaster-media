@@ -5,15 +5,10 @@ import {
   PHOTO_STUDIO_SOURCE_BYTES, PHOTO_STUDIO_UPLOAD_BYTES, studioId,
 } from "./core";
 import {PHOTO_STUDIO_STYLES, ROOM_TYPES} from "./options";
-import type {CopyScope, createGalleryCopies} from "./gallery-copy.mjs";
+import type {createGalleryCopies} from "./gallery-copy.mjs";
+import {sameGallery, type StudioGallery as Gallery} from "./gallery-access";
 
 type Principal = {organizationId: string; userId: string};
-type Gallery = {
-  scope: Omit<CopyScope, "sourceId">;
-  sessionId: string;
-  sourceIds: string[];
-  readSource(id: string): Promise<Response | null>;
-};
 type Dependencies = {
   enabled(): boolean;
   sameOrigin(request: Request): Promise<boolean>;
@@ -21,7 +16,7 @@ type Dependencies = {
   copies(): Pick<ReturnType<typeof createGalleryCopies>, "issue" | "isRoomReference">;
   editor(principal: Principal): Promise<((jpeg: Buffer, prompt: string, reference?: Buffer) => Promise<Buffer>) | null>;
   claim(principal: Principal, id: string): Promise<"ok" | "duplicate" | "unavailable">;
-  reserve(principal: Principal): Promise<"ok" | "limited" | "unavailable">;
+  reserve(principal: Principal, minimumAvailable: number): Promise<"ok" | "limited" | "unavailable">;
 };
 
 const headers = {
@@ -95,19 +90,23 @@ export function createStageRoomHandler(deps: Dependencies) {
       if (!edit) return fail(503, "The image editor is unavailable.", false);
       const prompt = photoEditPrompt({mode: "stage", style, room, instruction: "", referenceJpeg: reference?.referenceJpeg});
       if (request.signal.aborted) return fail(409, "Request cancelled before rendering.", false);
+      if (!sameGallery(gallery, await deps.resolveGallery(property, bookingId), ids)) {
+        return fail(409, "Gallery access changed. Reopen the gallery.", false);
+      }
       const claim = await deps.claim(principal, claimId(batchId, imageId));
       if (claim === "duplicate") return fail(409, "This angle was already submitted. It will not run twice.", false);
       if (claim !== "ok") return fail(503, "Could not verify this attempt.", false);
+      if (request.signal.aborted) return fail(409, "Request cancelled before rendering.", false);
       spent = undefined;
-      const reservation = await deps.reserve(principal);
-      if (reservation === "limited") return fail(429, "The photo credit limit has been reached.", false);
+      const reservation = await deps.reserve(principal, reference ? 1 : ids.length);
+      if (reservation === "limited") return fail(429, reference ? "The photo credit limit has been reached." :
+        "You need " + ids.length + " available credits to start this room. Refresh your balance before trying again.", false);
       if (reservation !== "ok") return fail(503, "Could not confirm the credit balance. No render started.");
       spent = true;
       const output = await edit(original.data, prompt, reference?.bytes);
       const jpeg = await disclosedPhoto(output, label, original.info);
       const latest = await deps.resolveGallery(property, bookingId);
-      if (!available(latest) || latest.sessionId !== sessionId || latest.scope.actorId !== scope.actorId ||
-          latest.scope.organizationId !== scope.organizationId || latest.scope.releaseId !== scope.releaseId) {
+      if (!sameGallery(gallery, latest, ids)) {
         return fail(409, "Gallery access changed during staging. Reopen the gallery.", true);
       }
       const receipt = copies.issue({scope: {...scope, sourceId: imageId}, sessionId, bytes: jpeg, label, room: digest});

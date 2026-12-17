@@ -24,7 +24,7 @@ function harness(overrides = {}) {
   const handler = createPhotoStudioHandler({
     sameOrigin: async request => request.headers.get("origin") === new URL(url).origin,
     authorize: async property => {calls.push("authorize"); return property === id ? owner : null;},
-    readGallery: async (_actor, property, source) => {calls.push("gallery"); return property === id && source.bookingId === bookingId && source.imageId === id ? new Response(raw) : null;},
+    readGallery: async (_actor, property, source) => {calls.push("gallery"); return property === id && source.bookingId === bookingId && source.imageId === id ? {response:new Response(raw),isCurrent:async()=>true} : null;},
     getEditor: async () => {
       calls.push("provider");
       return async (bytes, text) => {
@@ -186,7 +186,8 @@ test("complete gallery passes exact large delivery photo by reference, leaves or
   const {handler,calls}=harness({galleryPresetsOnly:()=>true,
     readGallery:async (_actor, _prop, selection) => {
       assert.equal(selection.bookingId,bookingId);
-      return finalObjectResponse({storage},identity,state,new URLSearchParams({image:selection.imageId}));
+      const response=await finalObjectResponse({storage},identity,state,new URLSearchParams({image:selection.imageId}));
+      return {response,isCurrent:async()=>state.complete&&state.release.id===releaseId};
     },
     claimRequest:async (_actor, key) => {
       if(claims.has(key))return "duplicate";
@@ -321,18 +322,20 @@ test("every room and style pair sends its furnishing plan through the single-pho
   assert.equal(calls.filter(step=>step==="reserve").length,156);
 });
 
-test("the download survives an unavailable gallery, and a working gallery signs only the labelled output", async () => {
+test("an authorized download survives optional signing failure and signs only the labelled output", async () => {
   let receiptBytes, fail=true;
   const {handler}=harness({
     galleryPresetsOnly:()=>true,claimRequest:async()=>"ok",
-    async issueGalleryReceipt(actor,property,selection,_response,bytes,label) {
-      if(fail)throw new Error("store offline");
+    async readGallery(actor,property,selection) {
       assert.equal(actor.userId,owner.userId);
       assert.equal(property,id);
       assert.deepEqual(selection,{bookingId,imageId:id});
-      assert.equal(label,"virtually staged");
-      receiptBytes=bytes;
-      return "test-receipt";
+      return {response:new Response(raw),isCurrent:async()=>true,issueReceipt(bytes,label){
+        if(fail)throw new Error("store offline");
+        assert.equal(label,"virtually staged");
+        receiptBytes=bytes;
+        return "test-receipt";
+      }};
     },
   });
   const input={...defaults,mode:"stage",room:"Dining room",style:"Contemporary",source:{bookingId,imageId:id}};
