@@ -179,3 +179,11 @@ This inventory is a discovery artifact. It changes no runtime behavior and delet
 ## Catalog sample resumable upload boundary
 
 `lib/booking/catalog-upload-policy.ts` reads at most the first and last 64 KiB of an admin-selected browser file to identify a reselected upload. This is a resume fingerprint, not a full-file integrity assertion. No filename or upload capability is persisted in browser storage. `CatalogVideoUploader.tsx` sends bounded 10 MiB chunks directly to the existing Stream connection; the server reserves at most 1 GB, 600 seconds and six hours using tenant-scoped service-only claims. No customer deliverable storage, paid plan, historical data or photo-final processing gate is changed. **Retain and harden.**
+
+### Booking-linked iGUIDE scan transfer
+
+| Surface | Access | Data and effects |
+| --- | --- | --- |
+| `app/admin/bookings/[id]/IGuideScan.tsx` and `lib/integrations/iguide/stitch-file.ts` | Admin booking, optional scan controls | Check a local TAR header and upload only to signed iGUIDE S3 parts. No client-supplied target or processed tour ID is trusted. |
+| `app/api/admin/iguide/scan/[bookingId]/route.ts` and `lib/integrations/iguide/stitch.ts` | Same-origin, verified organization admin, exact booking-created job | An encrypted transfer record on the existing job covers a pending upload. Compare the current job revision before discarding or submitting. Submission requires confirmation and can incur fees. |
+| `lib/integrations/iguide/stitch-storage.ts` | iGUIDE work order permit | Starts one multipart transfer, signs numbered parts and validates sizes from the storage service. Discard aborts only that incomplete transfer. Never deletes a completed scan. |

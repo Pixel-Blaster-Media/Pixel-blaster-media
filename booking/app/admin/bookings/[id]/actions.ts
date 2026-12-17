@@ -59,6 +59,7 @@ import {
 
 import {
   createIGuide as createIGuideInPortal,
+  readStitchOrder,
   listIGuides,
 } from "@/lib/integrations/iguide/portal-client";
 import {
@@ -118,6 +119,7 @@ interface ExistingIGuideBookingRow {
 }
 
 interface BookingForIGuideCreateRow {
+  status: BookingStatus;
   id: string;
   organization_id: string;
   property_id: string;
@@ -1392,6 +1394,23 @@ export async function saveIGuideId(
   if (!admin) return { ok: false, error: "Booking not found." };
 
   const trimmed = rawInput.trim();
+  const { data: locked, error: lockError } = await getServiceSupabase()
+    .from("iguide_jobs")
+    .select("id")
+    .eq("organization_id", admin.organizationId)
+    .eq("booking_id", bookingId)
+    .in("status", [
+      "creating",
+      "starting",
+      "uploading",
+      "discarding",
+      "submitting",
+      "processing",
+      "needs_review",
+    ])
+    .maybeSingle();
+  if (lockError || locked)
+    return { ok: false, error: "Check the active iGUIDE work order before changing this link." };
 
   if (trimmed === "") {
     const service = getServiceSupabase();
@@ -1651,9 +1670,68 @@ function validateIGuidePhotoZipUrl(
   return null;
 }
 
-export async function createIGuideForBooking(
+/** A read-only check for a scan sent directly from PLANIX. Never uploads
+ * data, changes the tour, starts processing, or sends the delivery email. */
+export async function checkIGuideUpload(
   bookingId: string,
-): Promise<
+  expectedTour: string,
+  expectedOrder: string,
+) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return "unavailable";
+  const { organizationId } = admin;
+  const db = getServiceSupabase();
+  const { data: job, error } = await db
+    .from("iguide_jobs")
+    .select("property_id,iguide_id,work_order_id,status")
+    .eq("booking_id", bookingId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (
+    error ||
+    !job ||
+    !job.work_order_id ||
+    job.iguide_id !== expectedTour ||
+    job.work_order_id !== expectedOrder
+  )
+    return "unavailable";
+  const { data: booking, error: bookError } = await db
+    .from("bookings")
+    .select("id")
+    .eq("id", bookingId)
+    .eq("organization_id", organizationId)
+    .eq("property_id", job.property_id)
+    .eq("iguide_portal_id", job.iguide_id)
+    .neq("status", "cancelled")
+    .maybeSingle();
+  if (bookError || !booking) return "unavailable";
+  if (job.status === "ready") return "synced";
+  const order = await readStitchOrder({
+    organizationId,
+    tour: job.iguide_id,
+    order: job.work_order_id,
+  });
+  if (!order) return "unavailable";
+  switch (order.status) {
+    case "empty":
+      return order.stitchDataId ? "received" : "waiting";
+    case "done":
+      return "done";
+    case "rejected":
+    case "cancelled":
+    case "exception":
+      return "review";
+    case "pending_draft":
+    case "pending_qa":
+    case "pending_publish":
+    case "on_hold":
+      return "received";
+    default:
+      return "unavailable";
+  }
+}
+
+export async function createIGuideForBooking(bookingId: string): Promise<
   ActionResult & {
     iguideId?: string;
     portalId?: string;
@@ -1667,7 +1745,7 @@ export async function createIGuideForBooking(
   const { data: booking, error } = await service
     .from("bookings")
     .select(
-      "id, organization_id, property_id, unit_number, iguide_id, iguide_portal_id, properties(street_address, city, province, postal_code)",
+      "id, status, organization_id, property_id, unit_number, iguide_id, iguide_portal_id, properties(street_address, city, province, postal_code)",
     )
     .eq("id", bookingId)
     .eq("organization_id", admin.organizationId)
@@ -1677,10 +1755,10 @@ export async function createIGuideForBooking(
   if (!booking.properties) {
     return { ok: false, error: "Booking has no property address." };
   }
-  if (booking.iguide_portal_id) {
+  if (booking.status === "cancelled" || booking.iguide_id || booking.iguide_portal_id) {
     return {
       ok: false,
-      error: "This booking already has an iGuide Portal ID.",
+      error: "This booking is cancelled or already linked. Check the existing tour.",
     };
   }
 
@@ -1696,6 +1774,24 @@ export async function createIGuideForBooking(
   if (!webhookConfig.ok) {
     return { ok: false, error: webhookConfig.error };
   }
+
+  // The unique booking_id constraint wins before any external effect. A lost
+  // create response needs review, never a second tour from a blind retry.
+  const claimId = crypto.randomUUID();
+  const { error: claimError } = await service.from("iguide_jobs").insert({
+    id: claimId,
+    organization_id: admin.organizationId,
+    booking_id: booking.id,
+    property_id: booking.property_id,
+    iguide_id: "pending:" + claimId,
+    status: "creating",
+    match_source: "booking_created",
+  });
+  if (claimError)
+    return {
+      ok: false,
+      error: "Check the existing iGUIDE job for this booking before creating another.",
+    };
 
   const result = await createIGuideInPortal(
     {
@@ -1716,43 +1812,65 @@ export async function createIGuideForBooking(
     { organizationId: admin.organizationId },
   );
 
-  if (!result.ok || !result.data) {
+  if (!result.ok || !result.data?.id || parseIGuidePortalId(result.data.id) !== result.data.id) {
+    const rejected = [400, 401, 403, 422].includes(result.status);
+    const pending = service.from("iguide_jobs");
+    if (rejected) {
+      // Only release our own unlinked placeholder on a definite rejection.
+      await pending
+        .delete()
+        .eq("organization_id", admin.organizationId)
+        .eq("id", claimId)
+        .eq("status", "creating")
+        .eq("iguide_id", "pending:" + claimId);
+    } else {
+      await pending
+        .update({ status: "needs_review" })
+        .eq("organization_id", admin.organizationId)
+        .eq("id", claimId)
+        .eq("status", "creating");
+    }
     return {
       ok: false,
-      error: "iGUIDE did not create the tour.",
+      error: rejected
+        ? "iGUIDE rejected the request. Verify the address and API permissions."
+        : "Creation unconfirmed. Check your iGUIDE portal before trying again.",
     };
   }
-  if (!result.data.id) {
-    return { ok: false, error: "iGuide response did not include an id." };
-  }
 
-  const { error: updateErr } = await service
-    .from("bookings")
-    .update({
-      iguide_portal_id: result.data.id,
-      iguide_id: result.data.alias ?? booking.iguide_id,
-    })
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId);
-
-  if (updateErr) return { ok: false, error: "Could not save the provider link." };
-
+  const { id, alias, workOrderId, defaultViewId } = result.data;
   const recorded = await recordIGuideCreateJob({
+    claimId,
     organizationId: admin.organizationId,
     bookingId: booking.id,
     propertyId: booking.property_id,
-    iguideId: result.data.id,
-    alias: result.data.alias ?? null,
-    workOrderId: result.data.workOrderId ?? null,
-    defaultViewId: result.data.defaultViewId ?? null,
-    rawCreateResponse: result.data,
+    iguideId: id,
+    alias,
+    workOrderId,
+    defaultViewId,
+    rawCreateResponse: { id, alias, workOrderId, defaultViewId },
   });
-  if (!recorded.ok) {
+  if (!recorded.ok)
     return {
       ok: false,
-      error: "The iGUIDE was created, but its local job could not be saved.",
+      error: "iGUIDE created a tour but its reference could not be confirmed. Check the portal.",
     };
-  }
+  const { error: updateErr, data: linked } = await service
+    .from("bookings")
+    .update({ iguide_portal_id: id, iguide_id: alias ?? null })
+    .eq("id", booking.id)
+    .eq("organization_id", admin.organizationId)
+    .eq("property_id", booking.property_id)
+    .neq("status", "cancelled")
+    .is("iguide_portal_id", null)
+    .is("iguide_id", null)
+    .select("id")
+    .maybeSingle();
+  if (updateErr || !linked)
+    return {
+      ok: false,
+      error: "Tour created but the booking changed. Review the link before uploading.",
+    };
 
   revalidatePath(`/admin/bookings/${bookingId}`);
   return {

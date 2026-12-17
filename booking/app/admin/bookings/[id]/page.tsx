@@ -126,6 +126,7 @@ interface DeliverableRow {
 }
 
 interface IGuideJobRow {
+  iguide_id: string;
   status: string;
   work_order_id: string | null;
   default_view_id: string | null;
@@ -225,7 +226,7 @@ export default async function BookingDetailPage({
         .returns<DeliverableRow[]>(),
       activeTabId === "media" ? supabase
         .from("iguide_jobs")
-        .select("status, work_order_id, default_view_id, match_source")
+        .select("iguide_id, status, work_order_id, default_view_id, match_source")
         .eq("booking_id", id)
         .eq("organization_id", admin.organizationId)
         .maybeSingle<IGuideJobRow>() : Promise.resolve({ data: null }),
@@ -281,6 +282,17 @@ export default async function BookingDetailPage({
   const profileMemorySummary = summarizeRealtorAIMemory(
     parseRealtorAIMemory(profile?.ai_memory),
   );
+  const scanAddress =
+    ["confirmed", "shot", "editing"].includes(booking.status) && property?.street_address
+      ? [
+          property.street_address,
+          booking.unit_number && "Unit " + booking.unit_number,
+          property.city,
+          property.postal_code,
+        ]
+          .filter(Boolean)
+          .join(", ")
+      : undefined;
   const meta = BOOKING_STATUSES[booking.status];
   const transitions = nextBookingStatuses(booking.status);
   const visibleDeliverables = (deliverables ?? []).filter(
@@ -446,6 +458,7 @@ export default async function BookingDetailPage({
               body="Use the primary source, review the files, and prepare one complete delivery."
             />
             <MediaWorkflow
+              showScan={!!scanAddress}
               bookingId={booking.id}
               incumbent={[
                 ...(iguidePhotoDownloads.mls ? [{category:'photos' as const,label:'iGUIDE MLS photos',source:'iguide' as const,slot:'photos_mls' as const,url:'/api/iguide/download?url='+encodeURIComponent(iguidePhotoDownloads.mls)}] : []),
@@ -459,6 +472,10 @@ export default async function BookingDetailPage({
               manualUploadEnabled={false}
               iGuide={
                 <IGuideSection
+                  scanAddress={scanAddress}
+                  fileUpload={process.env.IGUIDE_STITCH_UPLOAD === "true" &&
+                    /^[a-f0-9]{64}$/i.test(process.env.IGUIDE_STITCH_KEY_HEX ?? "")}
+                  cancelled={booking.status==="cancelled"}
                   bookingId={booking.id}
                   initialIGuideId={booking.iguide_id}
                   initialPortalId={booking.iguide_portal_id}

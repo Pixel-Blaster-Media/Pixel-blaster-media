@@ -48,6 +48,7 @@ export interface SyncIGuideResult {
 }
 
 interface BookingTarget {
+  status?: string;
   id: string;
   organization_id?: string | null;
   property_id: string;
@@ -190,7 +191,8 @@ export async function syncIGuideFromReadyEvent(
     };
   }
 
-  // Backfill portal id / alias onto the booking row when we learn them.
+  // Recheck the association after ownership verification and event storage.
+  // A cancelled shoot or a changed link must never be restored by a late callback.
   const updates: BookingUpdate = {};
   if (portalId && booking.iguide_portal_id !== portalId) {
     updates.iguide_portal_id = portalId;
@@ -198,17 +200,26 @@ export async function syncIGuideFromReadyEvent(
   if (alias && booking.iguide_id !== alias) {
     updates.iguide_id = alias;
   }
-  if (Object.keys(updates).length > 0) {
-    const { error } = await supabase
-      .from("bookings")
-      .update(updates)
-      .eq("id", booking.id)
-      .eq("organization_id", organizationId);
-    if (error) {
-      console.warn(
-        `[iguide.sync] Failed to backfill ids on booking ${booking.id}: ${error.message}`,
-      );
-    }
+  const table = supabase.from("bookings");
+  const check = (
+    Object.keys(updates).length ? table.update(updates).select("id") : table.select("id")
+  )
+    .eq("id", booking.id)
+    .eq("organization_id", organizationId)
+    .eq("property_id", booking.property_id)
+    .neq("status", "cancelled");
+  if (booking.iguide_portal_id) check.eq("iguide_portal_id", booking.iguide_portal_id);
+  else check.is("iguide_portal_id", null);
+  if (booking.iguide_id) check.eq("iguide_id", booking.iguide_id);
+  else check.is("iguide_id", null);
+  const { data: valid, error: checkError } = await check.maybeSingle();
+  if (checkError || !valid) {
+    return {
+      ok: false,
+      upserts: 0,
+      error: "The booking or its iGUIDE link changed during release. Check the current booking.",
+      portalId,
+    };
   }
 
   const rows = buildDeliverableRowsFromReady(booking, alias, event);
@@ -312,6 +323,22 @@ async function persistFromAssetUrls({
     media,
     photoUrls: await fetchRESOPhotoUrls(alias),
   });
+  const { data: stillLinked, error: linkError } = await getServiceSupabase()
+    .from("bookings")
+    .select("id")
+    .eq("id", booking.id)
+    .eq("organization_id", organizationId)
+    .eq("property_id", booking.property_id)
+    .eq("iguide_portal_id", portalId)
+    .neq("status", "cancelled")
+    .maybeSingle();
+  if (linkError || !stillLinked)
+    return {
+      ok: false,
+      upserts: 0,
+      error: "The iGUIDE booking changed while loading media.",
+      portalId,
+    };
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
   return { ok: true, upserts, portalId };
@@ -648,7 +675,7 @@ function photoDownloadUrlsFromMedia(
 } {
   return {
     mls: usableIGuidePhotoZipUrl(
-      media.galleryMlsZip ?? media.galleryLowResZip ?? media.galleryLowRes,
+      media.galleryLowResZip ?? media.galleryLowRes ?? media.galleryMlsZip,
       accessToken,
       "mls",
     ),
@@ -888,7 +915,11 @@ export async function syncIGuideFromWebhook(
   }
   const booking = matched.booking;
 
-  if (!booking) {
+  if (
+    !booking ||
+    booking.status === "cancelled" ||
+    (booking.iguide_portal_id && booking.iguide_portal_id !== portalId)
+  ) {
     // This endpoint has historically received a global stream of unrelated
     // iGUIDEs. Keeping every unmatched payload grew the inbox by hundreds of
     // rows per day. A real booking still matches by a pre-recorded job, saved
@@ -1036,12 +1067,15 @@ async function findBookingForReadyEvent(
     const { data: job, error: jobError } = await supabase
       .from("iguide_jobs")
       .select(
-        "booking_id, bookings(id, organization_id, property_id, iguide_id, iguide_portal_id)",
+        "booking_id, property_id, work_order_id, match_source, bookings(id, status, organization_id, property_id, iguide_id, iguide_portal_id)",
       )
       .eq("organization_id", organizationId)
       .eq("iguide_id", portalId)
       .maybeSingle<{
         booking_id: string;
+        property_id: string;
+        work_order_id: string | null;
+        match_source: string;
         bookings: BookingTarget | null;
       }>();
     if (jobError) {
@@ -1051,11 +1085,26 @@ async function findBookingForReadyEvent(
         error: `Could not look up the iGUIDE job: ${jobError.message}`,
       };
     }
-    if (job?.bookings) return { booking: job.bookings, source: "job_iguide_id" };
+    if (job) {
+      const b = job.bookings;
+      if (
+        !b ||
+        b.status === "cancelled" ||
+        b.organization_id !== organizationId ||
+        b.id !== job.booking_id ||
+        b.property_id !== job.property_id ||
+        b.iguide_portal_id !== portalId ||
+        (job.match_source === "booking_created" &&
+          job.work_order_id &&
+          job.work_order_id !== event.workOrderId)
+      )
+        return { booking: null, source: "stale_job" };
+      return { booking: b, source: "job_iguide_id" };
+    }
 
     const { data, error } = await supabase
       .from("bookings")
-      .select("id, organization_id, property_id, iguide_id, iguide_portal_id")
+      .select("id, status, organization_id, property_id, iguide_id, iguide_portal_id")
       .eq("organization_id", organizationId)
       .eq("iguide_portal_id", portalId)
       .maybeSingle<BookingTarget>();
@@ -1072,7 +1121,7 @@ async function findBookingForReadyEvent(
   if (alias) {
     const { data, error } = await supabase
       .from("bookings")
-      .select("id, organization_id, property_id, iguide_id, iguide_portal_id")
+      .select("id, status, organization_id, property_id, iguide_id, iguide_portal_id")
       .eq("organization_id", organizationId)
       .eq("iguide_id", alias)
       .maybeSingle<BookingTarget>();
@@ -1115,7 +1164,8 @@ async function findSingleBookingByAddress(
       .join(" "),
   );
   const postal = normalizePostalCode(property?.postalCode);
-  if (!target || !postal) return { booking: null };
+  if (!target || !postal || !property?.streetNumber || !property.streetName || !property.city)
+    return { booking: null };
 
   const { data, error } = await getServiceSupabase()
     .from("bookings")
@@ -1148,11 +1198,12 @@ async function findSingleBookingByAddress(
         .filter(Boolean)
         .join(" "),
     );
-    return dbAddress === target || dbAddress.includes(target) || target.includes(dbAddress);
+    return dbAddress === target;
   });
 
   if (matches.length !== 1) return { booking: null };
   const match = matches[0];
+  if (match.iguide_portal_id || match.iguide_id) return { booking: null };
   return {
     booking: {
       id: match.id,
@@ -1191,6 +1242,7 @@ async function upsertIGuideJobFromReadyEvent(
 }
 
 export async function recordIGuideCreateJob(input: {
+  claimId: string;
   organizationId?: string;
   bookingId: string;
   propertyId: string;
@@ -1213,10 +1265,18 @@ export async function recordIGuideCreateJob(input: {
     match_source: "booking_created",
     raw_create_response: asJsonObject(input.rawCreateResponse),
   };
-  const { error } = await getServiceSupabase()
+  const { data, error } = await getServiceSupabase()
     .from("iguide_jobs")
-    .upsert(row, { onConflict: "organization_id,iguide_id" });
-  if (error) return { ok: false, error: error.message };
+    .update(row)
+    .eq("id", input.claimId)
+    .eq("booking_id", input.bookingId)
+    .eq("property_id", input.propertyId)
+    .eq("organization_id", organizationId)
+    .eq("iguide_id", "pending:" + input.claimId)
+    .eq("status", "creating")
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { ok: false, error: "iGUIDE creation claim changed." };
   return { ok: true };
 }
 

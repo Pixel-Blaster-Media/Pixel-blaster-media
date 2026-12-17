@@ -5,6 +5,7 @@ import type { DeliverySourceCandidate } from '@/lib/booking/delivery-source-poli
 const PLANNED_FLOW = ["Upload", "Review", "Prepare", "Ready"] as const;
 
 export default function MediaWorkflow({
+  showScan,
   bookingId,
   incumbent,
   autoHDREnabled,
@@ -15,6 +16,7 @@ export default function MediaWorkflow({
   video,
   manualLinks,
 }: {
+  showScan?: boolean;
   bookingId?: string;
   incumbent?: DeliverySourceCandidate[];
   autoHDREnabled: boolean;
@@ -28,6 +30,7 @@ export default function MediaWorkflow({
 }) {
   return (
     <div className="space-y-4">
+      {showScan && iGuide}
       {bookingId ? <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} /> : <>
       <section className="precision-shoot-planned rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-3">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-realtor-muted">
@@ -106,7 +109,7 @@ export default function MediaWorkflow({
       </section>
       ) : null}
 
-      <details className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
+      {(!showScan || autoenhanceEnabled) && <details className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
         <summary className="cursor-pointer text-sm font-semibold text-realtor-text">
           Source connections and fallback
         </summary>
@@ -114,7 +117,7 @@ export default function MediaWorkflow({
           Connect or repair provider workflows only when the primary source needs attention.
         </p>
         <div className="mt-4 space-y-4">
-          {iGuide}
+          {!showScan && iGuide}
           {autoenhanceEnabled ? (
             <>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-realtor-muted">
@@ -124,7 +127,7 @@ export default function MediaWorkflow({
             </>
           ) : null}
         </div>
-      </details>
+      </details>}
 
       <details className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
         <summary className="cursor-pointer text-sm font-semibold text-realtor-text">

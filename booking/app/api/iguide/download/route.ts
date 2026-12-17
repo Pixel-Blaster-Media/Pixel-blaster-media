@@ -181,7 +181,7 @@ function pickPreferredMedia(
 
 function matchingAssetUrl(requestedUrl: URL, media: IGuideMediaUrls): string | null {
   if (isIGuidePhotoZipUrl(requestedUrl.toString(), "mls")) {
-    return media.galleryMlsZip ?? media.galleryLowResZip ?? media.galleryLowRes ?? null;
+    return media.galleryLowResZip ?? media.galleryLowRes ?? media.galleryMlsZip ?? null;
   }
   if (isIGuidePhotoZipUrl(requestedUrl.toString(), "high_res")) {
     return media.galleryZip ?? null;
