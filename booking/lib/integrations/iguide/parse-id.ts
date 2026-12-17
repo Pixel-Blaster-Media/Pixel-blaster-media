@@ -145,12 +145,7 @@ export function iguideFloorplanMetricPdfUrl(alias: string): string {
   return `https://youriguide.com/${alias}/doc/floorplan_metric_en.pdf`;
 }
 
-/**
- * RESO-compliant autofill endpoint. Publicly readable per-tour — useful
- * as a fallback when we only know the alias (e.g. admin pasted a URL
- * but the tour hasn't fired its ready webhook yet, so we don't have
- * the Portal ID).
- */
+/** Viewer API for a published alias. Requires the viewer.data permission. */
 export function iguideRESOAutofillUrl(alias: string): string {
   return `https://youriguide.com/${alias}/reso/autofill`;
 }

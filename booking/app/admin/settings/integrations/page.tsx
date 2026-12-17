@@ -953,7 +953,7 @@ export default async function IntegrationsPage({
               Give that token these permissions: <strong>iguide.read</strong>,{" "}
               <strong>iguide.write</strong>, <strong>iguide.process</strong>, and{" "}
               <strong>iguide.events</strong>. Add <strong>iguide.list</strong> for
-              portal tour search.
+              portal tour search and <strong>viewer.data</strong> to import individual photos and measurements.
             </li>
             <li>
               Make up a long random <strong>Webhook secret</strong>, save it

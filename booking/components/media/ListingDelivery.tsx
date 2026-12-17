@@ -10,8 +10,8 @@ import { resumeAvailability } from "@/lib/media/finals/resume-availability";
 import type { FinalsIdentity } from "@/lib/media/finals/http";
 import DeliveryView from "./DeliveryView";
 
-async function Areas({ alias }: { alias: string }) {
-  const response = await fetchIGuideRESO(alias).catch(() => null);
+async function Areas({ alias, organizationId }: { alias: string; organizationId: string }) {
+  const response = await fetchIGuideRESO(alias, { organizationId }).catch(() => null);
   if (!response?.ok || !response.data) return null;
   const info = response.data;
   const areas = [
@@ -116,7 +116,7 @@ export default async function ListingDelivery({
             assets.floors.metres.length ||
             (assets.embed && assets.pdfs.length)) ? (
             <Suspense fallback={null}>
-              <Areas alias={booking.iguide_id} />
+              <Areas alias={booking.iguide_id} organizationId={viewer.organizationId} />
             </Suspense>
           ) : null
         }
