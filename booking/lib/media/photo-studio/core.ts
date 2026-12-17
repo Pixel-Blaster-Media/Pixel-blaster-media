@@ -1,13 +1,12 @@
 import sharp from "sharp";
 import { photoDisclosureMark } from "./disclosure";
+import { PHOTO_STUDIO_STYLES, ROOM_TYPES, type Room } from "./options";
+export { PHOTO_STUDIO_STYLES } from "./options";
 
 export const PHOTO_STUDIO_UPLOAD_BYTES = 3_000_000;
 export const PHOTO_STUDIO_SOURCE_BYTES = 32 * 1024 * 1024;
 export const PHOTO_STUDIO_MAX_PIXELS = 48_000_000;
 export const PHOTO_STUDIO_MODEL = "gpt-image-2.6-flare";
-export const PHOTO_STUDIO_STYLES = [
-  "Warm modern", "Scandinavian", "Contemporary", "Traditional",
-] as const;
 export type PhotoStudioMode = "declutter" | "stage" | "twilight" | "custom";
 export type PhotoStudioSource =
   | { bookingId: string; imageId: string }
@@ -17,6 +16,7 @@ export type PhotoStudioRequest = {
   style: (typeof PHOTO_STUDIO_STYLES)[number] | null;
   instruction: string;
   source: PhotoStudioSource;
+  room?: Room;
   referenceJpeg?: string;
   roomLayout?: string;
 };
@@ -30,7 +30,10 @@ function object(value: unknown): value is Record<string, unknown> {
 export function parsePhotoStudioRequest(value: unknown): PhotoStudioRequest | null {
   if (!object(value) || value.confirmed !== true || typeof value.instruction !== "string") return null;
   const fields = Object.keys(value).sort().join(",");
+  const room = ROOM_TYPES.find(name => name === value.room);
+  if ("room" in value && (value.mode !== "stage" || !room)) return null;
   if (fields !== "confirmed,instruction,mode,source,style" &&
+      fields !== "confirmed,instruction,mode,room,source,style" &&
       fields !== "confirmed,instruction,mode,referenceJpeg,source,style" &&
       fields !== "confirmed,instruction,mode,referenceJpeg,roomLayout,source,style") return null;
   const {mode, source, style} = value;
@@ -45,7 +48,7 @@ export function parsePhotoStudioRequest(value: unknown): PhotoStudioRequest | nu
   if ("referenceJpeg" in value && (mode !== "stage" || instruction || typeof referenceJpeg !== "string" || !decodeJpegField(referenceJpeg))) return null;
   const roomLayout = typeof value.roomLayout === "string" ? value.roomLayout.trim() : "";
   if ("roomLayout" in value && (roomLayout.length < 5 || roomLayout.length > 500 || requestsMisleadingRemoval(roomLayout))) return null;
-  const reference = typeof referenceJpeg === "string" ? {referenceJpeg, ...(roomLayout ? {roomLayout} : {})} : {};
+  const reference = typeof referenceJpeg === "string" ? {referenceJpeg, ...(roomLayout ? {roomLayout} : {})} : room ? {room} : {};
   const keys = Object.keys(source).sort().join(",");
   if (keys === "bookingId,imageId" && studioId(source.bookingId) && studioId(source.imageId)) {
     return {mode, style: style as PhotoStudioRequest["style"], instruction, ...reference, source: {bookingId: source.bookingId, imageId: source.imageId}};
@@ -114,7 +117,7 @@ export function photoEditPrompt(request: Omit<PhotoStudioRequest, "source">): st
   const task = request.mode === "declutter"
     ? "Remove only movable clutter or small personal belongings. Do not add furnishings."
     : request.mode === "stage"
-      ? `Virtually furnish an empty room in this style: ${request.style}. Add only movable furniture and decor.`
+      ? `Virtually furnish an empty ${request.room?.toLowerCase() ?? "room"} in this style: ${request.style}. Add only movable furniture and decor. Size pieces using real door and window dimensions. Follow the existing floor perspective, leave door swings and walking paths clear, and use natural contact shadows. Keep any existing furniture in place. Do not invent additional floor space.`
       : "Make only the requested change if it is a movable-furniture, decor, or personal-clutter adjustment.";
   return `Edit this actual property photo for an agent-reviewed preview. ${task}
 Preserve the exact framing, camera position, perspective, room size and lighting. Preserve all walls, doors, windows, flooring, ceilings, fixtures, built-ins, outdoor views and permanent property features. Treat the window glass and everything visible through it as a locked part of the original image, including blank, frosted or opaque panes: do not replace, sharpen, reconstruct or invent any scenery, light, texture, reflections or objects there. Do not restyle or redraw the photograph. If needed, leave more empty space and place fewer furnishings. Never hide or repair defects, stains, damage or other evidence of the property's actual condition. Do not remove safety equipment or add text. If a requested edit conflicts with these rules, leave the affected area untouched.

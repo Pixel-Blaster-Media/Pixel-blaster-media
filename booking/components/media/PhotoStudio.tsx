@@ -2,14 +2,15 @@
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
 
 import {useEffect, useRef, useState} from "react";
+import {PHOTO_STUDIO_STYLES as styles, ROOM_TYPES, type Room} from "../../lib/media/photo-studio/options";
+import {ArrowLeftRight, Check, Download, GalleryHorizontalEnd, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 
 const MAX_JPEG = 3_000_000;
-const styles = ["Warm modern", "Scandinavian", "Contemporary", "Traditional"] as const;
 type Mode = "declutter" | "stage" | "twilight" | "custom";
 type Original =
   | {kind: "gallery"; imageId: string; url: string}
   | {kind: "upload"; file: File; url: string};
-type Result = {file: Blob; url: string; receipt?: string; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
+type Result = {file: Blob; url: string; receipt?: string; saveUntil?: number; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
 type Gallery = {id: string; url: string}[];
 type StudioProps = {propertyId: string; bookingId?: string | null; fixturePreview?: boolean; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void};
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -89,10 +90,11 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
   const [matched, setMatched] = useState<{url: string} | null>(null);
   const [angleConfirmed, setAngleConfirmed] = useState(false);
   const [roomLayout, setRoomLayout] = useState("");
-  const [mode, setMode] = useState<Mode>("declutter");
+  const [mode, setMode] = useState<Mode>(presetsOnly ? "stage" : "declutter");
+  const [room, setRoom] = useState<Room>("Living room");
   const [style, setStyle] = useState<(typeof styles)[number]>(styles[0]);
   const [instruction, setInstruction] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmed, setConfirmed] = useState(Boolean(presetsOnly && fixturePreview));
   const [reviewedUrl, setReviewedUrl] = useState<string | null>(null);
   const reviewed = Boolean(result && reviewedUrl === result.url);
   const canMatch = !presetsOnly && !fixturePreview && matchAngles && reviewed && result?.label === "virtually staged";
@@ -100,8 +102,19 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
   const [message, setMessage] = useState("");
   const [demoCredits, setDemoCredits] = useState(0);
   const [savedResult, setSavedResult] = useState<string|null>(null);
+  const [sourceRatio, setSourceRatio] = useState(0);
+  const [editRatio, setEditRatio] = useState(0);
+  const [split, setSplit] = useState(42);
+  const [expired, setExpired] = useState(false);
+  const geometryOk = sourceRatio > 0 && editRatio > 0 && Math.abs(editRatio / sourceRatio - 1) <= 0.01;
+  useEffect(() => {
+    if (!result?.saveUntil) return;
+    const timer = setTimeout(() => setExpired(true), Math.max(0, result.saveUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [result]);
   const canRefine = !presetsOnly && result && mode !== "twilight" && result.label !== "digitally altered twilight";
   const current = useRef<AbortController | null>(null);
+  const editorUrl = fixturePreview ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
 
   useEffect(() => {
     if (!bookingId || fixturePreview || initialGalleryImageId) return;
@@ -191,12 +204,13 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
   }
   async function render(followUp: boolean) {
     if (presetsOnly && (original?.kind !== "gallery" || instruction || (mode !== "declutter" && mode !== "stage"))) return;
+    if (presetsOnly && (sourceRatio <= 0 || result)) return;
     if (current.current || !original || !confirmed || (mode === "custom" && !instruction.trim()) || (followUp && (!instruction.trim() || !canRefine))) return;
     const controller = new AbortController();
     resetAngle(); current.current = controller; setBusy(true); setReviewedUrl(null);
-    setMessage("Preparing a private preview. Your delivered gallery won’t change.");
+    setMessage(fixturePreview ? "Opening the sample…" : "Preparing a private preview. Your delivered gallery won’t change.");
     try {
-      if (fixturePreview) {
+      if (fixturePreview && !presetsOnly) {
         if (mode === "twilight") { setMessage("Twilight needs a real exterior photo and isn’t generated in this demo."); return; }
         const response = await fetch("/listing-studio-sample/" + (mode === "declutter" ? "decluttered" : "staged") + ".jpg", {signal:controller.signal});
         if (!response.ok) throw new Error("Sample image could not be loaded.");
@@ -214,11 +228,12 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
         : original.kind === "gallery"
           ? {bookingId, imageId: original.imageId}
           : {jpeg: await toBase64(original.file)};
-      const response = await fetch("/api/portal/photo-studio/" + propertyId, {
+      const response = await fetch(editorUrl, {
         method: "POST",
         headers: {"Content-Type": "application/json", ...(presetsOnly && {"X-Listing-Studio-Request": crypto.randomUUID()})},
         body: JSON.stringify({
           source, mode, style: mode === "stage" ? style : null,
+          ...(presetsOnly && mode === "stage" ? {room} : {}),
           instruction, confirmed,
         }),
         cache: "no-store", signal: controller.signal,
@@ -232,28 +247,35 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
       if (file.type !== "image/jpeg" || !file.size || file.size > MAX_JPEG || (label !== "virtually staged" && label !== "AI edited" && label !== "digitally altered twilight")) {
         throw new Error("The preview could not be confirmed.");
       }
+      if (presetsOnly && label !== (mode === "stage" ? "virtually staged" : "AI edited")) {
+        throw new Error("The preview label did not match the requested edit.");
+      }
       if (!controller.signal.aborted) {
         const receipt = presetsOnly ? response.headers.get("X-Listing-Studio-Receipt") ?? undefined : undefined;
-        setResult({file, label, receipt, url: URL.createObjectURL(file)});
-        setMessage("Preview ready. 1 credit used. Check it against the original before downloading.");
+        setEditRatio(0); setExpired(false); setSplit(42);
+        setResult({file, label, receipt, saveUntil:receipt ? Date.now()+600000 : undefined, url: URL.createObjectURL(file)});
+        setMessage(fixturePreview ? "Sample ready. No credit used." : "Preview ready. 1 credit used. Check it against the original before downloading.");
         setInstruction("");
       }
     } catch (error) {
       if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "The preview could not be loaded.");
     } finally {
       if (current.current === controller) current.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        if (presetsOnly) setConfirmed(Boolean(fixturePreview));
+      }
     }
   }
 
   async function addToGallery(){
-    if(busy||savedResult===result?.url||!reviewed||!presetsOnly||!bookingId||!result?.receipt||
+    if(current.current||busy||expired||!geometryOk||savedResult===result?.url||!reviewed||!presetsOnly||!bookingId||!result?.receipt||
        original?.kind!=="gallery"||(result.label!=="virtually staged"&&result.label!=="AI edited"))return;
     const receipt=result.receipt,previewUrl=result.url;
     const c=new AbortController();current.current=c;setBusy(true);setMessage("");
     const query=new URLSearchParams({bookingId,sourceId:original.imageId,mode:result.label==="virtually staged"?"stage":"declutter"});
     try{
-      const response=await fetch("/api/portal/photo-studio/"+propertyId+"/copies?"+query,{
+      const response=await fetch(editorUrl+"/copies?"+query,{
         method:"POST",cache:"no-store",signal:c.signal,body:result.file,
         headers:{"Content-Type":"image/jpeg","X-Listing-Studio-Receipt":receipt,"X-Listing-Studio-Reviewed":"yes"},
       });
@@ -267,10 +289,122 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
     finally {if(current.current===c)current.current=null;if(!c.signal.aborted)setBusy(false)}
   }
 
+  if (presetsOnly) {
+    if (original?.kind !== "gallery" || !bookingId) return <p role="alert">Open an approved gallery photo to begin.</p>;
+    const saved = result && savedResult === result.url;
+    const disabled = busy || !geometryOk || !reviewed;
+    const primary = "flex items-center justify-center gap-2 w-full min-h-12 rounded-lg bg-realtor-primary text-white font-medium px-3 py-3 disabled:opacity-45 hover:enabled:bg-realtor-primary-dark";
+    const action = "flex items-center justify-center gap-2 w-full min-h-11 rounded-lg border border-realtor-primary/30 px-3 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
+    const picker = "block w-full min-h-11 rounded-lg border border-realtor-primary/20 px-3 bg-white text-base text-realtor-text";
+    const badge = "pointer-events-none absolute top-3 rounded bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white";
+    const ratio = (i: HTMLImageElement) => i.naturalWidth && i.naturalHeight ? i.naturalWidth / i.naturalHeight : -1;
+    const failure = sourceRatio < 0 || editRatio < 0;
+    const modeLabel = mode === "stage" ? "Virtually staged" : "Decluttered";
+    return <section aria-label="AI photo editor" aria-busy={busy}
+      className="grid min-w-0 items-start gap-5 text-realtor-text lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-7">
+      <div className="min-w-0 space-y-3">
+        <div className="relative flex min-h-48 items-center justify-center overflow-hidden rounded-xl bg-[#211f1d]">
+          <img src={original.url} alt="Original property photo" draggable={false}
+            className="block max-h-[65dvh] w-full object-contain"
+            onLoad={e=>setSourceRatio(ratio(e.currentTarget))}
+            onError={()=>{setSourceRatio(-1);setReviewedUrl(null);}}/>
+          {result && <img key={result.url} src={result.url} alt="AI-edited property photo preview" draggable={false}
+            className="absolute inset-0 h-full w-full object-contain"
+            style={{clipPath:"inset(0 0 0 "+split+"%)"}}
+            onLoad={e=>setEditRatio(ratio(e.currentTarget))}
+            onError={()=>{setEditRatio(-1);setReviewedUrl(null);}}/>}
+          {(!result || split > 12) && <span className={badge+" left-3"}>Original</span>}
+          {result && split < 75 && <span className={badge+" right-3"}>{modeLabel}</span>}
+          {result && geometryOk && <>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow" style={{left:split+"%"}}>
+              <span className="absolute left-1/2 top-1/2 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-stone-900 shadow-md">
+                <ArrowLeftRight size={19}/>
+              </span>
+            </div>
+            <input aria-label="Compare original and edit" aria-valuetext={split+"% original"} type="range" min={0} max={100} value={split}
+              className="absolute inset-0 m-0 h-full w-full cursor-ew-resize touch-pan-y opacity-0 focus-visible:opacity-30"
+              onChange={e=>setSplit(e.currentTarget.valueAsNumber)}/>
+          </>}
+        </div>
+        {result && geometryOk && <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
+          {([["Original",100],["Compare",50],["Edited",0]] as const).map(([title,n])=>
+            <button type="button" key={n} className="min-h-11 rounded-lg px-3 aria-pressed:bg-realtor-primary/10 aria-pressed:font-semibold"
+              aria-pressed={n===50 ? split>0 && split<100 : split===n} onClick={()=>setSplit(n)}>{title}</button>)}
+        </div>}
+        {failure && <p role="alert">The comparison could not load. Reopen the photo before reviewing it.</p>}
+        {sourceRatio>0 && editRatio>0 && !geometryOk && <p role="alert">The framing changed. This preview cannot be saved or downloaded.</p>}
+      </div>
+      <div className="min-w-0 space-y-4">
+        <div>
+          <h2 className="font-serif text-3xl leading-tight">{result ? "Review the edit" : "Edit this photo"}</h2>
+          <p className="mt-2 text-sm leading-5 text-realtor-muted">{result
+            ? "Drag the divider to check the room. Your original and MLS files stay unchanged."
+            : "Keep the original and make a separate, labelled copy."}</p>
+        </div>
+        {!result ? <>
+          <fieldset disabled={busy || fixturePreview} className="space-y-4">
+            <legend className="sr-only">Choose an edit</legend>
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-realtor-surface-muted p-1">
+              {([["stage","Virtual Stage"],["declutter","Declutter"]] as const).map(([value,label])=>
+                <button type="button" key={value} className="min-h-11 rounded-md text-sm font-medium aria-pressed:bg-white aria-pressed:shadow-sm"
+                  aria-pressed={mode===value} onClick={()=>{setMode(value);setConfirmed(false);setMessage("");}}>{label}</button>)}
+            </div>
+            {mode==="stage" ? <>
+              <label className="block space-y-1.5 text-sm font-medium"><span>Room</span>
+                <select className={picker} value={room} onChange={e=>{setRoom(e.target.value as Room);setConfirmed(false);}}>
+                  {ROOM_TYPES.map(name=><option key={name}>{name}</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1.5 text-sm font-medium"><span>Furnishing style</span>
+                <select className={picker} value={style} onChange={e=>{setStyle(e.target.value as typeof style);setConfirmed(false);}}>
+                  {styles.map(name=><option key={name}>{name}</option>)}
+                </select>
+              </label>
+            </> : <p className="text-sm">Remove movable clutter and personal items. Keep furniture, fixtures and signs of wear.</p>}
+          </fieldset>
+          {fixturePreview ? <p className="text-sm leading-5 text-realtor-muted">This example uses a saved edit of a fictional room. You can compare, save and download it without using credits.</p> :
+          <label className="flex items-start gap-2.5 text-sm leading-5">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
+              disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
+            I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails.
+          </label>}
+          <button type="button" disabled={busy || !confirmed || sourceRatio<=0} className={primary} onClick={()=>void render(false)}>
+            {busy ? <LoaderCircle size={18} className="animate-spin"/> : <WandSparkles size={18}/>}
+            {busy ? "Preparing preview…" : fixturePreview ? "Show staged room" : "Generate preview · 1 credit"}
+          </button>
+        </> : <>
+          <p className="text-sm font-medium">{mode==="stage" ? room+" · "+style : "Declutter"} · {result.label}</p>
+          <label className="flex items-start gap-2.5 text-sm leading-5">
+            <input aria-label="I compared this edit with the original" type="checkbox" checked={reviewed} disabled={busy || !geometryOk}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" onChange={e=>setReviewedUrl(e.target.checked ? result.url : null)}/>
+            I checked the walls, windows, views, doorways and visible condition against the original. The edit is accurate.
+          </label>
+          <div className="space-y-2">
+            {result.receipt && <button className={primary} disabled={disabled || !!saved || expired} type="button" onClick={()=>void addToGallery()}>
+              {saved ? <Check size={18}/> : <GalleryHorizontalEnd size={18}/>}
+              {saved ? "Added to gallery" : busy ? "Saving…" : expired ? "Save expired" : "Add to gallery"}
+            </button>}
+            {disabled ? <button className={action} type="button" disabled><Download size={16}/>Download edited JPEG</button>
+              : <a className={result.receipt ? action : primary} href={result.url}
+                  download={mode==="stage" ? "virtually-staged.jpg" : "ai-edited.jpg"}><Download size={16}/>Download edited JPEG</a>}
+            <button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 text-sm underline-offset-4 hover:underline"
+              disabled={busy} onClick={()=>{setResult(null);setReviewedUrl(null);setEditRatio(0);setMessage("");setConfirmed(Boolean(fixturePreview));}}>
+              <RotateCcw size={14}/>{saved ? "Back to original" : "Discard preview"}
+            </button>
+          </div>
+          {result.receipt && !saved && <p className="text-xs leading-5 text-realtor-muted">{expired
+            ? "The save window closed. You can still download your reviewed copy here."
+            : "You have 10 minutes to add this copy. An existing approved edit will never be replaced."}</p>}
+        </>}
+        <p role="status" aria-live="polite" className="text-sm leading-5 text-realtor-muted">{message}</p>
+      </div>
+    </section>;
+  }
+
   return <section aria-label="AI photo editor" aria-busy={busy} className="realtor-elevated-panel min-w-0 space-y-5 rounded-3xl p-4 md:p-6">
     <header>
       <h2 className="text-xl font-semibold text-realtor-text">Edit with AI</h2>
-      <p className="mt-1 text-sm text-realtor-muted">{presetsOnly ? "Declutter or virtually stage this finished photo." : "Declutter, virtually stage, or turn an exterior photo into a twilight shot."} Nothing here replaces your originals or goes into the MLS download.</p>
+      <p className="mt-1 text-sm text-realtor-muted">Declutter, virtually stage, or turn an exterior photo into a twilight shot. Nothing here replaces your originals or goes into the MLS download.</p>
     </header>
 
     {initialGalleryImageId ? (!original && <p role="alert">This gallery photo isn’t available for editing.</p>) : checking ? <p className="text-sm text-realtor-muted">Checking for approved photos…</p> : gallery.length ? (
@@ -338,7 +472,6 @@ function Studio({propertyId, bookingId, fixturePreview, initialGalleryImageId, p
         {result && <>
           {canRefine && <button className={button} type="button" onClick={() => void render(true)} disabled={busy || !confirmed || !instruction.trim()}>Apply to preview · 1 credit</button>}
           {!reviewed || busy ? <button type="button" className={button} disabled>Download edited JPEG</button> : <a className={button + " inline-flex items-center"} href={result.url} download={result.label === "virtually staged" ? "virtually-staged.jpg" : result.label === "digitally altered twilight" ? "digitally-altered-twilight.jpg" : "ai-edited.jpg"}>Download edited JPEG</a>}
-          {presetsOnly&&result.receipt&&original?.kind==="gallery"&&<button type="button" className={button} disabled={!reviewed||busy||savedResult===result.url} onClick={()=>void addToGallery()}>{savedResult===result.url?"Added to gallery":"Add to gallery"}</button>}
           <button className={button} type="button" disabled={busy} onClick={() => {resetAngle(); setResult(null); setReviewedUrl(null); setMessage("Preview discarded. Your original was not changed.");}}>Discard preview</button>
         </>}
       </div>

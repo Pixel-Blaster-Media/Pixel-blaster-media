@@ -196,3 +196,52 @@ test("matching requires an approved staging, a second same-room photo and separa
     globalThis.fetch=originalFetch;globalThis.FileReader=reader;
   }
 });
+
+test("staging uses one selected room, blocks unreviewed or misaligned copies and saves exact JPEG once",async()=>{
+  const originalFetch=globalThis.fetch,calls=[];
+  const jpeg=new Uint8Array([255,216,255,217]);
+  let view,updates=0;
+  globalThis.fetch=async(path,options)=>{
+    calls.push({path,options});
+    if(path.includes("/copies?"))return Response.json({label:"virtually staged"});
+    return new Response(jpeg,{headers:{"Content-Type":"image/jpeg","X-Photo-Disclosure":"virtually staged","X-Listing-Studio-Receipt":"signed"}});
+  };
+  try{
+    await act(async()=>{view=Renderer.create(React.createElement(PhotoStudio,{propertyId,bookingId,initialGalleryImageId:imageId,presetsOnly:true,onCopySaved:()=>updates++}));});
+    const button=text=>view.root.findAllByType("button").find(n=>n.children.includes(text));
+    const check=()=>view.root.findByProps({type:"checkbox"});
+    const confirm=()=>act(async()=>check().props.onChange({target:{checked:true}}));
+    const load=(alt,w,h)=>act(async()=>view.root.findByProps({alt}).props.onLoad({currentTarget:{naturalWidth:w,naturalHeight:h}}));
+    assert.equal(check().props.disabled,true);
+    await load("Original property photo",1600,1200);
+    await confirm();
+    await act(async()=>view.root.findAllByType("select")[0].props.onChange({target:{value:"Home office"}}));
+    assert.equal(check().props.checked,false);
+    await confirm();
+    await act(async()=>{const generate=button("Generate preview · 1 credit");generate.props.onClick();generate.props.onClick();});
+    assert.equal(calls.length,1);
+    const submitted=JSON.parse(calls[0].options.body);
+    assert.deepEqual(submitted,{mode:"stage",room:"Home office",style:"Warm modern",source:{bookingId,imageId},confirmed:true,instruction:""});
+    assert.ok(calls[0].options.headers["X-Listing-Studio-Request"]);
+    assert.equal(check().props.disabled,true);
+    await load("AI-edited property photo preview",1600,900);
+    assert.equal(check().props.disabled,true);
+    assert.equal(button("Add to gallery").props.disabled,true);
+    await load("AI-edited property photo preview",1200,900);
+    assert.equal(check().props.disabled,false);
+    assert.equal(view.root.findAllByType("a").length,0);
+    await confirm();
+    assert.equal(view.root.findByType("a").props.download,"virtually-staged.jpg");
+    await act(async()=>{const add=button("Add to gallery");add.props.onClick();add.props.onClick();});
+    assert.equal(calls.length,2);
+    assert.equal(updates,1);
+    assert.equal(calls[1].options.headers["X-Listing-Studio-Receipt"],"signed");
+    assert.equal(calls[1].options.headers["X-Listing-Studio-Reviewed"],"yes");
+    assert.deepEqual(new Uint8Array(await calls[1].options.body.arrayBuffer()),jpeg);
+    assert.ok(calls[1].path.endsWith("?bookingId="+bookingId+"&sourceId="+imageId+"&mode=stage"));
+    assert.ok(button("Added to gallery").props.disabled);
+    await act(async()=>button("Back to original").props.onClick());
+    assert.equal(check().props.checked,false);
+    assert.equal(button("Generate preview · 1 credit").props.disabled,true);
+  }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch;}
+});

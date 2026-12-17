@@ -14618,7 +14618,7 @@ notify pgrst,'reload schema';
 -- ============================================================================
 
 -- ============================================================================
--- Begin supabase/migrations/20261211215100_photo_finals_legacy_organization.sql
+-- Begin supabase/migrations/20261214200013_photo_finals_legacy_organization.sql
 -- ============================================================================
 
 -- Compatibility with the existing Pixel Blaster organization identifier.
@@ -14756,7 +14756,7 @@ begin
 end $$;
 
 -- ============================================================================
--- End supabase/migrations/20261211215100_photo_finals_legacy_organization.sql
+-- End supabase/migrations/20261214200013_photo_finals_legacy_organization.sql
 -- ============================================================================
 
 -- ============================================================================

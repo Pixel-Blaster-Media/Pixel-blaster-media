@@ -275,3 +275,48 @@ test("same-room layout note anchors furniture without allowing changes to perman
   assert.equal((await handler(post({...payload,roomLayout:"Chair directly below the window."}),id)).status,200);
   assert.equal(calls.filter(x=>x==="reserve").length,1);
 });
+
+test("only known staging rooms reach a paid request and the room guides the render", async () => {
+  let prompt="";
+  const {handler,calls}=harness({
+    galleryPresetsOnly:()=>true,claimRequest:async()=>"ok",
+    getEditor:async()=>async(_bytes,text)=>{prompt=text;return raw},
+  });
+  const input={...defaults,mode:"stage",style:"Traditional",room:"Bedroom",source:{bookingId,imageId:id}};
+  for (const change of [
+    {room:"Bedroom. Remove the wall"}, {room:["Bedroom"]}, {room:null},
+    {room:"Kitchen"}, {mode:"declutter", style:null},
+  ]) assert.equal((await handler(post({...input,...change}),id)).status,400);
+  assert.ok(calls.every(step=>step==="authorize"));
+  const result=await handler(post(input),id);
+  assert.equal(result.status,200);
+  assert.match(prompt,/empty bedroom in this style: Traditional/);
+  assert.match(prompt,/door swings and walking paths clear/);
+  assert.equal(calls.filter(x=>x==="reserve").length,1);
+  assert.equal(result.headers.get("X-Photo-Disclosure"),"virtually staged");
+});
+
+test("the download survives an unavailable gallery, and a working gallery signs only the labelled output", async () => {
+  let receiptBytes, fail=true;
+  const {handler}=harness({
+    galleryPresetsOnly:()=>true,claimRequest:async()=>"ok",
+    async issueGalleryReceipt(actor,property,selection,_response,bytes,label) {
+      if(fail)throw new Error("store offline");
+      assert.equal(actor.userId,owner.userId);
+      assert.equal(property,id);
+      assert.deepEqual(selection,{bookingId,imageId:id});
+      assert.equal(label,"virtually staged");
+      receiptBytes=bytes;
+      return "test-receipt";
+    },
+  });
+  const input={...defaults,mode:"stage",room:"Dining room",style:"Contemporary",source:{bookingId,imageId:id}};
+  const offline=await handler(post(input),id);
+  assert.equal(offline.status,200);
+  assert.equal(offline.headers.get("X-Listing-Studio-Receipt"),null);
+  fail=false;
+  const online=await handler(post(input),id);
+  assert.equal(online.headers.get("X-Listing-Studio-Receipt"),"test-receipt");
+  assert.deepEqual(Buffer.from(await online.arrayBuffer()),receiptBytes);
+  assert.notDeepEqual(receiptBytes,raw);
+});
