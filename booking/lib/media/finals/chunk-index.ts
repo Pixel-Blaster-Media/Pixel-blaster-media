@@ -1,3 +1,4 @@
+import {isMediaOrganizationId} from '../organization-id.ts';
 import {createHash} from 'node:crypto';
 export const PACKAGE_CHUNK_SIZE=131_072;
 export const PACKAGE_MAX_BYTES=1_100_000_000;
@@ -6,7 +7,7 @@ export type PackageChunkIndex=ChunkIndexBinding & {version:number;package_sha256
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const sha=/^[0-9a-f]{64}$/;
 export function encodeChunkIndex(i:PackageChunkIndex):Buffer {
- if(i.version!==1||i.chunk_size!==PACKAGE_CHUNK_SIZE||!Number.isSafeInteger(i.byte_size)||i.byte_size<1||i.byte_size>PACKAGE_MAX_BYTES||i.chunk_count!==Math.ceil(i.byte_size/PACKAGE_CHUNK_SIZE)||![i.organization_id,i.package_id,i.release_id].every(x=>uuid.test(x))||![i.manifest_sha256,i.package_sha256].every(x=>sha.test(x))||typeof i.digests!=='string'||i.digests.length!==i.chunk_count*64||!/^[0-9a-f]+$/.test(i.digests))throw new Error('finals_index_invalid');
+ if(i.version!==1||i.chunk_size!==PACKAGE_CHUNK_SIZE||!Number.isSafeInteger(i.byte_size)||i.byte_size<1||i.byte_size>PACKAGE_MAX_BYTES||i.chunk_count!==Math.ceil(i.byte_size/PACKAGE_CHUNK_SIZE)||!isMediaOrganizationId(i.organization_id)||![i.package_id,i.release_id].every(x=>uuid.test(x))||![i.manifest_sha256,i.package_sha256].every(x=>sha.test(x))||typeof i.digests!=='string'||i.digests.length!==i.chunk_count*64||!/^[0-9a-f]+$/.test(i.digests))throw new Error('finals_index_invalid');
  const numbers=Buffer.alloc(16);numbers.writeBigUInt64BE(BigInt(i.byte_size));numbers.writeUInt32BE(i.chunk_size,8);numbers.writeUInt32BE(i.chunk_count,12);
  return Buffer.concat([Buffer.from('PFCHIDX1'),...[i.organization_id,i.package_id,i.release_id].map(x=>Buffer.from(x.replaceAll('-',''),'hex')),Buffer.from(i.manifest_sha256,'hex'),Buffer.from(i.package_sha256,'hex'),numbers,Buffer.from(i.digests,'hex')]);
 }

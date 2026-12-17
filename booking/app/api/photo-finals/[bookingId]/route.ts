@@ -1,3 +1,6 @@
+import {isListingStudioPilot} from '@/lib/listing-studio/pilot';
+import {listingStudioApprovedGallery} from '@/lib/listing-studio/client-rollout';
+import {finalsRequestSameOrigin} from '@/lib/security/finals-request-origin';
 import {after} from 'next/server';
 import {getCurrentUserResult} from '@/lib/auth/current-user';
 import {getServerSupabase} from '@/lib/supabase/server';
@@ -8,6 +11,8 @@ export const runtime='nodejs';
 export const maxDuration=300;
 export const dynamic='force-dynamic';
 const handler=createFinalsHandler({
+ sameOrigin:finalsRequestSameOrigin,
+ allowStudio:ident=>listingStudioApprovedGallery(ident.scope)&&isListingStudioPilot({organizationId:ident.scope.organizationId,userId:ident.actorId}),
  async authorize(_request,bookingId,signal){
   if(!UUID.test(bookingId))return null;
   const user=await getCurrentUserResult();if(user.kind!=='active'||user.profile.archivedAt)return null;

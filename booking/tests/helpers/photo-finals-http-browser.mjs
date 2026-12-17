@@ -55,6 +55,10 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
   // after/PostgreSQL oracle certifies real after(). Here callbacks are joined
   // by the loopback request after its response is flushed.
   build.onResolve({filter:/^next\/server$/},()=>({path:'after',namespace:'test-after'}));
+  // Next's server-only marker has no runtime behavior in this Node route fixture.
+  // Keep the production marker and eligibility module; stub only the marker.
+  build.onResolve({filter:/^server-only$/},()=>({path:'server-only',namespace:'test-server-only-marker'}));
+  build.onLoad({filter:/^server-only$/,namespace:'test-server-only-marker'},()=>({loader:'js',contents:'export {};'}));
   build.onLoad({filter:/.*/,namespace:'test-after'},()=>({loader:'js',contents:shim+'export const after=fn=>b.schedule(fn);'}));
   build.onResolve({filter:/^@\/lib\/(auth\/current-user|supabase\/server|media\/finals\/production)$/},args=>({path:args.path,namespace:'test-only'}));
   build.onLoad({filter:/.*/,namespace:'test-only'},args=>({loader:'js',contents:shim+(args.path.endsWith('current-user')?`export async function getCurrentUserResult(){const i=b.contextStore.getStore();return i?{kind:'active',profile:{userId:i.actorId,organizationId:i.scope.organizationId,archivedAt:null,role:i.operator?'admin':'realtor'}}:{kind:'missing'};}`:args.path.endsWith('production')?`export async function createProductionFinalsRuntime(){return b.runtime;}`:`export async function getServerSupabase(){return {from(){const filters={};const q={select(){return q},eq(k,v){filters[k]=v;return q},abortSignal(){return q},async maybeSingle(){const i=b.contextStore.getStore();return {data:i&&filters.id===i.scope.bookingId&&filters.organization_id===i.scope.organizationId?{id:i.scope.bookingId,property_id:i.scope.propertyId,status:'editing'}:null,error:null}}};return q}};}`)}));

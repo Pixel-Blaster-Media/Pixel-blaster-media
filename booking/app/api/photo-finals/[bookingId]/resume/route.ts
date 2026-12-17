@@ -1,3 +1,4 @@
+import {finalsRequestSameOrigin} from '@/lib/security/finals-request-origin';
 import {getServerSupabase} from '@/lib/supabase/server';
 import {createResumeHandler} from '@/lib/media/finals/resume-http';
 import {verifiedResumeSession} from '@/lib/media/finals/resume-session';
@@ -6,6 +7,7 @@ export const runtime='nodejs';
 export const maxDuration=90;
 export const dynamic='force-dynamic';
 const handler=createResumeHandler({
+ sameOrigin:finalsRequestSameOrigin,
  env:process.env,
  async authorize(_request,bookingId,signal){
   // Fresh authoritative verification on both admission and final handoff.

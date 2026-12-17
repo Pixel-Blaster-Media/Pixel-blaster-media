@@ -1,3 +1,4 @@
+import {isMediaOrganizationId} from '../organization-id.ts';
 import { randomUUID } from "node:crypto";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -17,6 +18,11 @@ function uuidV4(value: string, label: string): string {
   if (typeof value !== "string" || !UUID_V4.test(value)) {
     throw new Error(`${label} must be a lowercase UUID v4`);
   }
+  return value;
+}
+
+function organization(value: unknown): string {
+  if (!isMediaOrganizationId(value)) throw new Error("Media organization ID must be a lowercase UUID v4 or the exact legacy tenant");
   return value;
 }
 
@@ -68,7 +74,7 @@ function checksumFilename(value: string, allowedExtension: MediaExtension | "zip
 }
 
 export function buildQuarantineKey(organizationId: string, ingestJobId: string): MediaObjectKey {
-  return `quarantine/${uuidV4(organizationId, "organizationId")}/${uuidV4(ingestJobId, "ingestJobId")}/${randomUUID()}` as MediaObjectKey;
+  return `quarantine/${organization(organizationId)}/${uuidV4(ingestJobId, "ingestJobId")}/${randomUUID()}` as MediaObjectKey;
 }
 
 export function buildMasterKey(
@@ -78,7 +84,7 @@ export function buildMasterKey(
   sha256: string,
   mediaExtension: string,
 ): MediaObjectKey {
-  return `masters/${uuidV4(organizationId, "organizationId")}/${uuidV4(assetId, "assetId")}/${uuidV4(versionId, "versionId")}/${sha256Hex(sha256)}.${extension(mediaExtension)}` as MediaObjectKey;
+  return `masters/${organization(organizationId)}/${uuidV4(assetId, "assetId")}/${uuidV4(versionId, "versionId")}/${sha256Hex(sha256)}.${extension(mediaExtension)}` as MediaObjectKey;
 }
 
 export function buildDerivativeKey(
@@ -91,7 +97,7 @@ export function buildDerivativeKey(
   if (!Number.isSafeInteger(profileVersion) || profileVersion < 1 || profileVersion > 2_147_483_647) {
     throw new Error("profileVersion must be a positive safe integer");
   }
-  return `derivatives/${uuidV4(organizationId, "organizationId")}/${uuidV4(versionId, "versionId")}/${profileVersion}/${sha256Hex(sha256)}.${extension(mediaExtension)}` as MediaObjectKey;
+  return `derivatives/${organization(organizationId)}/${uuidV4(versionId, "versionId")}/${profileVersion}/${sha256Hex(sha256)}.${extension(mediaExtension)}` as MediaObjectKey;
 }
 
 export function buildPackageKey(
@@ -100,7 +106,7 @@ export function buildPackageKey(
   requestedPackageType: string,
   manifestSha256: string,
 ): MediaObjectKey {
-  return `packages/${uuidV4(organizationId, "organizationId")}/${uuidV4(releaseId, "releaseId")}/${packageType(requestedPackageType)}/${sha256Hex(manifestSha256)}.zip` as MediaObjectKey;
+  return `packages/${organization(organizationId)}/${uuidV4(releaseId, "releaseId")}/${packageType(requestedPackageType)}/${sha256Hex(manifestSha256)}.zip` as MediaObjectKey;
 }
 
 export function inspectMediaObjectKey(
@@ -113,13 +119,12 @@ export function inspectMediaObjectKey(
   organizationId: string;
   sha256: string | null;
 } {
-  const organizationId = uuidV4(expectedOrganizationId, "expectedOrganizationId");
+  const organizationId = organization(expectedOrganizationId);
   const segments = assertSafeRawKey(key);
   if (segments[1] !== organizationId) throw new Error("media object key is outside the bound organization");
 
   if (segments[0] === "quarantine") {
     if (segments.length !== 4) throw new Error("quarantine object key has an invalid shape");
-    uuidV4(segments[1], "organizationId");
     uuidV4(segments[2], "ingestJobId");
     uuidV4(segments[3], "randomObjectId");
     return { key: key as MediaObjectKey, objectClass: "quarantine", bucketClass: "quarantine", organizationId, sha256: null };
@@ -127,7 +132,6 @@ export function inspectMediaObjectKey(
 
   if (segments[0] === "masters") {
     if (segments.length !== 5) throw new Error("master object key has an invalid shape");
-    uuidV4(segments[1], "organizationId");
     uuidV4(segments[2], "assetId");
     uuidV4(segments[3], "versionId");
     const suffix = segments[4].slice(segments[4].lastIndexOf(".") + 1);
@@ -137,7 +141,6 @@ export function inspectMediaObjectKey(
 
   if (segments[0] === "derivatives") {
     if (segments.length !== 5) throw new Error("derivative object key has an invalid shape");
-    uuidV4(segments[1], "organizationId");
     uuidV4(segments[2], "versionId");
     const profileVersion = Number(segments[3]);
     if (!Number.isSafeInteger(profileVersion) || profileVersion < 1 || String(profileVersion) !== segments[3]) {
@@ -150,7 +153,6 @@ export function inspectMediaObjectKey(
 
   if (segments[0] === "packages") {
     if (segments.length !== 5) throw new Error("package object key has an invalid shape");
-    uuidV4(segments[1], "organizationId");
     uuidV4(segments[2], "releaseId");
     packageType(segments[3]);
     const sha256 = checksumFilename(segments[4], "zip");

@@ -2,7 +2,7 @@
 // absolute path. The API transport bridges to the separate actual-route/PG server;
 // this does NOT substitute fake finals data or enable synthetic production auth.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {mkdir,writeFile,rm,symlink} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -13,10 +13,16 @@ export async function nextRouterProof({browser,backend,session,bookingId,secondB
  await put('package.json',JSON.stringify({private:true,scripts:{},dependencies:{next:'*',react:'*','react-dom':'*'}}));
  await put('next.config.mjs',`export default {devIndicators:false,experimental:{externalDir:true},webpack(c){c.resolve.alias['@/lib']=${JSON.stringify(lib)};return c;}};`);
  await put('app/fixture.css',css+'\nmain{max-width:1000px;margin:auto;padding:12px}main>a,main>button{display:inline-flex;min-height:44px;align-items:center;margin:4px}');
- await put('app/layout.jsx',`import './fixture.css';import Owner from ${JSON.stringify(components+'/FinalsNavigationOwner.tsx')};export default function Layout({children}){return <html><body><main><p>TEST ONLY: real Next router; synthetic PG/session API bridge</p><Owner>{children}</Owner></main></body></html>}`);
+ await put('app/layout.jsx',`import './fixture.css';import {Suspense} from 'react';import Owner from ${JSON.stringify(components+'/FinalsNavigationOwner.tsx')};export const dynamic='force-dynamic';export default function Layout({children}){return <html><body><main><p>TEST ONLY: real Next router; synthetic PG/session API bridge</p><Owner><Suspense fallback={null}>{children}</Suspense></Owner></main></body></html>}`);
  await put('app/page.jsx',`'use client';import {useRouter,useSearchParams} from 'next/navigation';import Link from 'next/link';import Workspace from ${JSON.stringify(components+'/PhotoFinalsWorkspace.tsx')};export default function Page(){const router=useRouter(),q=useSearchParams();return <><p data-testid="route">{q.get('view')||'photos'}</p><Link href="/?view=photos">Photos route</Link><Link href="/?view=other">Other route</Link><Link href="/?view=second">Property B</Link><button onClick={()=>router.push('/?view=other')}>Programmatic switch</button>{q.get('view')!=='other'&&<Workspace bookingId={q.get('view')==='second'?${JSON.stringify(secondBookingId)}:${JSON.stringify(bookingId)}} operator/>}</>}`);
  await put('app/api/photo-finals/[bookingId]/route.js',`const backend=${JSON.stringify(backend)};async function forward(request,{params}){const {bookingId}=await params;const url=new URL(request.url);const headers=new Headers(request.headers);headers.set('origin',backend);headers.delete('host');headers.delete('content-length');const response=await fetch(backend+'/api/photo-finals/'+bookingId+url.search,{method:request.method,headers,...(request.method==='POST'?{body:await request.text()}:{}),cache:'no-store'});return new Response(response.body,{status:response.status,headers:response.headers});}export const GET=forward;export const POST=forward;`);
- const child=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'dev','--webpack','-H','127.0.0.1','-p','0'],{cwd:root,env:{PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:'development',NEXT_TELEMETRY_DISABLED:'1'},stdio:['ignore','pipe','pipe']});
+ // Exercise the shipped router without the development server's on-demand recompiles.
+ // No live provider settings are inherited by this loopback-only fixture.
+ const next=resolve('node_modules/next/dist/bin/next');
+ const env={PATH:process.env.PATH,HOME:process.env.HOME,NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1'};
+ try{execFileSync(process.execPath,[next,'build','--webpack'],{cwd:root,env,timeout:120000,encoding:'utf8',maxBuffer:4*1024*1024});}
+ catch(error){await rm(root,{recursive:true,force:true});throw new Error('Synthetic Next fixture build failed: '+(error.stderr??error.message));}
+ const child=spawn(process.execPath,[next,'start','-H','127.0.0.1','-p','0'],{cwd:root,env,stdio:['ignore','pipe','pipe']});
  let log='';child.stdout.on('data',b=>{log+=b});child.stderr.on('data',b=>{log+=b});
  let context;
  try{
