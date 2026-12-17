@@ -1,5 +1,5 @@
 import type { Json } from "@/lib/supabase/database.types";
-import { parseIGuideAlias } from "@/lib/integrations/iguide/parse-id";
+import { iguideEmbedUrl, parseIGuideAlias } from "@/lib/integrations/iguide/parse-id";
 import { metadataString, type DeliveryLinkInput } from "./delivery-links";
 
 type ListingRow = DeliveryLinkInput & { ready_at: string | null; thumbnail_url: string | null };
@@ -49,6 +49,7 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
     photoLinks: MediaLink[] = [];
   const floors: Record<PlanUnit, MediaLink[]> = { feet: [], metres: [] };
   let cover: string | null = null;
+  let tourEmbed: string | null = null;
   let received = false;
   let packageType: string | null = null;
   for (const row of rows) {
@@ -73,7 +74,10 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
         : null;
     };
     if (row.type === "virtual_tour") {
-      add(tours, "Branded tour", asset(meta.branded_url) ?? asset(row.url));
+      const branded = asset(meta.branded_url) ?? asset(row.url);
+      const alias = branded && parseIGuideAlias(branded);
+      if (alias && (!booking.iguide_id || booking.iguide_id === alias)) tourEmbed ??= iguideEmbedUrl(alias);
+      add(tours, "Branded tour", branded);
       add(tours, "Unbranded tour", asset(meta.unbranded_url));
       cover = asset(row.thumbnail_url);
     }
@@ -132,6 +136,7 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
     pdfs,
     floors,
     tours,
+    tourEmbed,
     videos,
     photoLinks,
     received,

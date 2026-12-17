@@ -2,7 +2,6 @@ import { keyedPhotos } from "./iguide-photo-keys";
 import { buildDeliveryLinks, type DeliveryLinkInput } from "./delivery-links";
 import { currentListingRow, listingMedia, type MediaLink } from "./listing-media";
 import { selectDeliverySources, type DeliverySourceCandidate } from "./delivery-source-policy";
-import { iguideEmbedUrl, parseIGuideAlias } from "@/lib/integrations/iguide/parse-id";
 
 export type DeliveryRow = DeliveryLinkInput & {
   ready_at: string | null;
@@ -47,8 +46,7 @@ export function realtorMedia(
   const ready = readyMedia(rows, booking);
   const media = listingMedia(ready, booking);
   const download = booking.realtor_media_access === "download" && booking.status !== "cancelled";
-  const publicTour = media.tours.find((t) => parseIGuideAlias(t.url) === booking.iguide_id);
-  const embed = publicTour && booking.iguide_id ? iguideEmbedUrl(booking.iguide_id) : null;
+  const embed = media.tourEmbed;
   const tours = download ? media.tours : [];
   const videos = media.videos
     .filter((v) => download || streaming(v))

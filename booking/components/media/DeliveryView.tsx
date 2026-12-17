@@ -5,6 +5,8 @@ import { ArrowUpRight, Download, Files, LockKeyhole, MapPin, X } from "lucide-re
 import ListingGallery, { PlanGallery } from "@/app/admin/bookings/[id]/ListingGallery";
 import CopyLinkButton from "@/app/portal/[propertyId]/CopyLinkButton";
 import type { RealtorMedia } from "@/lib/booking/realtor-media";
+import TourPreview from "@/components/media/TourPreview";
+import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { MediaLink } from "@/lib/booking/listing-media";
 import { postWorkspace, workspace } from "./PhotoFeedback";
 import ResumableDownload from "./ResumableDownload";
@@ -293,6 +295,7 @@ export default function DeliveryView({
             <ListingGallery
               items={photos}
               feedbackEnabled={!media.previewOnly}
+              requests={requests}
               bookingId={bookingId}
               preview={preview}
               onCover={setFirstIGuide}
@@ -338,20 +341,13 @@ export default function DeliveryView({
       {active === "tours" && (
         <section className="space-y-4">
           <div className="flex flex-wrap gap-3">{links(tours, false, true)}</div>
-          {embed && (
-            <iframe
-              title="Virtual tour"
-              className="aspect-[16/10] w-full rounded-xl border-0"
-              src={embed}
-              allowFullScreen
-              loading="lazy"
-            />
-          )}
+          {embed && <TourPreview src={embed} share={download} />}
         </section>
       )}
       {active === "plans" && (
         <section className="space-y-4">
           <div className="flex flex-wrap gap-3">{links(pdfs, true)}</div>
+          {download && <FloorPlanPreview pdfs={pdfs} />}
           {measurements}
           {plans > 0 && <PlanGallery floors={floors} download={download} />}
         </section>

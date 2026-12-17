@@ -456,6 +456,7 @@ export default async function BookingDetailPage({
             key={activeTabId}
             tab={activeTabId}
             listing={listing}
+            photoDownloads={booking.realtor_media_access === "download"}
             linked={linked}
             cancelled={booking.status === "cancelled"}
             packageType={packageType}

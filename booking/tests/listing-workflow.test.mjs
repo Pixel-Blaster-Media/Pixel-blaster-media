@@ -305,6 +305,34 @@ test("studio readiness alert deduplicates, never sends automatic mail", async ()
   assert.equal(f.alerts[0].p, f.admin.userId);
   assert.equal(f.sent.length, 0);
 });
+test("iGUIDE staging requests require permission, visible originals and a valid preset", async () => {
+  const f = workflowFixture();
+  f.runtime = () => null;
+  f.booking.iguide_id = "sample_road";
+  const url = "https://youriguide.com/sample_road/";
+  f.tables.deliverables.push({
+    ...f.scopeKeys, id: uid(), type: "photo_gallery", source: "iguide", url, ready_at: "2026",
+    metadata: { alias: "sample_road", photo_source: "gallery", image_urls: [url + "one.jpg"] },
+  });
+  const [{ id }] = (await f.read()).assets.photos;
+  const request = { action: "stage", photo: id, value: "Bedroom · Coastal", revision: null };
+  const send = (changes = {}) => f.route("?gallery=iguide", { ...request, ...changes });
+  f.booking.allow_staging_requests = false;
+  assert.equal((await send()).status, 400);
+  f.booking.allow_staging_requests = true;
+  assert.equal((await send({ value: "Bad preset" })).status, 400);
+  f.tables.listing_gallery_layouts.push({
+    ...f.scopeKeys, gallery: "iguide", photo_order: [id], hidden: [id], revision: uid(),
+  });
+  assert.equal((await send()).status, 409);
+  f.tables.listing_gallery_layouts.pop();
+  const { row } = await (await send()).json();
+  assert.equal(row.note, "Virtual staging · Bedroom · Coastal");
+  assert.equal(row.status, "open");
+  assert.equal((await send({ revision: row.revision })).status, 409);
+  assert.equal(f.billingCalls.length, 0);
+  assert.equal(f.sent.length, 0);
+});
 test("photo feedback is owner-scoped, revision checked, stable across moves and filtered from the kit when hidden", async () => {
   const f = workflowFixture(),
     [a, b, c] = f.state.items.map((p) => p.id);

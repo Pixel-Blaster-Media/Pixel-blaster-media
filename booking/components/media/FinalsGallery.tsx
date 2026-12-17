@@ -80,6 +80,7 @@ export default function FinalsGallery({
   );
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState<number | null>(null);
+  const [openEditor, setOpenEditor] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const base =
@@ -90,7 +91,7 @@ export default function FinalsGallery({
       ? base + "/copies"
       : null;
   const bookingId = delivery?.bookingId ?? context?.bookingId;
-  const [purpose, choose] = useState<"request" | "download" | null>(null);
+  const [purpose, choose] = useState<"request" | "download" | "stage" | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [message, report] = useState("");
   const [loadedCopies, setLoadedCopies] = useState(false);
@@ -181,7 +182,7 @@ export default function FinalsGallery({
   const originals = photos.filter((p) => !p.original);
   const start = (value: typeof purpose) => {
     setSelected([]);
-    if (value === "request") setFilter("all");
+    if (value === "request" || value === "stage") setFilter("all");
     choose(value);
     report("");
   };
@@ -220,6 +221,12 @@ export default function FinalsGallery({
             <option value="originals">Originals</option>
             <option value="edits">Edited copies</option>
           </select>
+        )}
+        {studio && !shared.organizer && originals.length > 0 && (!purpose || purpose === "stage") && (
+          <button type="button" className={control} aria-pressed={purpose === "stage"}
+            onClick={() => start(purpose === "stage" ? null : "stage")}>
+            {purpose === "stage" ? "Cancel staging" : "Virtual staging & decluttering"}
+          </button>
         )}
         {!purpose && shared.trigger}
         {canSave && photos.length > 0 && !shared.organizer && purpose !== "request" && (
@@ -276,12 +283,13 @@ export default function FinalsGallery({
           Choose up to 50 photos. Your ZIP keeps the file numbers shown here, in gallery order.
         </p>
       )}
+      {purpose === "stage" && <p role="status" className="text-sm">Choose an original photo below to open the editor.</p>}
       {message && <p role="status">{message}</p>}
       {!shared.organizer &&
         shared.ready &&
         delivery &&
         (delivery.operator || (delivery.requests && photos.some((p) => !p.original))) &&
-        purpose !== "download" && (
+        purpose !== "download" && purpose !== "stage" && (
           <StagingRequests
             delivery={delivery}
             items={items}
@@ -327,7 +335,7 @@ export default function FinalsGallery({
             const blocked =
               !!purpose &&
               ((!checked && selected.length >= (purpose === "request" ? 5 : 50)) ||
-                (purpose === "request" && !!item.original));
+                ((purpose === "request" || purpose === "stage") && !!item.original));
             return (
               <button
                 key={item.id}
@@ -343,7 +351,9 @@ export default function FinalsGallery({
                       : "Enlarge " + item.label.toLowerCase()
                 }
                 onClick={() => {
-                  if (!purpose) {
+                  if (!purpose || purpose === "stage") {
+                    setOpenEditor(purpose === "stage");
+                    choose(null);
                     setPreset(undefined);
                     setActive(index);
                     return;
@@ -390,11 +400,13 @@ export default function FinalsGallery({
           <Preview
             items={photos}
             initial={active}
+            openEditor={openEditor}
             feedback={feedback}
             studio={studio}
             canSave={!!canSave}
             preset={preset}
             close={() => {
+              setOpenEditor(false);
               setActive(null);
               setPreset(undefined);
             }}
@@ -408,6 +420,7 @@ export default function FinalsGallery({
 function Preview({
   items,
   initial,
+  openEditor,
   close,
   studio,
   onCopySaved,
@@ -420,13 +433,14 @@ function Preview({
   preset?: StagingRequest;
   items: Item[];
   initial: number;
+  openEditor: boolean;
   close: () => void;
   studio?: StudioContext;
   onCopySaved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(initial);
-  const [editing, setEditing] = useState(!!preset);
+  const [editing, setEditing] = useState(!!preset || openEditor);
   const editControl = useRef<HTMLButtonElement>(null),
     backControl = useRef<HTMLButtonElement>(null);
   const changedMode = useRef(false);
