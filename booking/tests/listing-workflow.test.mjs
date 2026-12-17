@@ -360,3 +360,219 @@ test("room suggestions are bounded and preserve the chosen lead, edit labels sur
   assert.equal(disclosure("x:stage"), "Virtually staged");
   assert.equal(disclosure("x:declutter"), "AI edited");
 });
+
+test("one visible photo cannot authorize delivery without an explicit final selection confirmation", async () => {
+  const f = workflowFixture();
+  f.state.items = f.state.items.slice(0, 1);
+  f.booking.quickbooks_invoice_url = null;
+  const { review } = await f.read();
+  assert.equal(review.contents.photos, 1);
+  assert.equal(review.photoApproval, true);
+  for (const when of ["", future]) {
+    for (const photosConfirmed of [false, undefined, "yes"]) {
+      const result = await f.approve(when, "", { photosConfirmed });
+      assert.equal(result.ok, false);
+      assert.match(result.error, /all photos/i);
+    }
+  }
+  assert.equal(f.job(), undefined);
+  assert.equal(f.billingCalls.length, 0);
+  assert.equal(f.sent.length, 0);
+  const altered = {
+    ...f.scopeKeys,
+    gallery: f.release,
+    photo_order: f.state.items.map((p) => p.id),
+    hidden: [],
+    revision: uid(),
+  };
+  f.tables.listing_gallery_layouts.push(altered);
+  assert.equal(
+    (
+      await f.api.sendDeliveryReadyEmail(f.booking.id, "", {
+        fingerprint: review.fingerprint,
+        when: "",
+        previousId: null,
+        photosConfirmed: true,
+      })
+    ).ok,
+    false,
+  );
+  assert.ok((await f.approve(future)).ok);
+  assert.equal(f.job().photos_confirmed, true);
+});
+test("summary uses the visible subset, includes staged copies once and counts both tour brands as one", async () => {
+  const f = workflowFixture();
+  const [a, b, c] = f.state.items.map((p) => p.id);
+  f.copies.push({ sourceId: a, mode: "stage" });
+  f.tables.listing_gallery_layouts.push({
+    ...f.scopeKeys,
+    gallery: f.release,
+    photo_order: [a + ":stage", a, b, c],
+    hidden: [a],
+    revision: uid(),
+  });
+  f.booking.iguide_id = "sample_road";
+  const url = "https://youriguide.com/sample_road/";
+  const metadata = {
+    alias: "sample_road",
+    unbranded_url: "https://unbranded.youriguide.com/sample_road/",
+    pdf_imperial: url + "doc/floor_imperial.pdf",
+    pdf_metric: url + "doc/floor_metric.pdf",
+  };
+  for (const type of ["virtual_tour", "floor_plan"])
+    f.tables.deliverables.push({
+      ...f.scopeKeys,
+      id: uid(),
+      source: "iguide",
+      ready_at: "2026",
+      type,
+      url,
+      metadata,
+    });
+  const { review, assets } = await f.read();
+  assert.equal(assets.tours.length, 2);
+  assert.deepEqual(review.contents, {
+    photos: 3,
+    staged: 1,
+    hidden: 1,
+    planPdfs: 2,
+    floors: 0,
+    tours: 1,
+    videos: 0,
+    external: false,
+    website: false,
+  });
+});
+test("a test goes only to the signed-in identity with no copies, invoice, receipt, release or schedule changes", async () => {
+  const f = workflowFixture();
+  f.booking.profiles.delivery_cc_emails = ["agent-cc@example.invalid"];
+  const { review } = await f.read();
+  const proof = () => f.api.sendTestDeliveryEmail(f.booking.id, review.fingerprint);
+  assert.ok((await proof()).ok);
+  assert.equal(f.sent.length, 1);
+  const message = f.sent[0];
+  assert.equal(message.to, f.admin.verifiedIdentity.email);
+  assert.equal(message.cc, undefined);
+  assert.equal(message.bcc, undefined);
+  assert.match(message.subject, /^\[TEST\]/);
+  assert.match(message.html, /arranged=1/);
+  assert.match(message.html, /\/admin\/bookings\/.*\/preview/);
+  assert.ok(!message.html.includes(f.booking.quickbooks_invoice_url));
+  assert.equal((await proof()).ok, false);
+  assert.equal(f.receipts, 0);
+  assert.equal(f.job(), undefined);
+  assert.equal(f.billingCalls.length, 0);
+  f.admin.verifiedIdentity.id = uid();
+  assert.equal((await proof()).ok, false);
+  assert.equal(f.sent.length, 1);
+  const g = workflowFixture();
+  g.booking.quickbooks_invoice_url = null;
+  await g.approve(future, "extra@example.invalid", { releaseDownloads: true });
+  const snapshot = await g.read();
+  const before = structuredClone(g.job());
+  assert.ok((await g.api.sendTestDeliveryEmail(g.booking.id, snapshot.review.fingerprint)).ok);
+  assert.deepEqual(g.job(), before);
+  assert.equal(g.booking.realtor_media_access, "view");
+  assert.ok(!g.sent[0].html.includes("?download="));
+  assert.equal(g.sent[0].cc, undefined);
+  assert.deepEqual(g.billingCalls, []);
+});
+test("unavailable email configuration blocks billing, opening downloads and sending", async () => {
+  for (const mode of ["now", "hold"])
+    for (const invalid of [
+      (f) => (f.mailKey = ""),
+      (f) => (f.env.EMAIL_FROM = ""),
+      (f) => (f.env.EMAIL_FROM = "not an email"),
+      (f) => (f.env.EMAIL_FROM = "Hello\r\nBCC: other@test.invalid"),
+    ]) {
+      const f = workflowFixture();
+      f.booking.quickbooks_invoice_url = null;
+      invalid(f);
+      if (mode === "now") assert.equal((await f.approve()).ok, false);
+      else {
+        assert.ok((await f.approve(future, "", { releaseDownloads: true })).ok);
+        f.job().due_at = "2020";
+        await f.tick(async () => {
+          f.billingCalls.push(true);
+          return { ok: true };
+        });
+        assert.equal(f.booking.realtor_media_access, "view");
+      }
+      assert.equal(f.job().state, "paused");
+      assert.match(f.job().detail, /Email is not configured/);
+      assert.deepEqual(f.billingCalls, []);
+      assert.equal(f.sent.length, 0);
+    }
+});
+test("held email opens downloads at the due check and accepts only the expected booking changes from invoicing", async () => {
+  for (const access of ["view", "download"]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    f.booking.realtor_media_access = access;
+    assert.equal((await f.approve("", "", { releaseDownloads: true })).ok, false);
+    assert.ok((await f.approve(future, "", { releaseDownloads: true })).ok);
+    assert.equal(f.booking.realtor_media_access, "view");
+    assert.equal((await f.route("?view=kit")).status, 404);
+    await f.tick();
+    assert.equal(f.sent.length, 0);
+    assert.equal(f.job().state, "scheduled");
+    f.job().due_at = "2020";
+    let invoices = 0;
+    const bill = async () => {
+      invoices++;
+      f.booking.lifecycle_version++;
+      f.booking.quickbooks_invoice_url = "https://example.invalid/new-invoice";
+      return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
+    };
+    await Promise.all([f.tick(bill), f.tick(bill)]);
+    assert.equal(invoices, 1);
+    assert.equal(f.job().state, "sent", f.job().detail);
+    assert.equal(f.booking.realtor_media_access, "download");
+    assert.equal(f.sent.length, 1);
+    assert.ok(f.sent[0].html.includes(f.booking.quickbooks_invoice_url));
+    assert.equal((await f.route("?view=kit")).status, 200);
+  }
+});
+test("cancellation, stale files, lost permissions, altered booking or concurrent changes keep held downloads closed", async () => {
+  for (const mutation of [
+    "cancel",
+    "address",
+    "withdraw",
+    "membership",
+    "billing",
+    "release",
+    "extra_write",
+  ]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    await f.approve(future, "", { releaseDownloads: true });
+    if (mutation === "cancel") await f.api.manageScheduledDelivery(f.booking.id, f.job().id, "cancel");
+    if (mutation === "address") f.booking.unit_number = "9";
+    if (mutation === "withdraw") f.state.complete = false;
+    if (mutation === "membership") f.tables.organization_members.length = 0;
+    if (mutation === "release") f.preventRelease = true;
+    f.job().due_at = "2020";
+    await f.tick(async () => {
+      if (mutation === "billing") f.booking.profiles.email = "someone@example.invalid";
+      if (mutation === "extra_write") f.booking.lifecycle_version++;
+      f.booking.lifecycle_version++;
+      f.booking.quickbooks_invoice_url = "https://example.invalid/changed";
+      return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
+    });
+    assert.equal(f.sent.length, 0, mutation);
+    assert.equal(f.job().state, mutation === "cancel" ? "cancelled" : "paused", mutation);
+    assert.equal(f.booking.realtor_media_access, "view", mutation);
+  }
+});
+test("a post-release change pauses the email and leaves an explicit access warning", async () => {
+  const f = workflowFixture();
+  await f.approve(future, "", { releaseDownloads: true });
+  f.onRelease = () => {
+    f.booking.unit_number = "12";
+  };
+  f.job().due_at = "2020";
+  await f.tick();
+  assert.equal(f.sent.length, 0);
+  assert.equal(f.job().state, "paused");
+  assert.match(f.job().detail, /Downloads opened/);
+});

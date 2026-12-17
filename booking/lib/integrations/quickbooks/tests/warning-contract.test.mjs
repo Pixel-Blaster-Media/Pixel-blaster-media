@@ -58,6 +58,8 @@ for (const outcome of [
       job: null,
       when: "",
       confirmed: false,
+      photosConfirmed: true,
+      hold: false,
       report: (e) => (context.message = e),
       router: { refresh() {} },
     };

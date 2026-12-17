@@ -184,6 +184,7 @@ interface PropertiesTable {
 type WorkflowScope = { organization_id:string; booking_id:string; property_id:string; owner_id:string };
 export type DeliveryJob = WorkflowScope & {
   id:string; approved_by:string; fingerprint:string; extras:string[]; due_at:string;
+  release_downloads:boolean; photos_confirmed:boolean; booking_version:number;
   updated_at:string; state:"scheduled"|"sending"|"sent"|"check"|"paused"|"cancelled"; detail:string|null;
 };
 export type PhotoFeedback = WorkflowScope & {
@@ -1458,6 +1459,7 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      release_listing_downloads: {Args:{p_job:string;p_org:string;p_version:number;p_fingerprint:string}; Returns:boolean};
       listing_watch_batch: {Args: Record<never, never>; Returns: {booking_id:string; organization_id:string; admin_id:string}[]};
       booking_email_routes: {
         Args: {p_org:string; p_booking:string};

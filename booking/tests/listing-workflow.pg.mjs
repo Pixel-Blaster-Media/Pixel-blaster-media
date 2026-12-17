@@ -21,12 +21,16 @@ try {
  status text,realtor_media_access text,scheduled_at timestamptz,created_at timestamptz default now(),
  unique(id,property_id,owner_id,organization_id));
  create table booking_notifications(booking_id uuid,kind text);
+ alter table bookings add column lifecycle_version bigint default 1,add column suppress_realtor_notifications boolean default false;
+ create function bump_test_version() returns trigger language plpgsql as $$ begin new.lifecycle_version:=old.lifecycle_version+1;return new;end $$;
+ create trigger bookings_lifecycle_version before update on bookings for each row execute function bump_test_version();
  insert into profiles values ('${staff}','${org}',null),('${owner}','${org}',null);
  insert into organization_members values ('${staff}','${org}','admin');
  insert into bookings values ('${booking}','${property}','${owner}','${org}','editing','download');
  grant all on all tables in schema public to service_role;
  `);
   await db.exec(readFileSync("supabase/migrations/20261217194000_listing_workflow.sql", "utf8"));
+  await db.exec(readFileSync("supabase/migrations/20261217203000_delivery_approval.sql", "utf8"));
   for (const role of ["anon", "authenticated"]) {
     await db.exec("set role " + role);
     for (const t of [
@@ -40,6 +44,7 @@ try {
       await assert.rejects(q("delete from " + t), /permission denied/);
     }
     await assert.rejects(q("select * from listing_watch_batch()"), /permission denied/);
+    await assert.rejects(q("select release_listing_downloads(null,null,null,null)"), /permission denied/);
     await db.exec("reset role");
   }
   await db.exec("set role service_role");
@@ -49,7 +54,7 @@ try {
   assert.equal((await q("select * from listing_watch_batch()")).length, 0);
   const insert = (who = owner) =>
     q(
-      "insert into listing_delivery_jobs(booking_id,property_id,owner_id,organization_id,id,approved_by,state,due_at,fingerprint,extras) values($1,$2,$3,$4,$5,$6,'scheduled',now()-interval '2 minutes',repeat('a',64),array['test@example.invalid'])",
+      "insert into listing_delivery_jobs(booking_id,property_id,owner_id,organization_id,id,approved_by,state,due_at,fingerprint,extras,booking_version) values($1,$2,$3,$4,$5,$6,'scheduled',now()-interval '2 minutes',repeat('a',64),array['test@example.invalid'],1)",
       [booking, property, who, org, job, staff],
     );
   await assert.rejects(insert(randomUUID()), /unavailable/);
@@ -73,9 +78,39 @@ try {
     /unavailable/,
   );
   await db.exec(
-    "update bookings set realtor_media_access='download';update listing_delivery_jobs set id=gen_random_uuid(),state='sending';update listing_delivery_jobs set state='sent';",
+    "update bookings set realtor_media_access='download';update listing_delivery_jobs set id=gen_random_uuid(),state='sending',booking_version=3;update listing_delivery_jobs set state='sent';",
   );
   assert.equal((await q("select * from listing_activity")).length, 6);
+  const held = async (version, delay) =>
+    q(
+      "update listing_delivery_jobs set id=$1,state='scheduled',release_downloads=true,photos_confirmed=true,due_at=now()+$2::interval,booking_version=$3 returning id,booking_version",
+      [randomUUID(), delay, version],
+    );
+  const access = async () => (await q("select realtor_media_access from bookings"))[0].realtor_media_access;
+  await assert.rejects(held(2, "3 minutes"), /unavailable/);
+  assert.equal(await access(), "download");
+  const [scheduled] = await held(3, "3 minutes");
+  assert.equal(Number(scheduled.booking_version), 4);
+  assert.equal(await access(), "view");
+  await assert.rejects(q("update bookings set realtor_media_access='download'"), /cancel the scheduled/);
+  await assert.rejects(q("update listing_delivery_jobs set state='sending'"), /invalid/);
+  await db.exec("update listing_delivery_jobs set state='cancelled'");
+  assert.equal(await access(), "view");
+  const [current] = await held(4, "300 ms");
+  const unlock = async (v = 4, company = org) =>
+    (await q("select release_listing_downloads($1,$2,$3,repeat('a',64)) as ok", [current.id, company, v]))[0]
+      .ok;
+  assert.equal(await unlock(), false);
+  await new Promise((resolve) => setTimeout(resolve, 340));
+  await db.exec("update listing_delivery_jobs set state='sending'");
+  assert.equal(await unlock(4, randomUUID()), false);
+  assert.equal(await unlock(5), false);
+  await db.exec("update profiles set archived_at=now()");
+  assert.equal(await unlock(), false);
+  await db.exec("update profiles set archived_at=null");
+  assert.equal(await unlock(), true);
+  assert.equal(await unlock(), false);
+  assert.equal(await access(), "download");
   const note = (who) =>
     q(
       "insert into listing_photo_feedback(booking_id,property_id,owner_id,organization_id,gallery,photo_id,status,note)values ($1,$2,$3,$4,'iguide',repeat('f',32),'open','Brighten the room')",

@@ -1091,6 +1091,17 @@ export async function saveListingWebsite(
   };
 }
 
+export async function sendTestDeliveryEmail(bookingId: string, fingerprint: string) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return {ok:false,error:"Booking unavailable."};
+  try {
+    const {sendDeliveryTest} = await import("@/lib/listing-workflow/queue");
+    return await sendDeliveryTest(admin,bookingId,fingerprint);
+  } catch {
+    return {ok:false,error:"Couldn’t verify a test email. Check your inbox and the listing before retrying."};
+  }
+}
+
 export async function sendDeliveryReadyEmail(
   bookingId:string, extraRecipientsInput="", approval?:import("@/lib/listing-workflow/queue").Approval,
 ) {

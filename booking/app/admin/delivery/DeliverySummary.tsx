@@ -60,23 +60,30 @@ export default async function DeliverySummary({
         {last?.data && <span className="text-xs text-realtor-muted">· {last.data.message}</span>}
       </div>
       <div className="flex flex-wrap gap-2">
-        {r?.checks.map((c, n) => (
-          <Link
-            key={n}
-            prefetch={false}
-            href={"/admin/bookings/" + id + "?tab=" + c.tab}
-            className={
-              "rounded-full border px-2.5 py-1 text-xs " +
-              (c.state === "ready"
-                ? "border-teal-200 bg-teal-50 text-teal-800"
-                : "border-amber-200 bg-amber-50 text-amber-900")
-            }
-          >
-            {c.state === "ready" ? "✓ " : ""}
-            {c.label}
-            {c.state === "confirm" ? " · Check" : ""}
-          </Link>
-        ))}
+        {r?.checks.map((c, n) => {
+          const pendingApproval =
+            c.label === "Listing photos" &&
+            r.photoApproval &&
+            (!j || j.changed || !["sent", "sending", "scheduled"].includes(j.state));
+          const ready = c.state === "ready" && !pendingApproval;
+          return (
+            <Link
+              key={n}
+              prefetch={false}
+              href={"/admin/bookings/" + id + "?tab=" + c.tab}
+              className={
+                "rounded-full border px-2.5 py-1 text-xs " +
+                (ready
+                  ? "border-teal-200 bg-teal-50 text-teal-800"
+                  : "border-amber-200 bg-amber-50 text-amber-900")
+              }
+            >
+              {ready ? "✓ " : ""}
+              {c.label}
+              {pendingApproval ? " · Confirm" : c.state === "confirm" ? " · Check" : ""}
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

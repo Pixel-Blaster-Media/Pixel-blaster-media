@@ -26,9 +26,12 @@ const mocks = {
   "@/lib/media/finals/production": "export const createProductionFinalsRuntime=async()=>fixture.runtime();",
   "@/lib/media/photo-studio/gallery-r2":
     "export const galleryCopyConfigured=()=>true,getGalleryCopyRuntime=()=>({list:async()=>fixture.copies});",
-  "@/lib/email/resend": "export const sendEmail=async m=>fixture.send(m);",
+  "@/lib/email/resend":
+    'import {prepareDeliveryEmail as prepare} from "./lib/email/resend.ts"; export const sendEmail=async m=>fixture.send(m); export async function prepareDeliveryEmail(org,settings){return await prepare(org,settings)?sendEmail:null;}',
+  "@/lib/integrations/credentials":
+    "export const getCredential=async(provider,key,env,org)=>org===fixture.admin.organizationId?fixture.mailKey:null;",
   "@/lib/email/settings":
-    "export const getOrganizationEmailSettings=async()=>({invoiceTiming:fixture.timing});",
+    "export const getOrganizationEmailSettings=async()=>({invoiceTiming:fixture.timing,fromName:'Test studio'}),formatFromAddress=v=>v;",
   "@/lib/notifications/push": "export const sendPushToProfile=async(o,p,m)=>fixture.alerts.push({o,p,m});",
   "@/lib/auth/require-admin": "export const requireAdmin=async()=>fixture.admin;",
   "@/lib/booking/availability":
@@ -59,7 +62,7 @@ const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
- export {sendDeliveryReadyEmail,manageScheduledDelivery} from "./${actions}";
+ export {sendDeliveryReadyEmail,manageScheduledDelivery,sendTestDeliveryEmail} from "./${actions}";
  export * from "./lib/listing-workflow/review";
  export * from "./lib/listing-workflow/queue";
  export * as route from "./app/api/bookings/[bookingId]/workspace/route";`,
@@ -80,6 +83,7 @@ const bundle = await build({
               "server-only",
               "@/lib/supabase/server",
               "@/lib/email/resend",
+              "@/lib/integrations/credentials",
               "@/lib/email/settings",
               "@/lib/notifications/push",
               "@/lib/auth/current-user",
@@ -90,7 +94,10 @@ const bundle = await build({
             ? { path: args.path, namespace: "mock" }
             : null,
         );
-        b.onLoad({ filter: /.*/, namespace: "mock" }, (a) => ({ contents: mocks[a.path] }));
+        b.onLoad({ filter: /.*/, namespace: "mock" }, (a) => ({
+          contents: mocks[a.path],
+          resolveDir: process.cwd(),
+        }));
       },
     },
   ],
@@ -118,7 +125,12 @@ export function workflowFixture(
     archived_at: null,
     delivery_cc_emails: [],
   };
-  const admin = { userId: actorId, organizationId: org, email: "studio@example.invalid" };
+  const admin = {
+    verifiedIdentity: { id: actorId, email: "operator@example.invalid" },
+    userId: actorId,
+    organizationId: org,
+    email: "studio@example.invalid",
+  };
   const booking = {
     id,
     organization_id: org,
@@ -174,6 +186,24 @@ export function workflowFixture(
   const scopeKeys = { organization_id: org, owner_id: owner, booking_id: id, property_id: property };
   const db = {
     async rpc(name, args) {
+      if (name === "release_listing_downloads") {
+        const job = tables.listing_delivery_jobs[0];
+        if (
+          !job?.release_downloads ||
+          job.id !== args.p_job ||
+          org !== args.p_org ||
+          job.fingerprint !== args.p_fingerprint ||
+          booking.lifecycle_version !== args.p_version ||
+          booking.realtor_media_access !== "view" ||
+          job.state !== "sending" ||
+          fixture.preventRelease
+        )
+          return { data: false, error: null };
+        booking.realtor_media_access = "download";
+        booking.lifecycle_version++;
+        fixture.onRelease?.();
+        return { data: true, error: null };
+      }
       if (name === "booking_email_routes") {
         if (args.p_org !== org || args.p_booking !== id) throw Error("Invalid scope");
         return { data: fixture.routes, error: null };
@@ -263,6 +293,17 @@ export function workflowFixture(
         },
         then(resolve) {
           let result = rows.filter((row) => filters.every((f) => f(row))).slice(0, limit);
+          const approval = adding ?? (result.length ? patch : null);
+          if (
+            t === "listing_delivery_jobs" &&
+            approval?.id &&
+            approval.release_downloads &&
+            booking.realtor_media_access === "download" &&
+            (!adding || !rows.length)
+          ) {
+            booking.realtor_media_access = "view";
+            approval.booking_version = ++booking.lifecycle_version;
+          }
           if (adding) {
             if (
               (t === "listing_delivery_jobs" && rows.length) ||
@@ -303,6 +344,7 @@ export function workflowFixture(
     release,
     state,
     timing: "on_delivery",
+    mailKey: "fake-resend-key",
     receipts: 0,
     billingCalls: [],
     auth: { kind: "active", profile: { userId: owner, role: "realtor", organizationId: org } },
@@ -316,6 +358,7 @@ export function workflowFixture(
   const mod = { exports: {} };
   const env = {
     NEXT_PUBLIC_APP_URL: origin,
+    EMAIL_FROM: "studio@example.invalid",
     CRON_SECRET: "z".repeat(48),
     LISTING_DELIVERY_AUTOMATION: "true",
   };
@@ -330,13 +373,15 @@ export function workflowFixture(
   );
   const api = mod.exports;
   const read = () => api.reviewDelivery(org, id, actorId);
-  const approve = async (when = "", cc = "") => {
+  const approve = async (when = "", cc = "", options = {}) => {
     const { review: r, job } = await read();
     return api.sendDeliveryReadyEmail(id, cc, {
       fingerprint: r.fingerprint,
       previousId: job?.id ?? null,
       when,
       confirmed: true,
+      photosConfirmed: true,
+      ...options,
     });
   };
   const route = (query = "", body, source = origin) => {

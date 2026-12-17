@@ -34,6 +34,8 @@ export async function saveRealtorAccess(
     .eq("lifecycle_version", version)
     .select("property_id")
     .maybeSingle<{ property_id: string }>();
+  if (error?.code === "23514" && error.message.includes("scheduled release"))
+    return { error: "Cancel the scheduled release in Delivery before opening downloads." };
   if (error || !data) return { error: "Couldn’t update access. Refresh the booking and check for changes." };
   revalidatePath("/admin/bookings/" + bookingId);
   revalidatePath("/portal/" + data.property_id);

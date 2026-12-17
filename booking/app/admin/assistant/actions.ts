@@ -320,7 +320,7 @@ export async function askAdminAssistant(
     const { reviewDelivery } = await import("@/lib/listing-workflow/review");
     const snapshot = await reviewDelivery(admin.organizationId, action.bookingId, admin.userId).catch(() => null);
     const r = snapshot?.review;
-    if (!r?.eligible || r.checks.some(c => c.state !== "ready") ||
+    if (!r?.eligible || r.photoApproval || r.checks.some(c => c.state !== "ready") ||
         (r.job && !["sent","cancelled","paused"].includes(r.job.state))) {
       action.type = "open_booking";
       action.requiresConfirmation = false;

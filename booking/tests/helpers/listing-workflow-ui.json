@@ -5,11 +5,11 @@
   },
   "app/admin/bookings/[id]/DeliveryApproval.tsx": {
     "added": true,
-    "sha": "5488845cc06d8dff67f781ab319b495d00d2946314fc463ef4a7170aafe9b54d"
+    "sha": "519a81561cdd2ea79ca530116ed4fb87d343f959ef56b2333227ff9b2ea7d153"
   },
   "app/admin/bookings/[id]/DeliveryDesk.tsx": {
     "added": true,
-    "sha": "c902cf0e74b30c0c4dfe3ae0e7d34cf472d89cf1fc28c65e050777fdd6dde488"
+    "sha": "bc088af8c1707cc7a8b9eede7aa4d711f3ac9d16f6d10372efe015863ac48014"
   },
   "app/admin/bookings/[id]/ListingGallery.tsx": {
     "added": false,
@@ -21,11 +21,11 @@
   },
   "app/admin/bookings/[id]/page.tsx": {
     "added": false,
-    "sha": "45ef9966f00725499f0c24cea73818f9e51b28c49e6c4cb63a6c68efd4da28a6"
+    "sha": "9b7c4d6c0aaba125c49cb4ab42e97192cdc7e19567a6fa75a9c95818f6d713de"
   },
   "app/admin/delivery/DeliverySummary.tsx": {
     "added": true,
-    "sha": "b5ffe56b057d57b759ef4822818bf58449a62e77b6992ca6c9cf40f24540bac8"
+    "sha": "e57d75991d1122b05eb94e0e55c5a46744ef98d018a08a1cdcaf838863f62c4e"
   },
   "app/admin/delivery/page.tsx": {
     "added": true,

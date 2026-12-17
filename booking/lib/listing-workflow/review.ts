@@ -133,7 +133,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       db.from("listing_staging_requests").select("release_id,id").match(scope).eq("status", "pending"),
       activeAdmin(org, actorId),
       routingEnabled() ? bookingRoutes(org, id) : null,
-      getOrganizationEmailSettings(org),
+      getOrganizationEmailSettings(org, true),
       db.from("listing_delivery_jobs").select("*").match(scope).maybeSingle(),
       db
         .from("listing_websites")
@@ -195,12 +195,32 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       : f.gallery === photos?.releaseId && photos.ids.includes(f.photo_id),
   );
   const pending = (staging.data ?? []).filter((f) => f.release_id === photos?.releaseId);
+  const visible = (pixel?.visible.length ?? 0) + iguide.visible.length;
+  const staged = pixel?.visible.filter((key) => key.endsWith(":stage")).length ?? 0;
+  const external =
+    assets.photoLinks.length > 0 ||
+    (!igIds.length && !iguide.revision && assets.downloads.some((d) => d.source === "iguide" && d.slot));
+  const photoApproval = visible > 0 || external;
+  const contents = {
+    photos: visible,
+    staged,
+    external,
+    hidden: (photos?.ids.length ?? 0) + igIds.length - visible,
+    // The two iGUIDE branding options are views of a single tour.
+    tours: new Set(
+      assets.tours.map((t) =>
+        t.label === "Branded tour" || t.label === "Unbranded tour" ? "iguide" : t.url,
+      ),
+    ).size,
+    planPdfs: assets.pdfs.length,
+    floors: Math.max(assets.floors.feet.length, assets.floors.metres.length),
+    videos: assets.videos.length,
+    website: !!assets.website,
+  };
   const checks = checklist(order, catalog.data ?? [], {
-    photos: (pixel?.visible.length ?? 0) + iguide.visible.length,
-    external:
-      assets.photoLinks.length > 0 ||
-      (!igIds.length && !iguide.revision && assets.downloads.some((d) => d.source === "iguide" && d.slot)),
-    tours: assets.tours.length,
+    photos: visible,
+    external,
+    tours: contents.tours,
     plans: assets.pdfs.length + assets.floors.feet.length + assets.floors.metres.length,
     videos: new Set(
       ready
@@ -212,7 +232,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     aerial: ready.some(
       (r) => r.type === "aerial" && assets.videos.some((v) => v.url === r.url || v.url === r.url + "/"),
     ),
-    staged: !!pixel?.visible.some((k) => k.endsWith(":stage")),
+    staged: staged > 0,
     linked: !!(b.iguide_id || b.iguide_portal_id),
     packageType: media.packageType ?? guideJob.data?.package_type,
     requests: open.length + pending.length,
@@ -248,9 +268,13 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       : !b.properties.street_address
         ? "Verify address"
         : null;
-  const headline = blocker ?? summary(checks, b.realtor_media_access === "download");
-  const eligible =
-    !blocker && b.realtor_media_access === "download" && !checks.some((c) => c.state === "missing");
+  const canSchedule = !blocker && !checks.some((c) => c.state === "missing");
+  const eligible = canSchedule && b.realtor_media_access === "download";
+  const headline =
+    blocker ??
+    (canSchedule && photoApproval
+      ? "Confirm the gallery"
+      : summary(checks, b.realtor_media_access === "download"));
   const address = [
     b.unit_number && "Unit " + b.unit_number,
     b.properties.street_address,
@@ -259,32 +283,46 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
   ]
     .filter(Boolean)
     .join(", ");
-  // Never keep signed URLs in a job. Hash the material actually reviewed. Billing
-  // may attach an invoice during execution without changing the approval.
-  const { quickbooks_invoice_url: invoice, ...orderSnapshot } = b;
-  const fingerprint = createHash("sha256")
-    .update(
-      JSON.stringify([
-        orderSnapshot,
-        ready,
-        photos,
-        pixel,
-        iguide,
-        checks,
-        recipient,
-        copies,
-        routes,
-        admin,
-        settings.invoiceTiming,
-        website.data,
-        guideJob.data,
-        prior.data,
-      ]),
-    )
-    .digest("hex");
+  // Bind approvals to the entire reviewed booking. Only the exact expected
+  // access and invoice writes may advance its lifecycle version during dispatch.
+  const invoice = b.quickbooks_invoice_url;
+  const fingerprintFor = (
+    access: Order["realtor_media_access"],
+    version: number,
+    invoiceLink: string | null,
+  ) =>
+    createHash("sha256")
+      .update(
+        JSON.stringify([
+          {
+            ...b,
+            realtor_media_access: access,
+            lifecycle_version: version,
+            quickbooks_invoice_url: invoiceLink,
+          },
+          ready,
+          photos,
+          pixel,
+          iguide,
+          checks,
+          recipient,
+          copies,
+          routes,
+          admin,
+          settings.invoiceTiming,
+          settings.fromName,
+          settings.replyToEmail,
+          website.data,
+          guideJob.data,
+          prior.data,
+        ]),
+      )
+      .digest("hex");
+  const fingerprint = fingerprintFor(b.realtor_media_access, b.lifecycle_version, invoice);
   const current = job.data;
   return {
     b,
+    fingerprintFor,
     admin,
     ready,
     assets,
@@ -299,6 +337,10 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       checks,
       headline,
       eligible,
+      canSchedule,
+      photoApproval,
+      contents,
+      access: b.realtor_media_access,
       address,
       fingerprint,
       recipient,

@@ -24,6 +24,7 @@ export interface OrganizationEmailSettings {
 
 export async function getOrganizationEmailSettings(
   organizationId?: string | null,
+  strict = false,
 ): Promise<OrganizationEmailSettings> {
   if (!organizationId) return fallbackSettings();
 
@@ -36,6 +37,7 @@ export async function getOrganizationEmailSettings(
     .eq("id", organizationId)
     .maybeSingle<OrganizationEmailRow>();
 
+  if (strict && (error || !data)) throw Error("Unable to verify email and billing settings.");
   if (error) {
     console.warn("[email] organization email settings lookup failed", error);
     return fallbackSettings();

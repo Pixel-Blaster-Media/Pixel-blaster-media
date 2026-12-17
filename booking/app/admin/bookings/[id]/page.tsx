@@ -546,7 +546,7 @@ export default async function BookingDetailPage({
         }
         delivery={
           <>
-            <DeliveryDesk bookingId={booking.id} organizationId={admin.organizationId} actorId={admin.userId} />
+            <DeliveryDesk bookingId={booking.id} organizationId={admin.organizationId} actorId={admin.userId} testAddress={admin.verifiedIdentity?.email} />
             {profile?.internal_notes || profileMemorySummary.length ? (
               <AgentNotesReminder
                 notes={profile?.internal_notes ?? null}

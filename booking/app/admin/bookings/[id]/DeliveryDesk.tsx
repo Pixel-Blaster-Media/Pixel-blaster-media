@@ -8,10 +8,12 @@ export default async function DeliveryDesk({
   organizationId: org,
   bookingId: id,
   actorId,
+  testAddress,
 }: {
   organizationId: string;
   bookingId: string;
   actorId: string;
+  testAddress?: string;
 }) {
   const db = getServiceSupabase();
   const [snapshot, history, job] = await Promise.all([
@@ -25,7 +27,7 @@ export default async function DeliveryDesk({
       .limit(60),
     db
       .from("listing_delivery_jobs")
-      .select("id,state,due_at,detail")
+      .select("id,state,due_at,detail,release_downloads,photos_confirmed")
       .eq("organization_id", org)
       .eq("booking_id", id)
       .maybeSingle(),
@@ -46,6 +48,7 @@ export default async function DeliveryDesk({
           bookingId={id}
           review={review ?? null}
           job={job.data}
+          testAddress={testAddress}
           tomorrow={tomorrowMorning()}
           scheduleEnabled={process.env.LISTING_DELIVERY_AUTOMATION === "true" && cron >= 32 && cron <= 512}
         />
