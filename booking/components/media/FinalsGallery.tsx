@@ -6,6 +6,7 @@ import StagingRequests, { type DeliveryContext } from "./StagingRequests";
 import type { StagingRequest } from "../../lib/media/photo-studio/request";
 import { selectionZip } from "../../lib/media/photo-selection";
 import StageRoom from "./StageRoom";
+import { useSharedGallery } from "./PhotoOrganizer";
 
 type Item = { id: string; url: string; label?: string; original?: string; name?: string };
 type Saved = { sourceId: string; mode: "stage" | "declutter" };
@@ -52,7 +53,9 @@ export default function FinalsGallery({
   items,
   studio: context,
   delivery,
+  onCover,
 }: {
+  onCover?: (url: string) => void;
   items: Item[];
   studio?: StudioContext;
   delivery?: DeliveryContext;
@@ -116,7 +119,7 @@ export default function FinalsGallery({
     return () => c.abort();
   }, [root, bookingId, generation]);
   const canSave = delivery && !delivery.operator && !delivery.viewOnly;
-  const photos: Item[] = items.map((item, index) => ({
+  const sourcePhotos: (Item & { label: string })[] = items.map((item, index) => ({
     ...item,
     label: "Photo " + (index + 1),
     name: "photo-" + (index + 1) + ".jpg",
@@ -131,7 +134,7 @@ export default function FinalsGallery({
         new URLSearchParams({ bookingId, sourceId, mode }) +
         (delivery?.preview && delivery.viewOnly ? "&preview=1" : "");
       const label = mode === "stage" ? "Virtually staged" : "AI edited";
-      photos.push({
+      sourcePhotos.push({
         id: sourceId + ":" + mode,
         original: sourceId,
         url,
@@ -139,6 +142,14 @@ export default function FinalsGallery({
         name: (mode === "stage" ? "virtually-staged" : "ai-edited") + "-" + (i + 1) + ".jpg",
       });
     }
+  const shared = useSharedGallery(sourcePhotos, {
+    bookingId: delivery?.bookingId,
+    gallery: delivery?.releaseId ?? "",
+    preview: delivery?.preview,
+    paused: !!purpose || active !== null,
+    onCover,
+  });
+  const photos = shared.visible;
   const start = (value: typeof purpose) => {
     setSelected([]);
     if (value === "request") setFilter("all");
@@ -173,9 +184,14 @@ export default function FinalsGallery({
     }
   }
   function review(request: StagingRequest) {
+    if (request.ids.some((id) => !photos.some((photo) => photo.id === id))) {
+      report("Restore the hidden photos in this request before reviewing it.");
+      return;
+    }
+    report("");
     if (request.ids.length === 1) {
       setPreset(request);
-      setActive(items.findIndex((p) => p.id === request.ids[0]));
+      setActive(photos.findIndex((p) => p.id === request.ids[0]));
     } else if (stage.current) {
       setRoomPreset(request);
       stage.current.open = true;
@@ -191,7 +207,7 @@ export default function FinalsGallery({
             {photos.length}
           </span>
         </h2>
-        {saved.length > 0 && !purpose && (
+        {saved.length > 0 && !purpose && !shared.organizer && (
           <select
             aria-label="Filter photos"
             value={filter}
@@ -203,7 +219,8 @@ export default function FinalsGallery({
             <option value="edits">Edited copies</option>
           </select>
         )}
-        {canSave && purpose !== "request" && (
+        {!purpose && shared.trigger}
+        {canSave && photos.length > 0 && !shared.organizer && purpose !== "request" && (
           <div className="flex flex-wrap items-center gap-2">
             {purpose === "download" ? (
               <>
@@ -220,31 +237,53 @@ export default function FinalsGallery({
               </>
             ) : (
               <button className={control} onClick={() => start("download")}>
-                Select photos
+                Select for download
               </button>
             )}
           </div>
         )}
       </div>
+      {shared.status}
+      {shared.organizer}
+      {!shared.organizer &&
+        photos.length > 0 &&
+        saved.length > 0 &&
+        ((filter === "edits" && !photos.some((p) => p.original)) ||
+          (filter === "originals" && photos.every((p) => p.original))) && (
+          <p className="text-sm text-realtor-muted">
+            No visible photos match this filter.{" "}
+            <button type="button" className="min-h-11 underline" onClick={() => setFilter("all")}>
+              Show all photos
+            </button>
+          </p>
+        )}
       {purpose === "download" && (
         <p className="text-xs text-realtor-muted">
           Select up to 50 gallery JPEGs. Use Download files for a full-resolution package.
         </p>
       )}
       {message && <p role="status">{message}</p>}
-      {delivery && (delivery.requests || delivery.operator) && purpose !== "download" && (
-        <StagingRequests
-          delivery={delivery}
-          items={items}
-          selected={selected}
-          select={(open) => start(open ? "request" : null)}
-          review={review}
-          ready={!!studio}
-          roomEnabled={!!studio?.roomEnabled && !!studio.presetsOnly && items.length >= 3}
-        />
-      )}
+      {!shared.organizer &&
+        shared.ready &&
+        delivery &&
+        (delivery.operator || (delivery.requests && photos.some((p) => !p.original))) &&
+        purpose !== "download" && (
+          <StagingRequests
+            delivery={delivery}
+            items={items}
+            selected={selected}
+            select={(open) => start(open ? "request" : null)}
+            review={review}
+            ready={!!studio}
+            roomEnabled={!!studio?.roomEnabled && !!studio.presetsOnly && items.length >= 3}
+          />
+        )}
       {studio?.presetsOnly && studio.roomEnabled && items.length >= 3 && (
-        <details ref={stage} className="realtor-theme mb-4 rounded-xl border border-stone-200 bg-white p-4">
+        <details
+          hidden={!!shared.organizer}
+          ref={stage}
+          className="realtor-theme mb-4 rounded-xl border border-stone-200 bg-white p-4"
+        >
           <summary className="cursor-pointer py-2 text-sm font-semibold">
             Stage a Room · Select 3–5 angles
           </summary>
@@ -260,60 +299,65 @@ export default function FinalsGallery({
         </details>
       )}
       <div aria-label="Approved gallery" className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
-        {photos.map((item, index) => {
-          if (
-            saved.length &&
-            ((filter === "edits" && !item.original) || (filter === "originals" && item.original))
-          )
-            return null;
-          const checked = selected.includes(item.id);
-          const blocked =
-            working ||
-            (!!purpose &&
-              ((!checked && selected.length >= (purpose === "request" ? 5 : 50)) ||
-                (purpose === "request" && !!item.original)));
-          return (
-            <button
-              key={item.id}
-              type="button"
-              disabled={blocked}
-              aria-pressed={purpose ? checked : undefined}
-              aria-label={
-                purpose ? "Select " + item.label : item.original ? item.label : "Enlarge photo " + (index + 1)
-              }
-              onClick={() => {
-                if (!purpose) {
-                  setPreset(undefined);
-                  setActive(index);
-                  return;
+        {!shared.organizer &&
+          photos.map((item, index) => {
+            if (
+              saved.length &&
+              ((filter === "edits" && !item.original) || (filter === "originals" && item.original))
+            )
+              return null;
+            const checked = selected.includes(item.id);
+            const blocked =
+              working ||
+              (!!purpose &&
+                ((!checked && selected.length >= (purpose === "request" ? 5 : 50)) ||
+                  (purpose === "request" && !!item.original)));
+            return (
+              <button
+                key={item.id}
+                type="button"
+                disabled={blocked}
+                aria-pressed={purpose ? checked : undefined}
+                aria-label={
+                  purpose
+                    ? "Select " + item.label
+                    : item.original
+                      ? item.label
+                      : "Enlarge " + item.label.toLowerCase()
                 }
-                setSelected(checked ? selected.filter((id) => id !== item.id) : [...selected, item.id]);
-              }}
-              className={
-                "group relative min-h-11 min-w-0 overflow-hidden rounded-xl bg-slate-100 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50 " +
-                (checked ? "ring-2 ring-realtor-primary ring-offset-2" : "")
-              }
-            >
-              <img
-                src={item.url}
-                alt={item.original ? item.label : "Approved photo " + (index + 1)}
-                className="aspect-[3/2] w-full object-cover motion-safe:transition-transform group-hover:scale-105"
-                loading="lazy"
-              />
-              <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-2 pt-6 text-xs font-medium !text-white sm:p-3 sm:pt-9 sm:text-sm">
-                {item.label}
-              </span>
-              {purpose && (
-                <span
-                  className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-md bg-white text-sm font-bold text-realtor-primary shadow-sm"
-                  aria-hidden
-                >
-                  {checked ? selected.indexOf(item.id) + 1 : ""}
+                onClick={() => {
+                  if (!purpose) {
+                    setPreset(undefined);
+                    setActive(index);
+                    return;
+                  }
+                  setSelected(checked ? selected.filter((id) => id !== item.id) : [...selected, item.id]);
+                }}
+                className={
+                  "group relative min-h-11 min-w-0 overflow-hidden rounded-xl bg-slate-100 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50 " +
+                  (checked ? "ring-2 ring-realtor-primary ring-offset-2" : "")
+                }
+              >
+                <img
+                  src={item.url}
+                  alt={item.original ? item.label : "Approved " + item.label.toLowerCase()}
+                  className="aspect-[3/2] w-full object-cover motion-safe:transition-transform group-hover:scale-105"
+                  loading="lazy"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-2 pt-6 text-xs font-medium !text-white sm:p-3 sm:pt-9 sm:text-sm">
+                  {item.label}
                 </span>
-              )}
-            </button>
-          );
-        })}
+                {purpose && (
+                  <span
+                    className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-md bg-white text-sm font-bold text-realtor-primary shadow-sm"
+                    aria-hidden
+                  >
+                    {checked ? selected.indexOf(item.id) + 1 : ""}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         {active !== null && photos[active] && (
           <Preview
             items={photos}
@@ -430,7 +474,7 @@ function Preview({
         <div className="space-y-3">
           <header className="flex flex-wrap items-center justify-between gap-2">
             <button type="button" ref={backControl} className={control} onClick={() => selectMode(false)}>
-              Back to photo {index + 1}
+              Back to {items[index].label?.toLowerCase()}
             </button>
             <button type="button" className={control} onClick={close}>
               Close preview
@@ -468,7 +512,7 @@ function Preview({
           />
           {(canSave || items[index].original || items.some((p) => p.original === items[index].id)) && (
             <div className="flex flex-wrap items-center justify-center gap-3 text-sm font-semibold text-realtor-primary">
-              {items[index].original && (
+              {items[index].original && items.some((p) => p.id === items[index].original) && (
                 <button
                   className="min-h-11 underline"
                   onClick={() => setIndex(items.findIndex((p) => p.id === items[index].original))}

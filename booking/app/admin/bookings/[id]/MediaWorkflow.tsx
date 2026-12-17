@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Box, Download, FileText, Video } from "lucide-react";
+import {keyedPhotos} from "@/lib/booking/iguide-photo-keys";
 import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
 import type { DeliverySourceCandidate } from "@/lib/booking/delivery-source-policy";
 import type { ListingMedia, MediaLink } from "@/lib/booking/listing-media";
@@ -212,7 +213,7 @@ export default function MediaWorkflow({
         )}
       </div>
       <Links items={photoLinks} />
-      <ListingGallery items={photos}>
+      <ListingGallery items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
         <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (

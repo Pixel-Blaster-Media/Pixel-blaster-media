@@ -1,3 +1,4 @@
+import { keyedPhotos } from "./iguide-photo-keys";
 import { buildDeliveryLinks, type DeliveryLinkInput } from "./delivery-links";
 import { currentListingRow, listingMedia, type MediaLink } from "./listing-media";
 import { selectDeliverySources, type DeliverySourceCandidate } from "./delivery-source-policy";
@@ -52,10 +53,11 @@ export function realtorMedia(
   const videos = media.videos
     .filter((v) => download || streaming(v))
     .map((v) => ({ ...v, streaming: streaming(v) }));
-  const photos = media.photos.map((photo, index) =>
+  const photos = keyedPhotos(media.photos).map((photo, index) =>
     download
       ? photo
       : {
+          id: photo.id,
           label: "Photo " + (index + 1),
           url: "/api/listing-proof/" + booking.id + "?photo=" + index,
         },

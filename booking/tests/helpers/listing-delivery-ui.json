@@ -1,10 +1,12 @@
 {
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": "86bd1f30058a1bdfb7bbf17ee0be9f43e124308b7803cde275162cb3e8ff82e0",
   "app/portal/[propertyId]/page.tsx": "6c5d82feb22b9768ee7f59e50190a003db3757a91ba3515d112d72483dcad1ee",
   "app/admin/bookings/[id]/page.tsx": "905ca5a1ab62f0b98ed0172667adce1da77a0d530f51f224cacd7d3a7f437dd1",
-  "app/admin/bookings/[id]/ListingGallery.tsx": "177f33b8fe9eb8d7ed2ea47fe074b4e6a75ce324d9839a2706743cdabc350b4d",
+  "app/admin/bookings/[id]/ListingGallery.tsx": "48f8fc1abbe1ee90af5475de9db9b88d1eef1920c6017e3df163e02209470ce7",
+  "components/media/PhotoOrganizer.tsx": "cb4d6d19cb844fe9a1e65a76c45df48539ada0431e16197369ad498d5dec416b",
   "app/admin/bookings/[id]/RealtorAccess.tsx": "d4fb1412eb4f7f3e1a42e96183b391cf69f4441177bd56f30fdfcc370ca767aa",
   "app/admin/bookings/[id]/preview/page.tsx": "c4034edb6513be163855453b8f098d5618386ffa81faf76a18accb910e9a2283",
   "components/media/ListingDelivery.tsx": "6ec96c0732ee20368798ac07e0036d9885f66056f31063bc53f89aff31e1e022",
-  "components/media/DeliveryView.tsx": "72892db7ebeb5e19f07e3fe67653ea909079233ec608589909f2fbfbd7a3debe",
+  "components/media/DeliveryView.tsx": "e61889510a98686e3fbe514053a449f086c68616cdf176650879476c676c94ac",
   "components/media/StagingRequests.tsx": "cdc39f00b0d372558c4df1a431124003a7574717520376e93714213c8eec2f26"
 }

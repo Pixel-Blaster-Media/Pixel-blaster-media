@@ -27,15 +27,15 @@ export type FinalsHttpDependencies = {
 export function finalsJson(value: unknown, status=200) {
  return Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }
-export async function boundedFinalsJson(request:Request):Promise<Record<string,unknown>>{
+export async function boundedFinalsJson(request:Request, maxBytes = 16384):Promise<Record<string,unknown>>{
  if(request.headers.get('content-type')!=='application/json')throw new Error('input');
  const declared=request.headers.get('content-length');
- if(declared!==null&&(!/^(0|[1-9][0-9]*)$/.test(declared)||Number(declared)>16384))throw new Error('input');
+ if(declared!==null&&(!/^(0|[1-9][0-9]*)$/.test(declared)||Number(declared)>maxBytes))throw new Error('input');
  const reader=request.body?.getReader();if(!reader)throw new Error('input');
  const parts:Uint8Array[]=[];let size=0;
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('input_timeout')),10000);});
- try{for(;;){const next=await Promise.race([reader.read(),deadline]);if(next.done)break;size+=next.value.length;if(size>16384)throw new Error('input');parts.push(next.value);}}
+ try{for(;;){const next=await Promise.race([reader.read(),deadline]);if(next.done)break;size+=next.value.length;if(size>maxBytes)throw new Error('input');parts.push(next.value);}}
  finally{clearTimeout(timer);void reader.cancel().catch(()=>{});}
  if(declared!==null&&Number(declared)!==size)throw new Error('input');
  const body:unknown=JSON.parse(Buffer.concat(parts).toString('utf8'));

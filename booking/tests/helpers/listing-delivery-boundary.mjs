@@ -6,7 +6,7 @@ import {readFileSync} from "node:fs";
 const root=new URL("../..",import.meta.url);
 const hashes=JSON.parse(readFileSync(new URL("./listing-delivery-ui.json",import.meta.url),"utf8"));
 export const deliveryComponents=Object.keys(hashes).filter(path=>![
-  "app/portal/[propertyId]/page.tsx","app/admin/bookings/[id]/page.tsx","app/admin/bookings/[id]/ListingGallery.tsx",
+  "app/admin/bookings/[id]/MediaWorkflow.tsx","app/portal/[propertyId]/page.tsx","app/admin/bookings/[id]/page.tsx","app/admin/bookings/[id]/ListingGallery.tsx",
 ].includes(path));
 
 // Pin changed files before comparing their pre-delivery versions against

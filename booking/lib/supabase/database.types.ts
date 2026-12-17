@@ -181,6 +181,23 @@ interface PropertiesTable {
   Relationships: [];
 }
 
+interface GalleryLayoutTable {
+  Row: {
+    organization_id: string;
+    booking_id: string;
+    property_id: string;
+    owner_id: string;
+    gallery: string;
+    photo_order: string[];
+    hidden: string[];
+    revision: string;
+    updated_at: string;
+  };
+  Insert: Omit<GalleryLayoutTable["Row"], "revision" | "updated_at">;
+  Update: Pick<GalleryLayoutTable["Row"], "photo_order" | "hidden">;
+  Relationships: [];
+}
+
 interface StagingRequestTable {
   Row: {
     id: string;
@@ -1361,6 +1378,7 @@ export interface Database {
       properties: PropertiesTable;
       bookings: BookingsTable;
       listing_staging_requests: StagingRequestTable;
+      listing_gallery_layouts: GalleryLayoutTable;
       booking_internal_notes: BookingInternalNotesTable;
       deliverables: DeliverablesTable;
       booking_requests: BookingRequestsTable;

@@ -196,3 +196,7 @@ This inventory is a discovery artifact. It changes no runtime behavior and delet
 | `lib/media/photo-selection.ts` | Realtor with download access | Retrieve same-origin gallery JPEGs in order, up to 50 files or 96 MiB. Reject invalid lengths, redirects, denied responses and unsafe names. Save one local ZIP with descriptive names for edits. |
 | `lib/media/photo-studio/gallery-scope.ts`, `gallery-copy.mjs` and `app/api/portal/photo-studio/[propertyId]/copies/route.ts` | Only the pilot photographer can sign and approve copies | Bind receipts to actor, session, organization, booking, property, release, source, disclosure and bytes. Keep approved deliveries separate from legacy private edits. Recheck current gallery membership on every read. |
 | `app/api/portal/photo-studio/[propertyId]/requests/route.ts` | Opted-in listing owner and studio | Store only preset names and current source IDs. A request never calls the image provider or initiates payment. |
+
+## Shared gallery layout
+
+The signed-in booking owner and organization administrators share presentation settings through `app/api/bookings/[bookingId]/photo-layout/route.ts`. The route verifies the current booking and restricts saves to its active photos. It stores ordered identifiers and visibility flags. iGUIDE credentials, URLs, image bytes and upload permissions stay outside the layout table. The route cannot initiate delivery, publication, payment, provider edits or deletion. Full packages remain unchanged.

@@ -10,6 +10,18 @@ This private build brings iGUIDE delivery and the photo studio into the same boo
 4. To accept requests, switch on **Allow staging requests**. The realtor can choose one original or three to five angles, a room and a style. Check **Photos** for the pending request. There is one pending request per release. A request does not send an email, start editing, issue an invoice or spend credits. Review and save the appropriate images, then **Mark complete**, or choose **Decline**. Marking complete only updates the status.
 5. When the files are ready, choose **View & download** before sending a delivery email. Existing delivery billing rules still apply when sending. A separate shoot at the same address keeps its own gallery and permissions. Delivery links to the portal include the booking ID.
 
+## Shared photo order and visibility
+
+Both the studio and the booking’s realtor can use **Photos → Organize photos**. The photographer’s **Realtor view** preview stays read-only. The actual realtor can organize even with **View only** file access. This permission does not unlock downloads, change original files, start an edit, publish a website or update iGUIDE.
+
+1. Select one or several thumbnails. Shift-click selects a range. Use **Select all** to select the visible group.
+2. Drag a selected photo to move the group in its current gallery order. On a phone, drag the grip in the corner. **First**, **Last** and **Position → Move** are available with a keyboard or touch. Position is where the first photo in the group should land.
+3. Choose **Hide** to take selected photos out of both main galleries. Use **Hidden → Restore** to bring them back. An original and its labeled edited copy can be hidden independently. Both people can still see the Hidden tab. Keep private files outside the approved delivery.
+4. **Undo** reverses a change before saving. **Reset order** returns to source order and keeps the hidden list. **Cancel** discards this session’s changes. **Save changes** updates one shared layout. If another person saved first, load the latest layout before trying again.
+5. A second open tab in the same browser can pick up saves immediately. Active pages also check on focus and every 30 seconds. Refresh pauses while organizing, selecting or viewing a photo. Neither side loses their draft to an incoming update.
+
+The order applies to the grid and gallery preview. The first visible approved upload becomes the portal cover, with the first visible iGUIDE image as a fallback. Individual iGUIDE images and approved uploads have separate groups. Newly added photos appear at the end of their group. A replacement upload release has its own layout. The organizer handles up to 1,000 photos per group. Full delivery ZIPs, files already shared, published websites, and staging source files keep their original contents. Hiding is reversible and cannot revoke access.
+
 ## Realtor experience
 
 - The gallery shows available media tabs for photos, video, virtual tours, floor plans and the published website. It keeps invoices and rebooking separate. Uploads, editing, publishing and internal notes stay with the studio.
@@ -19,7 +31,7 @@ This private build brings iGUIDE delivery and the photo studio into the same boo
 
 ## Production rollout
 
-1. Review the database migration ledger and backup. Apply only missing migrations in order, including `20261214200013_photo_finals_legacy_organization.sql` before `20261217174500_listing_delivery.sql`. The generated `supabase/setup.sql` is for empty databases. Check an existing and a new booking, owner access, cancellation, another realtor, and a second organization before opening access.
+1. Review the database migration ledger and backup. Apply only missing migrations in order, including `20261214200013_photo_finals_legacy_organization.sql` before `20261217174500_listing_delivery.sql`, followed by `20261217182500_shared_gallery_layouts.sql`. The generated `supabase/setup.sql` is for empty databases. Check an existing and a new booking, owner access, cancellation, another realtor, and a second organization before opening access.
 2. Complete the [Finished Photos production verification](../PHOTO_FINALS_PRODUCTION.md), including the unresolved private storage cleanup and conditional write checks. Verify private storage, the real browser upload origin, authenticated reads, package preparation and recovery. Keep activation switches off until those checks pass. Use the exact approved organization, booking and property in `PHOTO_FINALS_ALLOWED_SCOPES`.
 3. For the first approved trial, set `LISTING_STUDIO_PILOT_USERS` to a single `organizationId:photographerAdminId` pair and `LISTING_STUDIO_APPROVED_GALLERY` to `organizationId:bookingId:propertyId`. The old flag name `LISTING_STUDIO_CLIENT_PHOTOS` now controls administrator editing. It requires the production Finals configuration, a dedicated photo-only OpenAI key and project, and the separate private quota store. Review the checks in `lib/listing-studio/client-rollout.ts` and `lib/listing-studio/pilot.ts`.
 4. Configure the dedicated private copy store and independent receipt key described in `lib/media/photo-studio/gallery-r2.ts`. Enable `LISTING_STUDIO_SAVE_COPIES` for reviewed edits and `LISTING_STUDIO_STAGE_ROOM` for multiple angles after verifying retention and receipts. The pilot allows ten photo attempts across the organization, including previous attempts. Each attempted angle consumes a slot, even if the provider later fails.

@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- These private URLs and the signed-in download route must bypass image optimization. */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSharedGallery } from "@/components/media/PhotoOrganizer";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, ImageOff, Upload, X, ZoomIn } from "lucide-react";
 import type { ListingMedia, MediaLink, PlanUnit } from "@/lib/booking/listing-media";
@@ -52,7 +53,13 @@ export function MediaImage({ item, className }: { item: MediaLink; className: st
   );
 }
 
-export function PlanGallery({ floors, download = true }: { floors: ListingMedia["floors"]; download?: boolean }) {
+export function PlanGallery({
+  floors,
+  download = true,
+}: {
+  floors: ListingMedia["floors"];
+  download?: boolean;
+}) {
   const [unit, setUnit] = useState<PlanUnit>(floors.feet.length ? "feet" : "metres");
   const shown = floors[unit].length ? unit : unit === "feet" ? "metres" : "feet";
   return (
@@ -88,12 +95,18 @@ export function PlanGallery({ floors, download = true }: { floors: ListingMedia[
 }
 
 export default function ListingGallery({
-  items,
+  items: source,
+  bookingId,
+  preview,
+  onCover,
   children,
   plan = false,
   download = true,
 }: {
-  items: MediaLink[];
+  items: (MediaLink & { id?: string })[];
+  bookingId?: string;
+  preview?: boolean;
+  onCover?: (url: string) => void;
   children?: ReactNode;
   plan?: boolean;
   download?: boolean;
@@ -101,6 +114,17 @@ export default function ListingGallery({
   const upload = useRef<HTMLDetailsElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(-1);
+  const shared = useSharedGallery(
+    source.map((p, i) => ({ ...p, id: p.id ?? String(i) })),
+    {
+      bookingId: !plan && source.length && source.every((p) => p.id) ? bookingId : undefined,
+      gallery: "iguide",
+      preview,
+      paused: index >= 0,
+      onCover,
+    },
+  );
+  const items = shared.visible;
   const active = items[index] ?? items[0];
   const move = (by: number) => setIndex((n) => (n + by + items.length) % items.length);
   function openUploads() {
@@ -114,13 +138,18 @@ export default function ListingGallery({
   }
   return (
     <>
+      {shared.trigger && (
+        <div className="flex flex-wrap items-center justify-end gap-2">{shared.trigger}</div>
+      )}
+      {shared.status}
+      {shared.organizer}
       <div
         className={
           "grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-4 " +
           (!plan && items.length > 1 ? "grid-cols-2 xl:grid-cols-3" : "grid-cols-1")
         }
       >
-        {children && (
+        {children && !shared.organizer && (
           <button
             type="button"
             onClick={openUploads}
@@ -138,69 +167,70 @@ export default function ListingGallery({
             <strong className="text-base text-realtor-text">Add photos</strong>
             <span
               className={
-                items.length
-                  ? "hidden text-sm text-realtor-muted sm:inline"
-                  : "text-sm text-realtor-muted"
+                items.length ? "hidden text-sm text-realtor-muted sm:inline" : "text-sm text-realtor-muted"
               }
             >
               Upload or review finished JPEGs
             </span>
           </button>
         )}
-        {items.map((item, i) => (
-          <div
-            key={item.url}
-            className={
-              "min-w-0 overflow-hidden rounded-xl bg-white " +
-              (plan ? "border border-realtor-primary/15" : "")
-            }
-          >
-            <button
-              type="button"
-              aria-label={"Preview " + item.label}
-              onClick={() => {
-                setIndex(i);
-                dialog.current?.showModal();
-              }}
+        {!shared.organizer &&
+          items.map((item, i) => (
+            <div
+              key={item.url}
               className={
-                "group relative block w-full overflow-hidden rounded-xl text-left " +
-                (plan ? "aspect-[4/3] p-4" : "aspect-[3/2] bg-slate-100")
+                "min-w-0 overflow-hidden rounded-xl bg-white " +
+                (plan ? "border border-realtor-primary/15" : "")
               }
             >
-              <MediaImage
-                item={item}
+              <button
+                type="button"
+                aria-label={"Preview " + item.label}
+                onClick={() => {
+                  setIndex(i);
+                  dialog.current?.showModal();
+                }}
                 className={
-                  "h-full w-full " +
-                  (plan
-                    ? "object-contain"
-                    : "object-cover transition-transform duration-300 motion-safe:group-hover:scale-105")
+                  "group relative block w-full overflow-hidden rounded-xl text-left " +
+                  (plan ? "aspect-[4/3] p-4" : "aspect-[3/2] bg-slate-100")
                 }
-              />
-              {!plan && (
-                <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-7 text-xs font-medium !text-white sm:px-4 sm:pb-3 sm:pt-9 sm:text-sm">
-                  {item.label}
+              >
+                <MediaImage
+                  item={item}
+                  className={
+                    "h-full w-full " +
+                    (plan
+                      ? "object-contain"
+                      : "object-cover transition-transform duration-300 motion-safe:group-hover:scale-105")
+                  }
+                />
+                {!plan && (
+                  <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-7 text-xs font-medium !text-white sm:px-4 sm:pb-3 sm:pt-9 sm:text-sm">
+                    {item.label}
+                  </span>
+                )}
+                <span className="absolute right-3 top-3 rounded-lg bg-black/60 p-2 !text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <ZoomIn size={18} aria-hidden />
                 </span>
+              </button>
+              {plan && (
+                <div className="flex items-center justify-between gap-2 border-t border-realtor-primary/10 px-4 py-2 text-sm font-semibold">
+                  <span className="break-words">{item.label}</span>
+                  {download && (
+                    <a
+                      href={item.url}
+                      className="inline-flex min-h-11 items-center gap-2 text-realtor-primary"
+                      download
+                      aria-label={"Download " + item.label + " JPEG"}
+                    >
+                      <Download size={17} aria-hidden />
+                      JPG
+                    </a>
+                  )}
+                </div>
               )}
-              <span className="absolute right-3 top-3 rounded-lg bg-black/60 p-2 !text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
-                <ZoomIn size={18} aria-hidden />
-              </span>
-            </button>
-            {plan && (
-              <div className="flex items-center justify-between gap-2 border-t border-realtor-primary/10 px-4 py-2 text-sm font-semibold">
-                <span className="break-words">{item.label}</span>
-                {download && <a
-                  href={item.url}
-                  className="inline-flex min-h-11 items-center gap-2 text-realtor-primary"
-                  download
-                  aria-label={"Download " + item.label + " JPEG"}
-                >
-                  <Download size={17} aria-hidden />
-                  JPG
-                </a>}
-              </div>
-            )}
-          </div>
-        ))}
+            </div>
+          ))}
       </div>
       {children && (
         <details
@@ -209,9 +239,7 @@ export default function ListingGallery({
           open
           className="border border-realtor-primary/15 bg-white px-4 py-2"
         >
-          <summary className="cursor-pointer text-sm font-semibold">
-            Your uploads &amp; approvals
-          </summary>
+          <summary className="cursor-pointer text-sm font-semibold">Your uploads &amp; approvals</summary>
           <div className="py-3">{children}</div>
         </details>
       )}
@@ -225,21 +253,14 @@ export default function ListingGallery({
           if (items.length > 1 && e.key === "ArrowLeft") move(-1);
         }}
       >
-        {active && index >= 0 && (
-          <MediaImage item={active} className="max-h-[70dvh] w-full object-contain" />
-        )}
+        {active && index >= 0 && <MediaImage item={active} className="max-h-[70dvh] w-full object-contain" />}
         <div className="flex items-center gap-2 pt-2">
           <span className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">
             {index + 1} / {items.length} · {active?.label}
           </span>
           {items.length > 1 && (
             <>
-              <button
-                type="button"
-                className="p-3"
-                onClick={() => move(-1)}
-                aria-label="Previous image"
-              >
+              <button type="button" className="p-3" onClick={() => move(-1)} aria-label="Previous image">
                 <ChevronLeft size={20} />
               </button>
               <button type="button" className="p-3" onClick={() => move(1)} aria-label="Next image">

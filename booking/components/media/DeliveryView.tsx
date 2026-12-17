@@ -53,7 +53,9 @@ export default function DeliveryView({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(tab);
-  const [coverError, setCoverError] = useState(false);
+  const [coverError, setCoverError] = useState("");
+  const [firstUpload, setFirstUpload] = useState("");
+  const [firstIGuide, setFirstIGuide] = useState("");
   const { download, photos, photoLinks, videos, tours, pdfs, floors, website, downloads, embed } = media;
   const plans = floors.feet.length + floors.metres.length;
   const tabs = [
@@ -68,7 +70,7 @@ export default function DeliveryView({
     { id: "website", label: "Website", show: website },
   ].filter((t) => t.show);
   const active = tabs.some((t) => t.id === chosen) ? chosen : tabs[0]?.id;
-  const cover = media.cover || items[0]?.url;
+  const cover = firstUpload || firstIGuide || (!items.length && !photos.length ? media.cover : null);
   const files = videos.filter((v) => !v.streaming);
   const canSave =
     download && !!(downloads.length || pdfs.length || files.length || photoLinks.length || plans);
@@ -76,11 +78,11 @@ export default function DeliveryView({
   return (
     <main className="min-w-0 space-y-5">
       <header className="relative isolate overflow-hidden rounded-2xl bg-[#123a40]">
-        {cover && !coverError && (
+        {cover && coverError !== cover && (
           <img
             src={cover}
             alt=""
-            onError={() => setCoverError(true)}
+            onError={() => setCoverError(cover)}
             referrerPolicy="no-referrer"
             className="absolute inset-0 -z-20 h-full w-full object-cover"
           />
@@ -160,6 +162,7 @@ export default function DeliveryView({
         {releaseId && items.length > 0 && (
           <FinalsGallery
             items={items}
+            onCover={setFirstUpload}
             delivery={{
               bookingId,
               propertyId,
@@ -176,7 +179,13 @@ export default function DeliveryView({
             <h2 className="text-lg font-semibold">
               {media.previewOnly ? "iGUIDE preview" : "iGUIDE photos"}
             </h2>
-            <ListingGallery items={photos} download={download} />
+            <ListingGallery
+              items={photos}
+              bookingId={bookingId}
+              preview={preview}
+              onCover={setFirstIGuide}
+              download={download}
+            />
           </>
         )}
         {download && (
