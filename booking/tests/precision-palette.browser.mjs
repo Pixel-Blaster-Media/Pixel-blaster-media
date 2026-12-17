@@ -33,6 +33,9 @@ const organization={id:kind==='default'?DEFAULT_ORGANIZATION_ID:kind==='unknown'
 const controls=<><button id="primary" style={{background:'var(--realtor-primary)',color:'white'}}>Action</button><div id="selected" className="realtor-choice realtor-choice-selected">Selected</div><input id="focus" className="realtor-field" /></>;
 createRoot(document.getElementById('root')).render(<div className={app?'pixel-app-skin realtor-theme':'realtor-theme'} {...(!nested?{'data-pixel-default-palette':organization.id===DEFAULT_ORGANIZATION_ID?true:undefined,style:organizationThemeStyle(organization)}:{})}>{nested?<BookingBrandFrame organization={organization}>{controls}</BookingBrandFrame>:controls}</div>);
 `, resolveDir: source, loader: 'tsx' }, bundle: true, write: false, format: 'iife', platform: 'browser', define: {'process.env.PHOTO_FINALS_RESUMABLE_ENABLED':'undefined'}, jsx: 'automatic', tsconfig: source + '/tsconfig.json', plugins: [{ name: 'deny-server', setup(b) {
+  // Only the theme frame is mounted. The async masthead's identity lookup is server-only.
+  b.onResolve({ filter: /^@\/lib\/auth\/current-user$/ }, a => ({ path: a.path, namespace: 'auth' }));
+  b.onLoad({ filter: /.*/, namespace: 'auth' }, () => ({ contents: 'export const getCurrentUser=()=>{throw Error("No sign-in in palette test")}' }));
   b.onResolve({ filter: /^(server-only|@\/lib\/supabase\/server)$/ }, a => ({ path: a.path, namespace: 'denied' }));
   b.onLoad({ filter: /.*/, namespace: 'denied' }, () => ({ contents: 'export const getServiceSupabase=()=>{throw Error("No database in palette test")}' }));
 } }] });
@@ -45,8 +48,14 @@ window.renderShell=async()=>{
  const f=window.fixture, button=<button id="primary" style={{background:'var(--realtor-primary)'}}>Action</button>;
  let child=button;
  if(f.route==='auth')child=<Auth>{button}</Auth>;
- if(f.route==='admin')child=await Admin({children:button});
- if(f.route==='portal')child=await Portal({children:button});
+ if(f.route==='admin')child=await Admin({children:<>{button}
+   <nav className="precision-shoot-tabs"><a href="#photos" aria-current="page" id="photos">Photos</a></nav>
+   <section><div aria-label="AI photo editor"><fieldset><button id="edit" aria-pressed="true">Declutter</button></fieldset></div></section>
+ </>});
+ if(f.route==='portal')child=await Portal({children:<div className="realtor-theme">{button}
+   <main><header><h1 id="address">Sample listing</h1></header>
+    <nav aria-label="Listing media"><button aria-current="page" id="photos">Photos</button></nav></main>
+ </div>});
  if(f.route==='book')child=<Book><BookingBrandFrame organization={{id:f.bookingId,name:'Same name',primaryColor:f.bookingId==='custom-id'?'#993366':'#3f7356',accentColor:'#c7b17a'}}>{button}</BookingBrandFrame></Book>;
  return renderToStaticMarkup(await Root({children:child}));
 };`, resolveDir: source, loader: 'tsx' }, bundle: true, write: false, format: 'iife', platform: 'browser', define: {'process.env.PHOTO_FINALS_RESUMABLE_ENABLED':'undefined'}, jsx: 'automatic', tsconfig: source + '/tsconfig.json', plugins: [{ name: 'shell-readonly-boundaries', setup(b) {
@@ -113,6 +122,18 @@ try {
     const isPixel = fixture.route !== 'nonapp' && (owner === defaultId || owner === null);
     const expected = isPixel ? primary : owner === 'custom-id' && (!fixture.brandFailure || fixture.route === 'book') ? 'rgb(153, 51, 102)' : 'rgb(63, 115, 86)';
     const failures = [];
+    if (fixture.route === 'admin' || fixture.route === 'portal') {
+      const accent = 'rgb(' + rgb(pixel.accent).join(', ') + ')';
+      const tab = await page.locator('#photos').evaluate(el => getComputedStyle(el).borderBottomColor);
+      if ((tab === accent) !== isPixel) failures.push('incorrect listing tab accent');
+      if (fixture.route === 'admin') {
+        const shadow = await page.locator('#edit').evaluate(el => getComputedStyle(el).boxShadow);
+        if (shadow.includes(accent) !== isPixel) failures.push('incorrect photo editor accent');
+      } else {
+        const family = await page.locator('#address').evaluate(el => getComputedStyle(el).fontFamily);
+        if (family.includes('Helvetica Neue') !== isPixel) failures.push('incorrect listing header font');
+      }
+    }
     if (isPixel && actual.bg !== surfaces.bg) failures.push('page background disagrees with the shared theme');
     if (actual.primary !== expected) failures.push(`primary ${actual.primary} !== ${expected}`);
     if(actual.rootMarker !== (fixture.rootId===null||fixture.rootId===defaultId?'true':null)) failures.push('root marker identity mismatch');

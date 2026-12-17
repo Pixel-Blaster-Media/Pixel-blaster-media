@@ -1,4 +1,5 @@
 import { beforeSpeedUi } from "./booking-speed-ui-boundary.mjs";
+import {beforeDelivery} from "./listing-delivery-boundary.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -33,6 +34,7 @@ export function beforeAccessUi(path, source) {
 }
 export const maintenanceChanges = JSON.parse(readFileSync(new URL("./booking-maintenance-ui-delta.json", import.meta.url), "utf8"));
 export function beforeMaintenanceUi(path, source) {
+  if(path==="app/portal/[propertyId]/page.tsx")source=beforeDelivery(path,source);
   if (Object.hasOwn(maintenanceChanges, path)) source = beforeEditorialUi(path, source);
   if (path === "app/book/schedule/page.tsx") source = beforeSpeedUi(path, source);
   for (const [candidate, prior] of maintenanceChanges[path] ?? []) {

@@ -94,18 +94,19 @@ test("platform authorization uses verified auth identity and fails closed", () =
 });
 
 test("notification status is loaded only after a tenant-scoped booking is proven", () => {
-  assert.match(bookingDetailSource, /getServiceSupabase/);
-  const tenantCheck = bookingDetailSource.indexOf(
-    '.eq("organization_id", admin.organizationId)',
-  );
-  const notFoundCheck = bookingDetailSource.indexOf(
-    "if (bookErr || !booking) notFound()",
-  );
-  const notificationRead = bookingDetailSource.indexOf(
-    '.from("booking_notifications")',
-  );
+  const review = readFileSync(new URL("../lib/listing-workflow/review.ts",import.meta.url),"utf8");
+  const desk = readFileSync(new URL("../app/admin/bookings/[id]/DeliveryDesk.tsx",import.meta.url),"utf8");
+  assert.match(desk,/reviewDelivery\(org,\s*id,\s*actorId\)/);
+  assert.match(review,/getServiceSupabase/);
+  const tenantCheck = bookingDetailSource.indexOf('.eq("organization_id", admin.organizationId)');
+  const notFoundCheck = bookingDetailSource.indexOf("if (bookErr || !booking) notFound()");
   assert.ok(tenantCheck >= 0 && tenantCheck < notFoundCheck);
-  assert.ok(notFoundCheck < notificationRead);
+  assert.ok(notFoundCheck < bookingDetailSource.indexOf("<DeliveryDesk"));
+  const scoped = review.indexOf('.eq("organization_id", org)');
+  const guard = review.indexOf("b.properties.owner_id !== b.owner_id");
+  const notification = review.indexOf('.from("booking_notifications")');
+  assert.ok(scoped >= 0 && scoped < guard && guard < notification);
+  assert.match(review.slice(notification),/\.eq\("booking_id", id\)/);
 });
 
 test("QuickBooks settings use the service client with an organization filter", () => {

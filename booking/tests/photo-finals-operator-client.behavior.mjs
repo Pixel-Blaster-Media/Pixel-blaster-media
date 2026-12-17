@@ -63,3 +63,45 @@ test('explicit accepted retry starts a new finite observation session',async t=>
   await act(async()=>button.props.onClick());await act(async()=>{t.mock.timers.tick(2000);});assert.equal(reads,before+1);
  }finally{if(view)await act(async()=>view.unmount());t.mock.timers.reset();Object.assign(globalThis,original);}
 });
+
+test('operator sends signed bytes only to the configured store, then asks the server to verify',async()=>{
+ const id=n=>`0000000${n}-0000-4000-8000-000000000000`;
+ const base='https://portal.example',origin=`https://private-finals-test.${'a'.repeat(32)}.r2.cloudflarestorage.com`;
+ const descriptors=Object.fromEntries(['fetch','document','window','location','localStorage','navigator'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]));
+ const setup=(key,value)=>Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
+ setup('document',new EventTarget());setup('window',new EventTarget());setup('location',{origin:base});
+ setup('localStorage',{getItem:()=>null,setItem(){}});
+ setup('navigator',{locks:{request:async(_,execute)=>execute()}});
+ const file=new File([new Uint8Array([255,216,255,217])],'only-fictional.jpg',{type:'image/jpeg'});
+ try{
+  for(const wrongHost of [true,false]){
+   let view,finished=false;
+   const calls=[];
+   setup('fetch',async (url,options)=>{
+    if(!options.method)return Response.json({...snapshot(),release:null,packageJob:null,uploadDestination:{origin,organizationId:id(1),temporary:false},versions:finished?[{id:id(5),status:'accepted',previewUrl:null}]:[]});
+    calls.push({url:String(url),options});
+    if(options.method==='PUT')return new Response('',{status:200});
+    const command=JSON.parse(options.body);
+    if(command.op==='complete'){finished=true;return Response.json({status:'accepted'});}
+    assert.equal(command.op,'intent');assert.equal(command.byteSize,file.size);
+    const date=new Date(Math.floor(Date.now()/1000)*1000);
+    const flags=new URLSearchParams({'x-id':'PutObject','X-Amz-Algorithm':'AWS4-HMAC-SHA256','X-Amz-Content-Sha256':'UNSIGNED-PAYLOAD','X-Amz-Credential':`${'b'.repeat(32)}/${date.toISOString().slice(0,10).replaceAll('-','')}/auto/s3/aws4_request`,'X-Amz-Date':date.toISOString().replaceAll('-','').replaceAll(':','').replace('.000',''),'X-Amz-Expires':'60','X-Amz-Signature':'c'.repeat(64),'X-Amz-SignedHeaders':'content-length;content-type;host;if-none-match;x-amz-checksum-sha256;x-amz-meta-sha256'});
+    return Response.json({status:'awaiting_upload',jobId:id(3),upload:{url:`${wrongHost?'https://elsewhere.invalid':origin}/quarantine/${id(1)}/${id(3)}/${id(4)}?${flags}`,expiresAt:new Date(date.getTime()+60000).toISOString(),headers:{'content-type':'image/jpeg','if-none-match':'*','x-amz-checksum-sha256':Buffer.from(command.sha256,'hex').toString('base64'),'x-amz-meta-sha256':command.sha256}}});
+   });
+   try {
+    await act(async()=>{view=Renderer.create(React.createElement(Workspace,{bookingId:id(2),operator:true}));});
+    await act(async()=>view.root.findByProps({'aria-label':'Upload finished JPEGs'}).props.onChange({target:{files:[file],value:''}}));
+    for(let i=0;i<20&&calls.length<(wrongHost?1:3);i++)await act(async()=>new Promise(resolve=>setTimeout(resolve,5)));
+    assert.equal(calls.length,wrongHost?1:3);
+    if(!wrongHost){
+     assert.equal(calls[1].options.method,'PUT');
+     assert.equal(calls[1].options.credentials,'omit');
+     assert.equal(calls[1].options.redirect,'error');
+     assert.equal(calls[1].options.referrerPolicy,'no-referrer');
+     assert.equal(calls[1].options.body.byteLength,file.size);
+     assert.deepEqual(JSON.parse(calls[2].options.body),{op:'complete',jobId:id(3)});
+    }else assert.match(JSON.stringify(view.toJSON()),/could not be confirmed/i);
+   }finally{if(view)await act(async()=>view.unmount());}
+  }
+ }finally{for(const [k,v] of Object.entries(descriptors)){if(v)Object.defineProperty(globalThis,k,v);else delete globalThis[k];}}
+});

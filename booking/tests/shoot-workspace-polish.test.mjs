@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import {beforeIGuideUpload} from "./helpers/iguide-upload-ui-boundary.mjs";
 import {beforeFinalsUi} from "./helpers/photo-finals-ui-boundary.mjs";
 import {beforeBookingAuditUi} from "./helpers/booking-audit-ui-boundary.mjs";
 
@@ -23,6 +24,7 @@ const markers = {
 for (const [file, hash] of Object.entries(baseline)) {
   test(`shoot polish preserves exact ${file} workflow bytes`, () => {
     let source = readFileSync(new URL(`../app/admin/bookings/[id]/${file}`, import.meta.url), "utf8");
+    source=beforeIGuideUpload(`app/admin/bookings/[id]/${file}`,source);
     source=beforeDecemberBookingUi(`app/admin/bookings/[id]/${file}`,source);
     source=beforeStudioWorkspace(`app/admin/bookings/[id]/${file}`,source);
     source=beforeFinalsUi(`app/admin/bookings/[id]/${file}`,beforeBookingAuditUi(`app/admin/bookings/[id]/${file}`,source));

@@ -181,8 +181,65 @@ interface PropertiesTable {
   Relationships: [];
 }
 
+type WorkflowScope = { organization_id:string; booking_id:string; property_id:string; owner_id:string };
+export type DeliveryJob = WorkflowScope & {
+  id:string; approved_by:string; fingerprint:string; extras:string[]; due_at:string;
+  release_downloads:boolean; photos_confirmed:boolean; booking_version:number;
+  updated_at:string; state:"scheduled"|"sending"|"sent"|"check"|"paused"|"cancelled"; detail:string|null;
+};
+export type PhotoFeedback = WorkflowScope & {
+  gallery:string; photo_id:string; favourite:boolean; note:string|null; status:"open"|"completed"|"declined"|null;
+  updated_at:string; revision:string;
+};
+type WorkflowTable<T, K extends keyof T = never> = {
+  Row:T; Insert:Omit<T,K> & Partial<Pick<T,K>>; Update:Partial<T>; Relationships:[];
+};
+type ListingActivity = WorkflowScope & {
+  id:string; actor:"realtor"|"system"|"studio"; message:string; created_at:string; dedupe:string|null;
+};
+type ListingPreferences = {organization_id:string; owner_id:string; colour:string|null; style:string|null};
+
+interface GalleryLayoutTable {
+  Row: {
+    organization_id: string;
+    booking_id: string;
+    property_id: string;
+    owner_id: string;
+    gallery: string;
+    photo_order: string[];
+    hidden: string[];
+    revision: string;
+    updated_at: string;
+  };
+  Insert: Omit<GalleryLayoutTable["Row"], "revision" | "updated_at">;
+  Update: Pick<GalleryLayoutTable["Row"], "photo_order" | "hidden">;
+  Relationships: [];
+}
+
+interface StagingRequestTable {
+  Row: {
+    id: string;
+    organization_id: string;
+    property_id: string;
+    owner_id: string;
+    booking_id: string;
+    release_id: string;
+    source_ids: string[];
+    room: string;
+    style: string;
+    status: "pending" | "completed" | "declined";
+    created_at: string;
+    resolved_at: string | null;
+  };
+  Insert: Omit<StagingRequestTable["Row"], "created_at" | "status" | "resolved_at" | "id">;
+  Update: Pick<StagingRequestTable["Row"], "status" | "resolved_at">;
+  Relationships: [];
+}
+
 interface BookingsTable {
   Row: {
+    realtor_media_access: "view" | "download";
+    allow_staging_requests: boolean;
     id: string;
     organization_id: string;
     property_id: string;
@@ -227,6 +284,8 @@ interface BookingsTable {
     owner_id: string;
     public_request_id?: string | null;
     public_request_fingerprint?: string | null;
+    realtor_media_access?: "view" | "download";
+    allow_staging_requests?: boolean;
     status?: BookingStatus;
     scheduled_at?: string | null;
     scheduled_ends_at?: string | null;
@@ -1336,6 +1395,12 @@ export interface Database {
       beta_company_invites: BetaCompanyInvitesTable;
       properties: PropertiesTable;
       bookings: BookingsTable;
+      listing_staging_requests: StagingRequestTable;
+      listing_gallery_layouts: GalleryLayoutTable;
+      listing_delivery_jobs: WorkflowTable<DeliveryJob,"updated_at">;
+      listing_activity: WorkflowTable<ListingActivity,"id"|"created_at"|"dedupe">;
+      listing_preferences: WorkflowTable<ListingPreferences,"colour"|"style">;
+      listing_photo_feedback: WorkflowTable<PhotoFeedback,"updated_at"|"revision"|"favourite"|"note"|"status">;
       booking_internal_notes: BookingInternalNotesTable;
       deliverables: DeliverablesTable;
       booking_requests: BookingRequestsTable;
@@ -1394,6 +1459,8 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      release_listing_downloads: {Args:{p_job:string;p_org:string;p_version:number;p_fingerprint:string}; Returns:boolean};
+      listing_watch_batch: {Args: Record<never, never>; Returns: {booking_id:string; organization_id:string; admin_id:string}[]};
       booking_email_routes: {
         Args: {p_org:string; p_booking:string};
         Returns: Json;

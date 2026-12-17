@@ -1,3 +1,4 @@
+import {proofResponse} from '../proof.ts';
 import {resumeAvailability} from './resume-availability.ts';
 import {finalsDeadline,deadlineDatabase} from './operator-deadline.ts';
 import { finalsExecutionAllowed } from './production-config.ts';
@@ -6,31 +7,36 @@ import { createFinalIntent, processFinalIntent, type FinalsDatabase } from './in
 import {prepareFinalRelease,approveFinalRelease,dispatchFinalReleases} from './packages.ts';
 import {packageRpc} from './package-runtime.ts';
 import {createFinalsApplicationDatabase} from './rpc-adapter.ts';
-import {common,currentFinals,currentFinalsDto,finalObjectResponse,id,record} from './application.ts';
+import {common,currentFinals,currentFinalsDto,finalObjectResponse,id,record,mediaOrganizationId} from './application.ts';
 import type { R2Storage } from '../storage/r2-core.ts';
 import {inspectMediaObjectKey} from '../storage/keys.ts';
-export type FinalsIdentity = { actorId: string; scope: PhotoFinalsScope; operator: boolean };
+import type {FinalsUploadDestination} from './browser-upload.ts';
+export type FinalsIdentity = { actorId: string; ownerId?:string; scope: PhotoFinalsScope; operator: boolean; delivery?: {viewOnly:boolean; requests:boolean} };
 export type UploadCapability={url:string;headers:Record<string,string>;expiresAt:string};
 export type PackageStatus={status:'pending'|'running'|'retryable'|'needs_attention'};
-export type FinalsRuntime={readPackageStatus?(releaseId:string,signal?:AbortSignal):Promise<PackageStatus>;budgets?:{totalMs:number};db:FinalsDatabase;env:Readonly<Record<string,string|undefined>>;storage:R2Storage;issueUpload(job:Record<string,unknown>,identity:FinalsIdentity):Promise<UploadCapability>};
+export type FinalsRuntime={uploadDestination?:FinalsUploadDestination;readPackageStatus?(releaseId:string,signal?:AbortSignal):Promise<PackageStatus>;budgets?:{totalMs:number};db:FinalsDatabase;env:Readonly<Record<string,string|undefined>>;storage:R2Storage;issueUpload(job:Record<string,unknown>,identity:FinalsIdentity):Promise<UploadCapability>};
 export type FinalsHttpDependencies = {
+ galleryDownload?(runtime:FinalsRuntime,identity:FinalsIdentity,state:Record<string,unknown>,query:URLSearchParams,signal:AbortSignal):Promise<Response>;
  authorize(request: Request, bookingId: string, signal?:AbortSignal): Promise<FinalsIdentity | null>;
  runtime(identity: FinalsIdentity): Promise<FinalsRuntime | null>;
+ sameOrigin?(request:Request):Promise<boolean>;
+ allowOperatorStudio?(identity:FinalsIdentity):boolean;
+ allowRoom?():boolean;
  /** Invocation-lifetime scheduling only; approval SQL owns durable intent. */
  schedule?(callback:()=>Promise<void>):void;
 };
 export function finalsJson(value: unknown, status=200) {
  return Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 }
-export async function boundedFinalsJson(request:Request):Promise<Record<string,unknown>>{
+export async function boundedFinalsJson(request:Request, maxBytes = 16384):Promise<Record<string,unknown>>{
  if(request.headers.get('content-type')!=='application/json')throw new Error('input');
  const declared=request.headers.get('content-length');
- if(declared!==null&&(!/^(0|[1-9][0-9]*)$/.test(declared)||Number(declared)>16384))throw new Error('input');
+ if(declared!==null&&(!/^(0|[1-9][0-9]*)$/.test(declared)||Number(declared)>maxBytes))throw new Error('input');
  const reader=request.body?.getReader();if(!reader)throw new Error('input');
  const parts:Uint8Array[]=[];let size=0;
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('input_timeout')),10000);});
- try{for(;;){const next=await Promise.race([reader.read(),deadline]);if(next.done)break;size+=next.value.length;if(size>16384)throw new Error('input');parts.push(next.value);}}
+ try{for(;;){const next=await Promise.race([reader.read(),deadline]);if(next.done)break;size+=next.value.length;if(size>maxBytes)throw new Error('input');parts.push(next.value);}}
  finally{clearTimeout(timer);void reader.cancel().catch(()=>{});}
  if(declared!==null&&Number(declared)!==size)throw new Error('input');
  const body:unknown=JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -51,9 +57,17 @@ export function createFinalsHandler(deps: FinalsHttpDependencies) {
    if(!finalsExecutionAllowed(runtime.env,identity.scope))return finalsJson({status:'disabled'},503);
    await packageRpc(runtime.db,'photo_finals_access',{...common(identity),p_operator:identity.operator},admission?.signal);
    if(request.method==='GET'){
+    const query=new URL(request.url).searchParams;
+    const simulate=identity.operator&&query.has('image')&&query.get('preview')==='1';
+    if(simulate)query.delete('preview');
+    const proof=simulate||(!identity.operator&&identity.delivery?.viewOnly);
+    if(proof&&(query.has('download')||query.has('gallery')||query.has('review')))return finalsJson({error:'Preview access only.'},403);
     const state=await currentFinals(runtime,identity);
-    const object=await finalObjectResponse(runtime,identity,state,new URL(request.url).searchParams);
-    if(object)return object;
+    const arranged=query.has('gallery')||(query.has('download')&&(!identity.operator||query.has('arranged')));
+    if(arranged&&deps.galleryDownload)return await deps.galleryDownload(runtime,identity,state,query,request.signal);
+    if(arranged&&identity.delivery)return finalsJson({error:'Gallery unavailable.'},503);
+    const object=await finalObjectResponse(runtime,identity,state,query);
+    if(object)return proof?await proofResponse(object):object;
     let dto=currentFinalsDto(state,identity);
     let job=identity.operator&&dto.release?.state==='packaging'?await runtime.readPackageStatus?.(dto.release.id):null;
     if(job?.status==='needs_attention'){
@@ -63,12 +77,16 @@ export function createFinalsHandler(deps: FinalsHttpDependencies) {
      if(latest.release?.id!==dto.release?.id||latest.release?.state!=='packaging')job=null;
      dto=latest;
     }
-    const resumable=await resumeAvailability(runtime,identity,state);
-    return finalsJson({...dto,...(resumable?{resumable}:{}),packageJob:job?{status:['pending','running','retryable','needs_attention'].includes(job.status)?job.status:'needs_attention'}:null});
+    const resumable=proof?null:await resumeAvailability(runtime,identity,state);
+    if(proof&&dto.gallery)dto.gallery.downloads=[];
+    const studio=dto.gallery&&identity.operator&&deps.allowOperatorStudio?.(identity)
+     ?{studioPropertyId:identity.scope.propertyId,...(deps.allowRoom?.()?{roomEnabled:true}:{})}:{};
+    const delivery=identity.delivery&&dto.gallery?{delivery:{...identity.delivery,propertyId:identity.scope.propertyId}}:{};
+    return finalsJson({...dto,...studio,...delivery,...(identity.operator&&runtime.uploadDestination?{uploadDestination:runtime.uploadDestination}:{}),...(resumable?{resumable}:{}),packageJob:job?{status:['pending','running','retryable','needs_attention'].includes(job.status)?job.status:'needs_attention'}:null});
    }
    if(request.method!=='POST')return finalsJson({error:'Unavailable operation.'},405);
    if(!identity.operator)return finalsJson({error:'Operator access required.'},403);
-   if(request.headers.get('origin')!==new URL(request.url).origin)return finalsJson({error:'Same-origin request required.'},403);
+   if(deps.sameOrigin?!await control(()=>deps.sameOrigin!(request)):request.headers.get('origin')!==new URL(request.url).origin)return finalsJson({error:'Same-origin request required.'},403);
    const body=await control(()=>boundedFinalsJson(request));
    if(body.op!=='work')admission?.close();
    if(body.op==='reconcile'&&Object.keys(body).length===1){const settled=await packageRpc(runtime.db,'photo_finals_reconcile_expired',common(identity));return finalsJson({settled,...record(await packageRpc(runtime.db,'photo_finals_inventory',common(identity)))});}
@@ -107,7 +125,7 @@ export function createFinalsHandler(deps: FinalsHttpDependencies) {
     const status=await control(()=>runtime.readPackageStatus!(id(release.id),admission?.signal));
     if(!['pending','running','retryable'].includes(status.status))return finalsJson({status:'needs_attention'},409);
     // Capture validated IDs, not the request, storage keys or service client.
-    const principal={actorId:id(identity.actorId),operator:true,scope:{organizationId:id(identity.scope.organizationId),bookingId:id(identity.scope.bookingId),propertyId:id(identity.scope.propertyId)}};
+    const principal={actorId:id(identity.actorId),operator:true,scope:{organizationId:mediaOrganizationId(identity.scope.organizationId),bookingId:id(identity.scope.bookingId),propertyId:id(identity.scope.propertyId)}};
     admission?.check();
     deps.schedule(async()=>{
      const workAt=Math.min(enteredAt+220_000,Date.now()+200_000),work=finalsDeadline(workAt);

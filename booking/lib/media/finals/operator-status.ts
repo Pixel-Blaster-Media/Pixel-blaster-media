@@ -1,5 +1,5 @@
 import type {PackageStatus,FinalsIdentity} from './http.ts';
-import {id,common} from './application.ts';
+import {id,common,mediaOrganizationId} from './application.ts';
 import {packageRpc} from './package-runtime.ts';
 import type {FinalsDatabase} from './ingest.ts';
 /** Only a current lease is running; neither a 202 nor a packaging release is
@@ -21,7 +21,7 @@ export function packageJobStatus(value:unknown,now=Date.now()):PackageStatus{
  * This does not expose an arbitrary table/query capability to HTTP callers. */
 export function createPackageStatusReader(config:{supabaseUrl:string;serviceKey:string},identity:FinalsIdentity,db:FinalsDatabase,transport:typeof fetch=fetch){
  if(!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(config.supabaseUrl))throw new Error('finals_status_config');
- const scope={organizationId:id(identity.scope.organizationId),propertyId:id(identity.scope.propertyId),bookingId:id(identity.scope.bookingId)},actorId=id(identity.actorId);
+ const scope={organizationId:mediaOrganizationId(identity.scope.organizationId),propertyId:id(identity.scope.propertyId),bookingId:id(identity.scope.bookingId)},actorId=id(identity.actorId);
  return async(releaseId:string,parent?:AbortSignal):Promise<PackageStatus>=>{
   if(!identity.operator)throw new Error('finals_status_denied');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10_000);

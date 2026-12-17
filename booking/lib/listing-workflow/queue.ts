@@ -1,0 +1,422 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { AdminContext } from "@/lib/auth/require-admin";
+import type { DeliveryJob } from "@/lib/supabase/database.types";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import { prepareDeliveryEmail } from "@/lib/email/resend";
+import {
+  deliveryReadyEmail,
+  resolveIGuideDeliveryCoverUrl,
+  resolveIGuideDeliveryMeasurements,
+} from "@/lib/email/templates";
+import type { DeliveryLinkCategory } from "@/lib/booking/delivery-links";
+import { alertStudio, recordActivity, scopeOf } from "./activity";
+import { mailCopies, scheduleTime, validEmail } from "./checklist";
+import { reviewDelivery } from "./review";
+
+type Invoice = (b: string, admin: AdminContext) => Promise<{ ok: boolean; invoiceUrl?: string }>;
+export type Approval = {
+  fingerprint: string;
+  previousId: string | null;
+  confirmed: boolean;
+  photosConfirmed?: boolean;
+  releaseDownloads?: boolean;
+  when: string;
+};
+type Result = {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  sentAt?: string;
+  recipientCount?: number;
+  billingWarning?: string;
+  resent?: boolean;
+};
+const stale = "This delivery has changed. Refresh the booking and review the latest files and recipients.";
+const uncertain = "Check the email provider before resending. Delivery could not be confirmed.";
+const table = () => getServiceSupabase().from("listing_delivery_jobs");
+const match = (j: DeliveryJob) => ({
+  id: j.id,
+  booking_id: j.booking_id,
+  organization_id: j.organization_id,
+  state: j.state,
+});
+
+export async function approveDelivery(
+  admin: AdminContext,
+  id: string,
+  extra: string,
+  approval: Approval,
+  invoice: Invoice,
+): Promise<Result> {
+  if (!approval || typeof approval.when !== "string") return { ok: false, error: stale };
+  const when = approval.when ? scheduleTime(approval.when) : new Date().toISOString();
+  if (!when)
+    return { ok: false, error: "Choose a future Toronto time outside the daylight saving changeover." };
+  let extras: string[];
+  try {
+    extras = mailCopies(extra);
+  } catch {
+    return { ok: false, error: "Check the extra email addresses. Use up to 10." };
+  }
+  const snapshot = await reviewDelivery(admin.organizationId, id, admin.userId);
+  const { b, review: r, job } = snapshot;
+  const hold = approval.releaseDownloads === true;
+  if (hold && !approval.when) return { ok: false, error: "Choose a scheduled time to release downloads." };
+  if (!hold && b.realtor_media_access !== "download")
+    return { ok: false, error: "Enable View & download before approving delivery." };
+  if (
+    !r.canSchedule ||
+    r.fingerprint !== approval.fingerprint ||
+    (job?.id ?? null) !== approval.previousId ||
+    (job && !["sent", "paused", "cancelled"].includes(job.state))
+  )
+    return { ok: false, error: stale };
+  if (
+    r.checks.some((c) => c.state === "confirm" && c.label !== "Listing photos") &&
+    approval.confirmed !== true
+  )
+    return { ok: false, error: "Confirm the coverage marked for review." };
+  if (r.photoApproval && approval.photosConfirmed !== true)
+    return {
+      ok: false,
+      error: "Confirm that all photos are uploaded and the visible selection is complete.",
+    };
+  // The insert trigger switches an open gallery to proof mode in the same
+  // transaction as scheduling. The worker must see exactly that new version.
+  const expectedVersion = b.lifecycle_version + Number(hold && b.realtor_media_access === "download");
+  const next = {
+    id: randomUUID(),
+    approved_by: admin.userId,
+    fingerprint: hold ? snapshot.fingerprintFor("view", expectedVersion, snapshot.invoice) : r.fingerprint,
+    booking_version: b.lifecycle_version,
+    photos_confirmed: r.photoApproval && approval.photosConfirmed === true,
+    release_downloads: hold,
+    extras,
+    due_at: when,
+    state: approval.when ? ("scheduled" as const) : ("sending" as const),
+    detail: null,
+  };
+  const write = job ? table().update(next).match(match(job)) : table().insert({ ...scopeOf(b), ...next });
+  const saved = await write.select("*").maybeSingle();
+  if (saved.error || !saved.data) return { ok: false, error: stale };
+  if (saved.data.state === "scheduled")
+    return {
+      ok: true,
+      message: hold
+        ? "Scheduled. Only previews are available until delivery."
+        : "Delivery scheduled. We’ll check the files again before sending.",
+    };
+  return dispatch(saved.data, invoice);
+}
+
+export async function manageDelivery(
+  admin: AdminContext,
+  id: string,
+  jobId: string,
+  action: "cancel" | "sent" | "unsent",
+): Promise<Result> {
+  if (!["cancel", "sent", "unsent"].includes(action)) return { ok: false, error: stale };
+  const { error, data } = await table()
+    .update({
+      state: action === "sent" ? "sent" : "cancelled",
+      detail: action === "cancel" ? null : "Email outcome checked by the studio.",
+    })
+    .match({
+      id: jobId,
+      booking_id: id,
+      organization_id: admin.organizationId,
+      state: action === "cancel" ? "scheduled" : "check",
+    })
+    .select("id")
+    .maybeSingle();
+  return error || !data
+    ? { ok: false, error: stale }
+    : { ok: true, message: action === "cancel" ? "Schedule cancelled." : "Email outcome recorded." };
+}
+
+type Snapshot = Awaited<ReturnType<typeof reviewDelivery>>;
+export function emailLinks(snapshot: Snapshot, origin: string, portal: string) {
+  const { assets, pixel, iguide } = snapshot;
+  const links: { label: string; url: string; category: DeliveryLinkCategory }[] = [];
+  // Never issue provider photo credentials, hidden galleries, or inferred plans.
+  if (pixel?.visible.length)
+    for (const file of assets.downloads.filter((d) => d.source === "pixel_release"))
+      links.push({ label: file.label, url: origin + file.url, category: "photos" });
+  if (
+    iguide.visible.length ||
+    assets.photoLinks.length ||
+    assets.downloads.some((d) => d.source === "iguide" && d.slot)
+  )
+    links.push({ label: "Open photo gallery", url: portal, category: "photos" });
+  for (const t of assets.tours) links.push({ ...t, category: "tour" });
+  for (const t of assets.videos) links.push({ ...t, category: "video" });
+  for (const t of assets.pdfs)
+    links.push({ ...t, url: new URL(t.url, origin).href, category: "floor_plans" });
+  if (!assets.pdfs.length && (assets.floors.feet.length || assets.floors.metres.length))
+    links.push({ label: "View floor plans", url: portal, category: "floor_plans" });
+  if (assets.website)
+    links.push({ label: "Listing website", url: origin + assets.website, category: "other" });
+  if (links.length && !links.some((link) => link.url === portal))
+    links.push({ label: "Open your listing", url: portal, category: "other" });
+  return links;
+}
+
+async function settle(job: DeliveryJob, state: "sent" | "paused" | "check", detail: string | null) {
+  const result = await table().update({ state, detail }).match(match(job)).select("id").maybeSingle();
+  if (result.error || !result.data) throw Error("Delivery settlement failed");
+  const booking = { ...job, id: job.booking_id };
+  await alertStudio(
+    booking,
+    state === "sent" ? "Media delivery sent" : state === "paused" ? "Delivery paused" : "Check delivery",
+    detail ?? "Open the booking to see delivery activity.",
+  ).catch(() => {});
+}
+
+const setupError = "Email is not configured. Check the sender and mail credentials before delivery.";
+
+function appOrigin() {
+  const app = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "");
+  if (app.protocol !== "https:" || app.username || app.password) throw Error("Invalid app origin");
+  return app.origin;
+}
+async function tourDetails(snapshot: Snapshot) {
+  const tours = snapshot.ready.filter((a) => a.source === "iguide" && a.type === "virtual_tour");
+  if (tours.length !== 1) return { coverUrl: null, measurements: null };
+  const [coverUrl, measurements] = await Promise.all([
+    resolveIGuideDeliveryCoverUrl(tours[0].url, tours[0].thumbnail_url),
+    resolveIGuideDeliveryMeasurements(tours[0].url),
+  ]);
+  return { coverUrl, measurements };
+}
+function renderDelivery(
+  snapshot: Snapshot,
+  origin: string,
+  details: Awaited<ReturnType<typeof tourDetails>>,
+  invoice: string | null,
+  test = false,
+) {
+  const { b, review } = snapshot;
+  const listingUrl = test
+    ? origin + "/admin/bookings/" + b.id + "/preview"
+    : origin + "/portal/" + b.property_id + "?booking=" + b.id;
+  const links = emailLinks(snapshot, origin, listingUrl);
+  if (!links.length) throw Error("Missing files");
+  // Administrative direct ZIPs ordinarily include the studio archive. The test
+  // must follow the realtor's saved arrangement, even for a signed-in operator.
+  if (test)
+    for (const link of links) {
+      if (link.url.startsWith(origin + "/api/photo-finals/" + b.id + "?download=")) {
+        link.url = review.access === "download" ? link.url + "&arranged=1" : listingUrl;
+      }
+    }
+  return deliveryReadyEmail({
+    contactName: b.profiles.full_name || b.profiles.email,
+    streetAddress: review.address,
+    portalLink: listingUrl,
+    deliverables: links,
+    invoiceUrl: test || snapshot.routes ? null : invoice,
+    ...details,
+  });
+}
+
+// A separate action with no recipient parameter, no invoice callback, no queue
+// mutation and no delivery receipt. Never use the booking's saved CC list.
+export async function sendDeliveryTest(
+  admin: AdminContext,
+  id: string,
+  fingerprint: string,
+): Promise<Result> {
+  const identity = admin.verifiedIdentity;
+  if (!identity || identity.id !== admin.userId || !identity.email || !validEmail(identity.email))
+    return { ok: false, error: "Sign in with an email address to receive a test." };
+  const snapshot = await reviewDelivery(admin.organizationId, id, admin.userId);
+  if (snapshot.review.fingerprint !== fingerprint) return { ok: false, error: stale };
+  const origin = appOrigin();
+  const send = await prepareDeliveryEmail(admin.organizationId, snapshot.settings).catch(() => null);
+  if (!send) return { ok: false, error: setupError };
+  const details = await tourDetails(snapshot);
+  const current = await reviewDelivery(admin.organizationId, id, admin.userId);
+  if (current.review.fingerprint !== fingerprint) return { ok: false, error: stale };
+  const template = renderDelivery(current, origin, details, null, true);
+  // Keep repeated clicks from duplicating a test while the page refreshes.
+  const dedupe = "test-" + admin.userId + "-" + Math.floor(Date.now() / 30000);
+  if (!(await recordActivity(current.b, "studio", "Studio requested a test email", dedupe)))
+    return { ok: false, error: "Wait 30 seconds before requesting another test." };
+  const sent = await send({
+    to: identity.email,
+    subject: "[TEST] " + template.subject,
+    html: template.html,
+    idempotencyKey: "listing-" + id + "-" + dedupe,
+  });
+  return sent.ok && !sent.skipped
+    ? { ok: true, message: "Test sent only to " + identity.email + "." }
+    : { ok: false, error: "Test email could not be confirmed. Check your inbox and email settings." };
+}
+
+async function dispatch(job: DeliveryJob, invoice: Invoice): Promise<Result> {
+  let attempted = false;
+  let released = false;
+  let billingWarning: string | undefined;
+  const read = async (expected = job.fingerprint, alternate?: string) => {
+    const s = await reviewDelivery(job.organization_id, job.booking_id, job.approved_by);
+    if (
+      s.job?.id !== job.id ||
+      s.job.state !== "sending" ||
+      (s.review.fingerprint !== expected && s.review.fingerprint !== alternate) ||
+      (s.review.photoApproval && !job.photos_confirmed) ||
+      !s.review.canSchedule ||
+      s.review.access !== (job.release_downloads && !released ? "view" : "download")
+    )
+      throw Error("Review changed");
+    return s;
+  };
+  try {
+    const initial = await read();
+    const origin = appOrigin();
+    const send = await prepareDeliveryEmail(job.organization_id, initial.settings).catch(() => null);
+    if (!send) {
+      await settle(job, "paused", setupError);
+      return { ok: false, error: setupError };
+    }
+    const details = await tourDetails(initial);
+    // Validate every link and render the template before taking a billing action.
+    renderDelivery(initial, origin, details, null);
+    let invoiceUrl: string | null = null;
+    let billedFingerprint: string | undefined;
+    if (initial.settings.invoiceTiming === "on_delivery") {
+      invoiceUrl = initial.invoice;
+      if (!invoiceUrl) {
+        await read();
+        const result = await invoice(job.booking_id, initial.admin).catch(() => null);
+        if (result?.ok) {
+          invoiceUrl = result.invoiceUrl ?? null;
+          // The invoice RPC writes one booking row. Reject any other change.
+          billedFingerprint = initial.fingerprintFor(
+            initial.review.access,
+            initial.b.lifecycle_version + 1,
+            invoiceUrl,
+          );
+        } else
+          billingWarning =
+            "Media delivery is available. Your billing needs attention. The invoice was not confirmed.";
+      }
+    }
+    let latest = await read(job.fingerprint, billedFingerprint);
+    if (job.release_downloads) {
+      const version = latest.b.lifecycle_version;
+      const unlock = await getServiceSupabase().rpc("release_listing_downloads", {
+        p_job: job.id,
+        p_org: job.organization_id,
+        p_version: version,
+        p_fingerprint: job.fingerprint,
+      });
+      if (unlock.error || unlock.data !== true) throw Error("Could not release gallery");
+      released = true;
+      latest = await read(latest.fingerprintFor("download", version + 1, latest.invoice));
+    }
+    const { review, b } = latest;
+    const cc = [...new Set([...review.copies, ...job.extras])].filter(
+      (e) => e !== review.recipient.toLowerCase(),
+    );
+    const email = renderDelivery(latest, origin, details, invoiceUrl);
+    attempted = true;
+    const sent = await send({
+      to: review.recipient,
+      cc: cc.length ? cc : undefined,
+      idempotencyKey: "listing-delivery-" + job.id,
+      subject: email.subject,
+      html: email.html,
+    });
+    if (sent.skipped) {
+      const error = "Email was skipped because delivery is not configured.";
+      await settle(job, "paused", [error, billingWarning].filter(Boolean).join(" "));
+      return { ok: false, error, billingWarning };
+    }
+    if (!sent.ok) throw Error("Provider outcome unknown");
+    const sentAt = new Date().toISOString();
+    const recipients = [review.recipient, ...cc];
+    const result = await getServiceSupabase()
+      .from("booking_notifications")
+      .upsert(
+        recipients.map((recipient_email) => ({
+          recipient_email,
+          booking_id: b.id,
+          kind: "delivery_ready",
+          sent_at: sentAt,
+        })),
+        { onConflict: "booking_id,kind,recipient_email" },
+      );
+    if (result.error) {
+      const error =
+        "The delivery email was sent, but its notification record could not be saved. Check the activity before resending.";
+      await settle(job, "sent", [error, billingWarning].filter(Boolean).join(" "));
+      return { ok: false, error, billingWarning, sentAt };
+    }
+    await settle(job, "sent", billingWarning ?? null);
+    return {
+      ok: true,
+      sentAt,
+      resent: !!review.previous,
+      recipientCount: recipients.length,
+      billingWarning,
+      message: "Delivery email sent.",
+    };
+  } catch {
+    const error =
+      (released ? "Downloads opened. Check access before retrying. " : "") +
+      (attempted
+        ? uncertain
+        : "Files, access or recipients changed, or could not be verified. Review the delivery again.");
+    await settle(
+      job,
+      attempted ? "check" : "paused",
+      [error, billingWarning].filter(Boolean).join(" "),
+    ).catch(() => {});
+    return { ok: false, error, billingWarning };
+  }
+}
+
+export async function tick(invoice: Invoice, deadline: number) {
+  const db = getServiceSupabase();
+  const now = Date.now();
+  // A lost worker might have reached Resend. Quarantine it for reconciliation.
+  const lost = await table()
+    .update({ state: "check", detail: uncertain })
+    .eq("state", "sending")
+    .lt("updated_at", new Date(now - 15 * 60000).toISOString());
+  const due = await table()
+    .select("*")
+    .eq("state", "scheduled")
+    .lte("due_at", new Date(now).toISOString())
+    .order("due_at")
+    .limit(10);
+  if (lost.error || due.error) throw Error("Delivery queue unavailable");
+  let processed = 0,
+    alerts = 0;
+  for (const job of due.data ?? []) {
+    if (Date.now() > deadline) break;
+    const claim = await table().update({ state: "sending" }).match(match(job)).select("*").maybeSingle();
+    if (claim.error || !claim.data) continue;
+    await dispatch(claim.data, invoice);
+    processed++;
+  }
+  if (Date.now() < deadline) {
+    const watch = await db.rpc("listing_watch_batch", {});
+    if (watch.error) throw Error("Review queue unavailable");
+    for (const item of watch.data ?? []) {
+      if (Date.now() > deadline) break;
+      try {
+        const { review, b } = await reviewDelivery(item.organization_id, item.booking_id, item.admin_id);
+        if (review.checks.some((c) => c.state === "missing") || review.previous || review.job) continue;
+        if (await recordActivity(b, "system", "Media ready for studio review", "ready")) {
+          await alertStudio(b, "Ready for review", review.address);
+          alerts++;
+        }
+      } catch {
+        continue;
+      }
+    }
+  }
+  return { processed, alerts };
+}

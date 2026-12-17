@@ -25,14 +25,14 @@ const hash=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
  * Server-issued v2 digest is opaque; it is NOT selection.v1's JS fingerprint.
  */
 export async function prepareFinalRelease(o:{db:FinalsDatabase;env:Env;scope:PhotoFinalsScope;actorId:string;batchId:string;releaseId:string;expectedRevision:number;versionIds:readonly string[]}){
- gate(o.env,o.scope);identifiers(o.scope.organizationId,o.scope.bookingId,o.scope.propertyId,o.actorId,o.batchId,o.releaseId);
+ gate(o.env,o.scope);identifiers(o.scope.bookingId,o.scope.propertyId,o.actorId,o.batchId,o.releaseId);
  if(!Array.isArray(o.versionIds))throw new Error('finals_identifier_invalid');identifiers(...o.versionIds);
  return rpc(o.db,'photo_finals_prepare_release',{p_org:o.scope.organizationId,p_actor:o.actorId,p_booking:o.scope.bookingId,p_property:o.scope.propertyId,p_batch:o.batchId,p_release:o.releaseId,p_expected_revision:o.expectedRevision,p_versions:o.versionIds});
 }
 export async function approveFinalRelease(o:{db:FinalsDatabase;env:Env;scope:PhotoFinalsScope;actorId:string;releaseId:string;revision:number;manifestSha256:string}){
- gate(o.env,o.scope);identifiers(o.scope.organizationId,o.scope.bookingId,o.scope.propertyId,o.actorId,o.releaseId);return rpc(o.db,'photo_finals_approve_release',{p_org:o.scope.organizationId,p_actor:o.actorId,p_booking:o.scope.bookingId,p_property:o.scope.propertyId,p_release:o.releaseId,p_revision:o.revision,p_hash:o.manifestSha256});
+ gate(o.env,o.scope);identifiers(o.scope.bookingId,o.scope.propertyId,o.actorId,o.releaseId);return rpc(o.db,'photo_finals_approve_release',{p_org:o.scope.organizationId,p_actor:o.actorId,p_booking:o.scope.bookingId,p_property:o.scope.propertyId,p_release:o.releaseId,p_revision:o.revision,p_hash:o.manifestSha256});
 }
-async function readOriginal(storage:R2Storage,key:MediaObjectKey,sha:string,size:number,signal:AbortSignal){
+export async function readOriginal(storage:R2Storage,key:MediaObjectKey,sha:string,size:number,signal:AbortSignal){
  const d=await storage.getVerified(key,signal);try{
   if(d.bytes!==size||d.sha256!==sha||size>33_554_432)throw new Error('finals_master_identity');
   const chunks:Buffer[]=[];let count=0;for await(const chunk of d.body){signal.throwIfAborted();count+=chunk.length;if(count>size)throw new Error('finals_master_bound');chunks.push(Buffer.from(chunk));}

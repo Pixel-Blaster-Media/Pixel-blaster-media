@@ -4,11 +4,12 @@ import { readProviderBytes, mediaSignal } from "./bounded-media";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 import { getCredential } from "@/lib/integrations/credentials";
+import type { Banner, Person, Package, Industry } from "./setup";
 
 /**
  * iGuide Portal REST API client.
  *
- * Docs: https://docs.youriguide.com/rest/
+ * Docs: https://docs.youriguide.com/
  *
  * Auth is a simple key pair — each request carries two headers:
  *
@@ -21,8 +22,10 @@ import { getCredential } from "@/lib/integrations/credentials";
  *   - iguide.read   – asset URLs, editors, work-order status
  *   - iguide.events – re-fetch the ready event payload on demand
  *   - iguide.write  – create an iGUIDE from a booking
- *   - iguide.process – process supplementary gallery uploads
+ *   - iguide.process – upload Stitch scans and process gallery uploads
  *   - iguide.list   – search the organization's portal tours
+ *   - banner.list   – match this organization's saved realtor branding
+ *   - user.account  – optionally pick people from operator subaccounts
  *
  * All endpoints return JSON unless noted. 4xx/5xx surface as
  * `{ok:false, status, error}` rather than throwing — callers decide
@@ -99,6 +102,7 @@ async function portalFetch<T>(
       ...init,
       headers: {
         Accept: "application/json",
+        "User-Agent": "PixelBlasterMedia-Booking/1.0",
         "X-Plntr-App-Id": creds.appId,
         "X-Plntr-App-Token": creds.appToken,
         ...(init.body ? { "Content-Type": "application/json" } : {}),
@@ -283,16 +287,29 @@ export interface IGuideListItem {
 }
 
 export interface IGuideCreateInput {
-  type: "standard" | string;
-  industry: "residential" | string;
+  type: Package;
+  industry: Industry;
   applyDefaults?: boolean;
+  skipPrepublish?: boolean;
+  editors?: string[];
+  primaryContact?: string;
+  reportSubscribers?: string[];
+  defaultView?: {
+    bannerId?: string;
+    description?: string;
+    expiresAt?: string;
+    isProtected: boolean;
+    measStd?: "rms" | "ansi";
+    viewers?: string[];
+  };
   address: {
     country: string;
     provinceState: string;
     city: string;
     postalCode: string;
-    streetName: string;
-    streetNumber: string;
+    streetName?: string;
+    streetNumber?: string;
+    noAddress?: boolean;
     unitNumber?: string;
   };
   webhooks?: Array<{
@@ -307,6 +324,62 @@ export interface IGuideCreateResponse {
   workOrderId?: string;
   defaultViewId?: string;
   [key: string]: unknown;
+}
+
+function texts(value: unknown, field?: string) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((v) => (field && isRecord(v) ? v[field] : v))
+    .filter((v): v is string => typeof v === "string" && !!v.trim())
+    .map((v) => v.trim());
+}
+// The provider's unfiltered endpoint also includes other companies' public
+// banners. Never fall back to it, even when the operator lacks banner.list.
+export async function listIGuideBanners(scope: PortalScope): Promise<Banner[] | null> {
+  const res = await portalFetch<unknown>(
+    "/banners?filter.org=true",
+    { signal: AbortSignal.timeout(6000) },
+    scope,
+  );
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  const found: Banner[] = [];
+  for (const row of res.data) {
+    if (!isRecord(row) || typeof row.id !== "string" || !/^b_[A-Za-z0-9_-]{1,96}$/.test(row.id))
+      continue;
+    found.push({
+      id: row.id,
+      name: firstString(row, ["fullname", "template_name", "company"]) ?? row.id,
+      company: firstString(row, ["company"]) ?? "",
+      emails: texts(row.emails),
+      phones: texts(row.phones, "number"),
+      social: texts(row.social, "link"),
+      website: firstString(row, ["website"]) ?? "",
+    });
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function listIGuidePeople(scope: PortalScope): Promise<Person[] | null> {
+  const res = await portalFetch<unknown>(
+    "/userinfo/subaccounts",
+    { signal: AbortSignal.timeout(6000) },
+    scope,
+  );
+  if (!res.ok || !Array.isArray(res.data)) return null;
+  const found: Person[] = [];
+  for (const row of res.data) {
+    if (!isRecord(row) || typeof row.id !== "string" || !/^u_[A-Za-z0-9_-]{1,96}$/.test(row.id))
+      continue;
+    found.push({
+      id: row.id,
+      name:
+        [firstString(row, ["firstname"]), firstString(row, ["lastname"])]
+          .filter(Boolean)
+          .join(" ") || row.id,
+      hint: firstString(row, ["emailHint"]) ?? "",
+    });
+  }
+  return found.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export interface IGuideUploadAssetInput {
@@ -666,4 +739,59 @@ function firstString(
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+// Only the server resolves these identifiers from the booking's initial job.
+export interface StitchOrder {
+  organizationId: string;
+  tour: string;
+  order: string;
+}
+
+export interface StitchPermit {
+  id: string;
+  uploadToken: string;
+  uploadPermit: IGuideUploadPermitResponse["uploadPermit"];
+}
+
+function orderPath({ tour, order }: StitchOrder) {
+  return `/iguides/${encodeURIComponent(tour)}/workOrders/${encodeURIComponent(order)}`;
+}
+
+export async function readStitchOrder(job: StitchOrder) {
+  const result = await portalFetch<{
+    id: string;
+    iguideId: string;
+    status: string;
+    stitchDataId?: string | null;
+  }>(orderPath(job), {}, job);
+  const value = result.data;
+  return result.ok && value?.id === job.order && value.iguideId === job.tour ? value : null;
+}
+
+export async function emptyStitchOrder(job: StitchOrder, expectedData?: string) {
+  const value = await readStitchOrder(job);
+  return value?.status === "empty" && (!value.stitchDataId || value.stitchDataId === expectedData);
+}
+
+export async function requestStitchPermit(job: StitchOrder, filesize: number) {
+  const res = await portalFetch<StitchPermit>(
+    orderPath(job) + "/stitchData",
+    {
+      method: "POST",
+      body: JSON.stringify({ filename: "property.stitch.tar", filesize }),
+    },
+    job,
+  );
+  return res.ok ? res.data : undefined;
+}
+
+export async function processStitch(job: StitchOrder, { id, uploadToken }: StitchPermit) {
+  const query = new URLSearchParams({ uploadToken, onlyIfIdle: "true" });
+  const res = await portalFetch<{ jid?: string }>(
+    orderPath(job) + "/stitchData/" + encodeURIComponent(id) + "/process?" + query,
+    { method: "POST" },
+    job,
+  );
+  return res.ok && typeof res.data?.jid === "string" && res.data.jid.length > 0;
 }

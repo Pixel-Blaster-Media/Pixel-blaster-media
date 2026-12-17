@@ -66,6 +66,7 @@ export interface AdminAssistantAction {
   destructive: boolean;
   requiresConfirmation: boolean;
   nextStatus?: BookingStatus;
+  deliveryApproval?: import("@/lib/listing-workflow/queue").Approval;
   draft?: AdminAssistantBookingDraft;
   priceChange?: AdminAssistantPriceChange;
   calendarBlock?: AdminAssistantCalendarBlock;
@@ -311,7 +312,34 @@ export async function askAdminAssistant(
 
   const context = await loadAssistantContext(admin.organizationId);
   const modelPlan = await planWithOpenAI(request, context, openAiConfig);
-  return normalizePlan(modelPlan, context);
+  const plan = normalizePlan(modelPlan, context);
+  for (const action of plan.actions) {
+    if (action.type !== "send_delivery_email") continue;
+    // This review is prepared after planning. Model output cannot supply a
+    // delivery fingerprint, recipient or manual coverage confirmation.
+    const { reviewDelivery } = await import("@/lib/listing-workflow/review");
+    const snapshot = await reviewDelivery(admin.organizationId, action.bookingId, admin.userId).catch(() => null);
+    const r = snapshot?.review;
+    if (!r?.eligible || r.photoApproval || r.checks.some(c => c.state !== "ready") ||
+        (r.job && !["sent","cancelled","paused"].includes(r.job.state))) {
+      action.type = "open_booking";
+      action.requiresConfirmation = false;
+      action.label = "Review delivery";
+      action.details = r ? r.address + " · Check delivery and access" : "Check this booking before sending.";
+      plan.message = "Open the booking to review this delivery.";
+      continue;
+    }
+    action.label = r.previous || r.job?.state === "sent" ? "Resend delivery email" : "Send delivery email";
+    action.details = [
+      r.address, "To " + r.recipient, r.copies.length && "CC " + r.copies.join(", "),
+      r.checks.map(c => c.label === "Listing photos" ? c.hint + " photos" : c.label).join(", "),
+      "Current billing settings apply",
+    ].filter(Boolean).join(" · ");
+    action.deliveryApproval = {fingerprint:r.fingerprint, previousId:r.job?.id ?? null, confirmed:false, when:""};
+  }
+  if (plan.kind === "needs_confirmation" && plan.actions.length && !plan.actions.some(a => a.requiresConfirmation))
+    plan.kind = "answer";
+  return plan;
 }
 
 function checkAssistantRateLimit(
@@ -401,13 +429,18 @@ async function executeConfirmedAssistantAction(
   }
 
   if (action.type === "send_delivery_email") {
-    const result = await sendDeliveryReadyEmail(action.bookingId);
+    const result = await sendDeliveryReadyEmail(action.bookingId, "", action.deliveryApproval);
     if (!result.ok) {
       return {
         ok: false,
         kind: "needs_clarification",
         message: [result.error ?? "I couldn't send that delivery email.", result.billingWarning].filter(Boolean).join(" "),
-        actions: [],
+        actions: [{
+          type: "open_booking", bookingId: action.bookingId,
+          label: "Review delivery", details: "Check this booking before trying again.",
+          href: `/admin/bookings/${action.bookingId}?tab=delivery`,
+          destructive: false, requiresConfirmation: false,
+        }],
       };
     }
     return {

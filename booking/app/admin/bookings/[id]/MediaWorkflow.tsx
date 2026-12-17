@@ -1,140 +1,233 @@
 import type { ReactNode } from "react";
-import PhotoFinalsWorkspace from '@/components/media/PhotoFinalsWorkspace';
-import type { DeliverySourceCandidate } from '@/lib/booking/delivery-source-policy';
+import Link from "next/link";
+import { ArrowUpRight, Box, Download, FileText, Video } from "lucide-react";
+import {keyedPhotos} from "@/lib/booking/iguide-photo-keys";
+import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
+import type { DeliverySourceCandidate } from "@/lib/booking/delivery-source-policy";
+import type { ListingMedia, MediaLink } from "@/lib/booking/listing-media";
+import type { WorkspaceTabId } from "./BookingWorkspaceTabs";
+import ListingGallery, { MediaImage, PlanGallery, ReleaseWatch } from "./ListingGallery";
 
-const PLANNED_FLOW = ["Upload", "Review", "Prepare", "Ready"] as const;
+function Links({ items, download = false }: { items: MediaLink[]; download?: boolean }) {
+  if (!items.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map(({ label, url }) => (
+        <a
+          key={url}
+          href={url}
+          rel="noopener noreferrer"
+          target={download ? undefined : "_blank"}
+          className="studio-secondary gap-2 text-sm hover:bg-realtor-primary/5"
+        >
+          {download ? <Download aria-hidden size={16} /> : null}
+          {label}
+          {!download ? <ArrowUpRight aria-hidden size={16} /> : null}
+        </a>
+      ))}
+    </div>
+  );
+}
 
 export default function MediaWorkflow({
+  tab,
   bookingId,
+  listing,
+  linked,
+  cancelled,
+  packageType,
   incumbent,
   autoHDREnabled,
   autoenhanceEnabled,
-  hasIGuidePhotos,
   iGuide,
   autoenhance,
   video,
   manualLinks,
 }: {
-  bookingId?: string;
-  incumbent?: DeliverySourceCandidate[];
+  tab: WorkspaceTabId;
+  bookingId: string;
+  listing: ListingMedia;
+  linked: boolean;
+  cancelled: boolean;
+  packageType?: string | null;
+  incumbent: DeliverySourceCandidate[];
   autoHDREnabled: boolean;
   autoenhanceEnabled: boolean;
-  hasIGuidePhotos: boolean;
-  manualUploadEnabled: boolean;
   iGuide: ReactNode;
   autoenhance: ReactNode;
   video: ReactNode;
   manualLinks: ReactNode;
 }) {
-  return (
-    <div className="space-y-4">
-      {bookingId ? <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} /> : <>
-      <section className="precision-shoot-planned rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-realtor-muted">
-          Planned delivery flow
-        </p>
-        <ol
-          aria-label="Planned media delivery flow"
-          className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4"
-        >
-          {PLANNED_FLOW.map((label, index) => (
-            <li
-              key={label}
-              className="rounded-xl border border-realtor-primary/10 bg-white/60 px-3 py-3 text-realtor-muted"
-            >
-              <span className="block text-[10px] font-semibold uppercase tracking-wider opacity-75">
-                Stage {index + 1}
-              </span>
-              <span className="mt-0.5 block text-sm font-semibold">{label}</span>
-            </li>
-          ))}
-        </ol>
-        <p className="mt-2 text-[11px] text-realtor-muted">
-          This preview shows the proposed structure only. Stages will become live when upload, approval, packaging, and delivery state are connected.
-        </p>
-      </section>
+  const { photos, previewOnly, photoLinks, floors, pdfs, videos, tours, cover, received } = listing;
+  const kind = listing.packageType ?? packageType;
+  const waiting = linked && !received && !cancelled;
+  const hasFloors = floors.feet.length > 0 || floors.metres.length > 0;
+  const setup = !cancelled && (
+    <Link
+      href={"/admin/bookings/" + bookingId + "?tab=tours"}
+      className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-realtor-primary hover:underline"
+    >
+      {linked ? "Manage iGUIDE" : "Set up iGUIDE"}
+      <ArrowUpRight aria-hidden size={16} />
+    </Link>
+  );
 
-      <section className="rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-4">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-realtor-primary">
-              Primary media source
-            </p>
-            <h2 className="mt-1 text-lg font-semibold text-realtor-text">
-              {hasIGuidePhotos ? "iGUIDE photos connected" : "Manual photo upload"}
-            </h2>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-realtor-muted">
-              {hasIGuidePhotos
-                ? "Valid iGUIDE photo downloads remain the delivery source. You can still add video and exceptional links below."
-                : "No usable iGUIDE photo package is connected. This is where finished JPG photos will be uploaded once the private production storage and canonical database workflow are enabled."}
-            </p>
+  if (tab === "videos")
+    return (
+      <>
+        {videos.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3">
+            <Video size={21} aria-hidden />
+            <h2 className="font-semibold">Saved videos</h2>
+            <Links items={videos} />
           </div>
-          <span className="rounded-full border border-realtor-primary/15 bg-white px-3 py-1.5 text-xs font-semibold text-realtor-primary">
-            {hasIGuidePhotos ? "iGUIDE preferred" : "Preview only"}
-          </span>
+        )}
+        {video}
+        {manualLinks}
+      </>
+    );
+
+  if (tab === "tours")
+    return (
+      <>
+        <ReleaseWatch waiting={waiting} />
+        {tours.length > 0 ? (
+          <section className="studio-panel grid min-w-0 overflow-hidden md:grid-cols-[40%_1fr]">
+            {cover ? (
+              <MediaImage
+                item={{ url: cover, label: "Tour cover" }}
+                className="aspect-[16/10] h-full max-h-72 w-full object-cover"
+              />
+            ) : (
+              <div className="grid min-h-36 place-items-center bg-realtor-primary/5 text-realtor-primary">
+                <Box size={48} strokeWidth={1.4} />
+              </div>
+            )}
+            <div className="flex min-w-0 flex-col items-start justify-center gap-4 p-6">
+              <div>
+                <h2 className="text-xl font-semibold">Virtual tour</h2>
+                <p className="mt-1 text-sm text-realtor-muted">
+                  {tours.some((item) => item.label === "Unbranded tour")
+                    ? "Use the unbranded link when a listing service requires it."
+                    : "Open the tour to review it before delivery."}
+                </p>
+              </div>
+              <Links items={tours} />
+            </div>
+          </section>
+        ) : (
+          received && (
+            <p className="text-sm text-realtor-muted">
+              {kind === "photos"
+                ? "This iGUIDE package includes photos only."
+                : "No virtual tour was included."}
+            </p>
+          )
+        )}
+        {received ? (
+          <details className="border border-realtor-primary/15 bg-white px-4 py-2">
+            <summary className="cursor-pointer text-sm font-semibold">
+              Manage iGUIDE &amp; sync again
+            </summary>
+            <div className="py-3">{iGuide}</div>
+          </details>
+        ) : (
+          iGuide
+        )}
+        {manualLinks}
+      </>
+    );
+
+  if (tab === "plans")
+    return (
+      <>
+        <ReleaseWatch waiting={waiting} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">Floor plans</h2>
+          <Links items={pdfs} />
         </div>
-
-        {!hasIGuidePhotos ? (
-          <div className="mt-4 rounded-2xl border border-dashed border-realtor-primary/25 bg-white/60 p-5 text-center">
-            <p className="text-sm font-semibold text-realtor-text">
-              Manual JPG upload will appear here
-            </p>
-            <p className="mt-1 text-xs text-realtor-muted">
-              The planned manual/canonical JPG upload is not enabled in this preview. This card has no file selector and cannot send files to private Pixel storage.{autoenhanceEnabled ? " Autoenhance remains available under source connections." : ""}
-            </p>
-          </div>
-        ) : null}
-      </section>
-
-      </>}
-      {autoHDREnabled ? (
-      <section className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-realtor-primary">
-          Primary photo editor
-        </p>
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-realtor-text">AutoHDR</h2>
-            <p className="mt-1 max-w-2xl text-xs leading-relaxed text-realtor-muted">
-              AutoHDR is Pixel’s preferred editor, but booking uploads stay off until its presigned-upload contract, zero-credit test mode, private canonical storage, and review workflow are verified.
-            </p>
-          </div>
-          <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
-            Integration gated
-          </span>
-        </div>
-      </section>
-      ) : null}
-
-      <details className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-realtor-text">
-          Source connections and fallback
-        </summary>
-        <p className="mt-2 text-xs text-realtor-muted">
-          Connect or repair provider workflows only when the primary source needs attention.
-        </p>
-        <div className="mt-4 space-y-4">
-          {iGuide}
-          {autoenhanceEnabled ? (
-            <>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-realtor-muted">
-                Autoenhance fallback
+        {hasFloors ? (
+          <PlanGallery floors={floors} />
+        ) : (
+          !pdfs.length && (
+            <section className="studio-panel flex min-h-56 flex-col items-center justify-center gap-2 p-6 text-center">
+              <FileText size={32} className="text-realtor-primary" aria-hidden />
+              <p className="font-semibold">
+                {waiting && kind !== "photos" && kind !== "radix"
+                  ? "Waiting for iGUIDE"
+                  : "No floor plans yet"}
               </p>
-              {autoenhance}
-            </>
-          ) : null}
-        </div>
-      </details>
+              <p className="max-w-md text-sm text-realtor-muted">
+                {kind === "photos" || kind === "radix"
+                  ? "This package does not include floor plans."
+                  : received
+                    ? "This release did not include a floor plan. You can add a link below."
+                    : cancelled
+                      ? "This booking was cancelled."
+                      : "Available PDFs and floor images appear here when the linked iGUIDE is released."}
+              </p>
+              {setup}
+            </section>
+          )
+        )}
+        {manualLinks}
+      </>
+    );
 
-      <details className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-4">
-        <summary className="cursor-pointer text-sm font-semibold text-realtor-text">
-          Video and exceptional links
-        </summary>
-        <div className="mt-4 space-y-4">
-          {video}
-          {manualLinks}
+  return (
+    <>
+      <ReleaseWatch waiting={waiting} />
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">
+            {previewOnly
+              ? "Gallery preview"
+              : photos.length
+                ? photos.length + (photos.length === 1 ? " photo" : " photos")
+                : "Photos"}
+          </h2>
+          <p className="mt-1 text-sm text-realtor-muted">
+            {photos.length || incumbent.length
+              ? previewOnly || !photos.length
+                ? incumbent.length
+                  ? "Open a ZIP for the full iGUIDE gallery."
+                  : "Only a preview was supplied by iGUIDE."
+                : "From iGUIDE"
+              : waiting
+                ? "iGUIDE photos will appear here if included at release."
+                : received
+                  ? "No gallery was included in this release. Add your finished photos here."
+                  : "Add your finished photos or connect an iGUIDE gallery."}
+          </p>
         </div>
-      </details>
-    </div>
+        {incumbent.length ? (
+          <Links
+            items={incumbent.map((item) => ({
+              url: item.url,
+              label: item.slot === "photos_mls" ? "MLS ZIP" : "High-res ZIP",
+            }))}
+            download
+          />
+        ) : (
+          setup
+        )}
+      </div>
+      <Links items={photoLinks} />
+      <ListingGallery operator feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
+        <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
+      </ListingGallery>
+      {autoHDREnabled || autoenhanceEnabled ? (
+        <details className="border border-realtor-primary/15 bg-white px-4 py-2">
+          <summary className="cursor-pointer text-sm font-semibold">Photo editing tools</summary>
+          {autoHDREnabled ? (
+            <p className="mb-3 text-sm text-realtor-muted">
+              AutoHDR uploads are unavailable for this booking.
+            </p>
+          ) : null}
+          {autoenhanceEnabled ? <div className="py-3">{autoenhance}</div> : null}
+        </details>
+      ) : null}
+      {manualLinks}
+    </>
   );
 }

@@ -8,7 +8,7 @@ import {packageRpc,ResumeBudgetExhausted} from './package-runtime.ts';
 import {finalsExecutionAllowed} from './production-config.ts';
 import {verifyChunkIndex,type PackageChunkIndex} from './chunk-index.ts';
 export type ResumeIdentity=FinalsIdentity & {sessionHash:string};
-export type ResumeDependencies={env:Readonly<Record<string,string|undefined>>;authorize(request:Request,bookingId:string,signal:AbortSignal):Promise<ResumeIdentity|null>;runtime(identity:FinalsIdentity):Promise<FinalsRuntime|null>};
+export type ResumeDependencies={env:Readonly<Record<string,string|undefined>>;authorize(request:Request,bookingId:string,signal:AbortSignal):Promise<ResumeIdentity|null>;runtime(identity:FinalsIdentity):Promise<FinalsRuntime|null>;sameOrigin?(request:Request):Promise<boolean>};
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function id(v:unknown):string{if(typeof v!=='string'||!UUID.test(v))throw Error('input');return v;}
@@ -41,7 +41,7 @@ export function createResumeHandler(deps:ResumeDependencies){return async(reques
    return json(dto(await rpc('photo_finals_transfer_status',{...args(identity),p_transfer:id(q.get('transferId'))}),identity));
   }
   if(request.method!=='POST')return json({error:'method'},405);
-  if(request.headers.get('origin')!==new URL(request.url).origin)return json({error:'origin'},403);
+  if(deps.sameOrigin?!await clock.wait(()=>deps.sameOrigin!(request)):request.headers.get('origin')!==new URL(request.url).origin)return json({error:'origin'},403);
   const body=await clock.wait(()=>boundedFinalsJson(request));
   if(body.op==='resume'&&Object.keys(body).sort().join(',')==='op,transferId')return json(dto(await rpc('photo_finals_transfer_resume',{...args(identity),p_transfer:id(body.transferId)}),identity));
   if(body.op==='begin'&&Object.keys(body).sort().join(',')==='op,packageType'){

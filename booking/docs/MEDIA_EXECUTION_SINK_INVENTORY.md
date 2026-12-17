@@ -179,3 +179,28 @@ This inventory is a discovery artifact. It changes no runtime behavior and delet
 ## Catalog sample resumable upload boundary
 
 `lib/booking/catalog-upload-policy.ts` reads at most the first and last 64 KiB of an admin-selected browser file to identify a reselected upload. This is a resume fingerprint, not a full-file integrity assertion. No filename or upload capability is persisted in browser storage. `CatalogVideoUploader.tsx` sends bounded 10 MiB chunks directly to the existing Stream connection; the server reserves at most 1 GB, 600 seconds and six hours using tenant-scoped service-only claims. No customer deliverable storage, paid plan, historical data or photo-final processing gate is changed. **Retain and harden.**
+
+### Booking-linked iGUIDE scan transfer
+
+| Surface | Access | Data and effects |
+| --- | --- | --- |
+| `app/admin/bookings/[id]/IGuideScan.tsx` and `lib/integrations/iguide/stitch-file.ts` | Admin booking, optional scan controls | Check a local TAR header and upload only to signed iGUIDE S3 parts. No client-supplied target or processed tour ID is trusted. |
+| `app/api/admin/iguide/scan/[bookingId]/route.ts` and `lib/integrations/iguide/stitch.ts` | Same-origin, verified organization admin, exact booking-created job | An encrypted transfer record on the existing job covers a pending upload. Compare the current job revision before discarding or submitting. Submission requires confirmation and can incur fees. |
+| `lib/integrations/iguide/stitch-storage.ts` | iGUIDE work order permit | Starts one multipart transfer, signs numbered parts and validates sizes from the storage service. Discard aborts only that incomplete transfer. Never deletes a completed scan. |
+| `app/admin/bookings/[id]/IGuideSetup.tsx` and `lib/integrations/iguide/setup.ts` | Private booking setup, review and confirmation | Allowlisted package, view, access and contact parameters. Direct reports and Portal presets start off. Never accepts client-defined webhooks or paid extras. |
+| `lib/integrations/iguide/portal-client.ts` | Operator team and branding lookup | Restrict banner queries to this provider organization. The create action validates the selected banner again. |
+| `app/admin/bookings/[id]/MediaWorkflow.tsx`, `ListingGallery.tsx` and `lib/booking/listing-media.ts` | Authenticated admin booking | Show current, ready media and the existing private JPEG workflow. Preview provider images without a referrer. Visible, waiting media tabs refresh booking data only. |
+| `lib/integrations/iguide/sync.ts` and `lib/booking/delivery-links.ts` | Verified release or authorized sync | Keep supplied floor formats and gallery links scoped to one property, booking, alias and Portal ID. Separate gallery photos from cover previews. Use confirmed formats for new release links. |
+| `app/api/iguide/download/route.ts` | Authorized listing reader | Refresh a private floor JPEG only for the matching alias, unit and floor path. The browser receives the existing bounded, private response. |
+| `lib/media/proof.ts`, `app/api/listing-proof/[bookingId]/route.ts` and `app/api/iguide/download/route.ts` | Signed-in owner or studio admin, live booking and provider media | Resolve the gallery by index on the server. Restrict new remote reads to HTTPS iGUIDE hosts without redirects, check bytes and dimensions, strip metadata, resize to 960 px and watermark previews. Never fall back to source files on a processing error. |
+| `lib/media/photo-selection.ts` | Offline sample only | Assemble embedded sample JPEGs in order with a limit of 50 files and 96 MiB. Reject invalid lengths, redirects, denied responses and unsafe names. Save one local ZIP with descriptive names for edits. |
+| `lib/media/photo-studio/gallery-scope.ts`, `gallery-copy.mjs` and `app/api/portal/photo-studio/[propertyId]/copies/route.ts` | Only the pilot photographer can sign and approve copies | Bind receipts to actor, session, organization, booking, property, release, source, disclosure and bytes. Keep approved deliveries separate from legacy private edits. Recheck current gallery membership on every read. |
+| `app/api/portal/photo-studio/[propertyId]/requests/route.ts` | Opted-in listing owner and studio | Store only preset names and current source IDs. A request never calls the image provider or initiates payment. |
+
+## Shared gallery layout
+
+The signed-in booking owner and organization administrators share presentation settings through `app/api/bookings/[bookingId]/photo-layout/route.ts`. The route verifies the current booking and restricts saves to its active photos. It stores ordered identifiers and visibility flags. iGUIDE credentials, URLs, image bytes and upload permissions stay outside the layout table. The route cannot initiate delivery, publication, payment, provider edits or deletion. The photographer’s stored packages remain unchanged.
+
+### Numbered realtor downloads
+
+The authenticated booking owner or studio preview can request the visible files from `app/api/photo-finals/[bookingId]/route.ts` or `app/api/bookings/[bookingId]/iguide-photos/route.ts`. The latter and older iGUIDE ZIP links use `lib/booking/iguide-download.ts` to fetch current provider images with a strict HTTPS host check, blocked redirects, timeouts, bounded reads, type checks and decoded pixel limits. `lib/booking/download-layout.ts` scopes the saved layout by organization, booking, owner, property and release. `lib/booking/finals-download.ts`, `lib/media/finals/gallery-export.ts` and `lib/media/gallery-download.ts` project only approved visible objects into numbered, private attachments with bounded ZIP records. No package, original, layout or image is written. Saved layouts and edits block resumable access to the original archive.

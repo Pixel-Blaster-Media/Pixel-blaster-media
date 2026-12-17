@@ -13,10 +13,14 @@ import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 
 interface IGuideBookingRow {
+  realtor_media_access: string;
+  owner_id: string;
+  status: string;
   id: string;
   organization_id: string;
   iguide_id: string | null;
@@ -46,7 +50,7 @@ export async function GET(req: NextRequest) {
   const supabase = await getServerSupabase();
   const { data: booking, error: bookingError } = await supabase
     .from("bookings")
-    .select("id, organization_id, iguide_id, iguide_portal_id")
+    .select("id, organization_id, iguide_id, iguide_portal_id, realtor_media_access, owner_id, status")
     .eq("organization_id", user.organizationId)
     .eq("iguide_id", alias)
     .maybeSingle<IGuideBookingRow>();
@@ -57,6 +61,24 @@ export async function GET(req: NextRequest) {
   }
   if (!booking) {
     return new NextResponse("This file is not part of your listing.", { status: 403 });
+  }
+
+  if (user.role !== "admin" && (booking.status === "cancelled" || booking.owner_id !== user.userId))
+    return new NextResponse("File unavailable.", { status: 403 });
+  const proof = req.nextUrl.searchParams.get("preview") === "1" || (user.role !== "admin" && booking.realtor_media_access !== "download");
+  if (proof && !/^\/[a-z0-9_-]+\/doc\/floor_(?:imperial|metric)[a-z0-9_-]*\.jpe?g$/i.test(safeUrl.pathname))
+    return new NextResponse("Preview access only.", { status: 403 });
+
+  if ((user.role !== "admin" || req.nextUrl.searchParams.get("arranged") === "1") && /\.zip$/i.test(safeUrl.pathname)) {
+    if (!isIGuidePhotoZipUrl(safeUrl.toString())) return new NextResponse("Unavailable ZIP.", { status: 404 });
+    try {
+      const { downloadIGuidePhotos } = await import("@/lib/booking/iguide-download");
+      const size = isIGuidePhotoZipUrl(safeUrl.toString(), "mls") ? "mls" : "gallery";
+      const arranged = await downloadIGuidePhotos(user, booking.id, new URLSearchParams({size}), req.signal, safeUrl);
+      if (arranged) return arranged;
+    } catch {
+      return new NextResponse("Could not confirm this gallery.", { status: 503 });
+    }
   }
 
   let downloadUrl = safeUrl;
@@ -89,6 +111,19 @@ export async function GET(req: NextRequest) {
     return new NextResponse("File unavailable. Ask the photographer to sync iGUIDE again.", {
       status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
     });
+  }
+
+  if (upstream.headers.get("content-type") === "application/zip" && !/\.zip$/i.test(safeUrl.pathname)) {
+    await upstream.body.cancel();
+    return new NextResponse("File unavailable.", { status: 404 });
+  }
+  if (proof) {
+    try {
+      const { proofResponse } = await import("@/lib/media/proof");
+      return await proofResponse(upstream);
+    } catch {
+      return new NextResponse("Preview unavailable.", {status:502});
+    }
   }
 
   return new NextResponse(upstream.body, {
@@ -157,7 +192,7 @@ async function refreshIGuideDownloadUrl(
   }
 
   const parsed = candidate ? parseSafeIGuideDownloadUrl(candidate) : null;
-  if (!parsed) return null;
+  if (!parsed || parseIGuideAlias(parsed.toString()) !== booking.iguide_id) return null;
   if (
     accessToken &&
     isPrivateIGuideDocument(parsed) &&
@@ -181,13 +216,23 @@ function pickPreferredMedia(
 
 function matchingAssetUrl(requestedUrl: URL, media: IGuideMediaUrls): string | null {
   if (isIGuidePhotoZipUrl(requestedUrl.toString(), "mls")) {
-    return media.galleryMlsZip ?? media.galleryLowResZip ?? media.galleryLowRes ?? null;
+    return media.galleryLowResZip ?? media.galleryLowRes ?? media.galleryMlsZip ?? null;
   }
   if (isIGuidePhotoZipUrl(requestedUrl.toString(), "high_res")) {
     return media.galleryZip ?? null;
   }
 
   const pathname = requestedUrl.pathname.toLowerCase();
+  if (/\/floor_(?:metric|imperial).*\.jpe?g$/.test(pathname)) {
+    for (const floors of [media.jpgImperial, media.jpgMetric]) {
+      if (!Array.isArray(floors)) continue;
+      for (const floor of floors) {
+        const candidate = floor?.url && parseSafeIGuideDownloadUrl(floor.url);
+        if (candidate && candidate.pathname === requestedUrl.pathname) return candidate.toString();
+      }
+    }
+    return null;
+  }
   if (pathname.includes("floorplan_imperial")) return media.pdfImperial ?? null;
   if (pathname.includes("floorplan_metric")) return media.pdfMetric ?? null;
   return null;

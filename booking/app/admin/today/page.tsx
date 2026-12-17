@@ -1,3 +1,4 @@
+import DeliverySummary from "../delivery/DeliverySummary";
 import Link from "next/link";
 import type { Metadata } from "next";
 
@@ -19,8 +20,6 @@ import { Suspense, type ReactNode } from "react";
 import { loadShootWeather, type ShootWeather } from "./weather";
 import type {
   BookingStatus,
-  DeliverableSource,
-  DeliverableType,
   Json,
 } from "@/lib/supabase/database.types";
 import AdminPageHeading from "../AdminPageHeading";
@@ -66,15 +65,6 @@ interface BookingRow {
   } | null;
 }
 
-interface DeliverableRow {
-  booking_id: string;
-  type: DeliverableType;
-  source: DeliverableSource;
-  ready_at: string | null;
-  metadata: { status?: string } | null;
-}
-
-
 export default async function AdminTodayPage() {
   const todayKey = localDateKey(new Date());
   const start = businessDateTimeLocalToUtc(`${todayKey}T00:00`);
@@ -108,21 +98,10 @@ export default async function AdminTodayPage() {
   }
 
   const bookingIds = (bookings ?? []).map((booking) => booking.id);
-  const [privateNotesByBooking, { data: deliverables }, preferences] = await Promise.all([
+  const [privateNotesByBooking, preferences] = await Promise.all([
     loadBookingInternalNotes({ organizationId: admin.organizationId, actorId: admin.userId, bookingIds }),
-    bookingIds.length > 0
-      ? supabase.from("deliverables").select("booking_id, type, source, ready_at, metadata").in("booking_id", bookingIds).returns<DeliverableRow[]>()
-      : Promise.resolve({ data: [] as DeliverableRow[] }),
     loadTodayCommandPreferences(admin.organizationId),
   ]);
-
-  const deliverablesByBooking = new Map<string, DeliverableRow[]>();
-  for (const deliverable of deliverables ?? []) {
-    deliverablesByBooking.set(deliverable.booking_id, [
-      ...(deliverablesByBooking.get(deliverable.booking_id) ?? []),
-      deliverable,
-    ]);
-  }
 
   const offlineTodayData: OfflineTodayData = {
     dateLabel: formatFullDate(start),
@@ -146,6 +125,7 @@ export default async function AdminTodayPage() {
         title="A clear view of your day."
         meta={`${(bookings ?? []).length} shoot${(bookings ?? []).length === 1 ? "" : "s"}`}
       />
+      <Link href="/admin/delivery" className="studio-secondary text-sm">Review all deliveries →</Link>
       <dl className="studio-stats" aria-label="Today’s schedule summary">
         <div><dt>Today’s shoots</dt><dd>{(bookings ?? []).length}</dd></div>
         <div><dt>Confirmed today</dt><dd>{(bookings ?? []).filter(b => b.status === "confirmed").length}</dd></div>
@@ -167,7 +147,7 @@ export default async function AdminTodayPage() {
                   revision: 0,
                 }
               }
-              deliverables={deliverablesByBooking.get(booking.id) ?? []}
+              org={admin.organizationId}
               preferences={preferences}
               defaultOpen={bookings.length <= 2}
               weather={<Suspense fallback={<WeatherPlaceholder />}><DeferredShootWeather booking={booking} organizationId={admin.organizationId} /></Suspense>}
@@ -265,7 +245,7 @@ function ShootCard({
   booking,
   draftScope,
   privateShootNotes,
-  deliverables,
+  org,
   preferences,
   defaultOpen,
   weather,
@@ -273,7 +253,7 @@ function ShootCard({
   booking: BookingRow;
   draftScope: string;
   privateShootNotes: InternalShootNotesSnapshot;
-  deliverables: DeliverableRow[];
+  org:string;
   preferences: TodayCommandPreferences;
   defaultOpen: boolean;
   weather: ReactNode;
@@ -299,8 +279,7 @@ function ShootCard({
     ...booking.services.map(labelForService),
     ...booking.add_ons.map(labelForAddOn),
   ];
-  const taskState = taskStates(booking, deliverables);
-  const briefItems = shootBriefItems(booking, taskState, preferences);
+  const briefItems = shootBriefItems(booking, preferences);
   const agentMemory = summarizeRealtorAIMemory(
     parseRealtorAIMemory(profile?.ai_memory),
   );
@@ -431,16 +410,9 @@ function ShootCard({
         <p className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
           Delivery checklist
         </p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {taskState.map((task) => (
-            <span
-              key={task.label}
-              className={`rounded-full border px-2 py-1 text-[11px] ${task.className}`}
-            >
-              {task.label}
-            </span>
-          ))}
-        </div>
+        <Suspense fallback={<p className="text-sm">Checking the order…</p>}>
+          <DeliverySummary org={org} actor={draftScope} id={booking.id} compact/>
+        </Suspense>
       </div>
       ) : null}
 
@@ -562,62 +534,6 @@ function shortWeatherLabel(code: number): string {
   return "weather";
 }
 
-function taskStates(
-  booking: BookingRow,
-  deliverables: DeliverableRow[],
-): Array<{ label: string; className: string; state: "done" | "pending" | "todo" }> {
-  const hasPhotosReady = deliverables.some(
-    (d) => d.source !== "fotello" && d.type === "photo_gallery" && d.ready_at,
-  );
-  const hasPhotosPending = deliverables.some(
-    (d) => d.source !== "fotello" && d.type === "photo_gallery" && !d.ready_at,
-  );
-  const hasIGuideReady = deliverables.some(
-    (d) => d.source === "iguide" && d.type === "virtual_tour" && d.ready_at,
-  );
-  const hasFloorPlanReady = deliverables.some(
-    (d) => d.type === "floor_plan" && d.ready_at,
-  );
-  const hasVideoReady = deliverables.some(
-    (d) => (d.type === "video" || d.type === "aerial") && d.ready_at,
-  );
-
-  return [
-    chip(
-      hasPhotosReady
-        ? "Photos ready"
-        : hasPhotosPending
-          ? "Photos pending"
-          : "Photos not linked",
-      hasPhotosReady ? "done" : hasPhotosPending ? "pending" : "todo",
-    ),
-    chip(
-      hasIGuideReady
-        ? "iGUIDE ready"
-        : booking.iguide_id || booking.iguide_portal_id
-          ? "iGUIDE linked"
-          : "iGUIDE not linked",
-      hasIGuideReady
-        ? "done"
-        : booking.iguide_id || booking.iguide_portal_id
-          ? "pending"
-          : "todo",
-    ),
-    chip(hasFloorPlanReady ? "Floor plan ready" : "Floor plan pending", hasFloorPlanReady ? "done" : "todo"),
-    chip(hasVideoReady ? "Video ready" : "Video pending", hasVideoReady ? "done" : "todo"),
-  ];
-}
-
-function chip(label: string, state: "done" | "pending" | "todo") {
-  const className =
-    state === "done"
-      ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-      : state === "pending"
-        ? "border-amber-300 bg-amber-50 text-amber-800"
-        : "border-realtor-primary/15 bg-white/65 text-realtor-muted";
-  return { label, className, state };
-}
-
 function timedBookings(bookings: BookingRow[]): BookingRow[] {
   return bookings
     .filter((booking) => booking.scheduled_at)
@@ -669,7 +585,6 @@ function fullAddress(booking: BookingRow): string {
 
 function shootBriefItems(
   booking: BookingRow,
-  tasks: Array<{ label: string; state: "done" | "pending" | "todo" }>,
   preferences: TodayCommandPreferences,
 ): string[] {
   const items: string[] = [];
@@ -698,12 +613,6 @@ function shootBriefItems(
   }
   if (serviceText.includes("video") || serviceText.includes("reel")) {
     items.push("Video/social: grab vertical hero clips, exterior movement, and one clean intro/outro option.");
-  }
-  if (
-    preferences.showDeliverables &&
-    tasks.some((task) => task.state === "todo")
-  ) {
-    items.push("Delivery prep: media links are not complete yet, so double-check upload/sync after the shoot.");
   }
   if (
     preferences.showAgentMemory &&

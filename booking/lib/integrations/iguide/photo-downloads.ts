@@ -9,11 +9,14 @@ export function isIGuidePhotoZipUrl(
     const parsed = new URL(rawUrl);
     const pathname = parsed.pathname.toLowerCase();
     const isYourIGuide =
-      parsed.hostname === "youriguide.com" ||
-      parsed.hostname.endsWith(".youriguide.com");
+      parsed.hostname === "youriguide.com" || parsed.hostname.endsWith(".youriguide.com");
 
     return (
       parsed.protocol === "https:" &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.port &&
+      !parsed.hash &&
       isYourIGuide &&
       pathname.includes("/doc/") &&
       matchesIGuidePhotoZipPath(pathname, kind)
@@ -23,15 +26,12 @@ export function isIGuidePhotoZipUrl(
   }
 }
 
-function matchesIGuidePhotoZipPath(
-  pathname: string,
-  kind?: IGuidePhotoZipKind,
-): boolean {
+function matchesIGuidePhotoZipPath(pathname: string, kind?: IGuidePhotoZipKind): boolean {
   if (kind === "mls") {
-    return /\/gallery-low-res(?:_[a-z]{2})?\.zip$/.test(pathname);
+    return /\/gallery-(?:low-res|mls)(?:_[a-z]{2})?\.zip$/.test(pathname);
   }
   if (kind === "high_res") {
     return /\/gallery(?:_[a-z]{2})?\.zip$/.test(pathname);
   }
-  return /\/gallery(?:-low-res)?(?:_[a-z]{2})?\.zip$/.test(pathname);
+  return /\/gallery(?:-low-res|-mls)?(?:_[a-z]{2})?\.zip$/.test(pathname);
 }

@@ -12,7 +12,6 @@ import {
 } from "./client";
 import {
   iguideEmbedHtml,
-  iguideFloorplanPdfUrl,
   iguideUnbrandedUrl,
   iguideViewerUrl,
   parseIGuideAlias,
@@ -48,6 +47,7 @@ export interface SyncIGuideResult {
 }
 
 interface BookingTarget {
+  status?: string;
   id: string;
   organization_id?: string | null;
   property_id: string;
@@ -190,7 +190,8 @@ export async function syncIGuideFromReadyEvent(
     };
   }
 
-  // Backfill portal id / alias onto the booking row when we learn them.
+  // Recheck the association after ownership verification and event storage.
+  // A cancelled shoot or a changed link must never be restored by a late callback.
   const updates: BookingUpdate = {};
   if (portalId && booking.iguide_portal_id !== portalId) {
     updates.iguide_portal_id = portalId;
@@ -198,20 +199,37 @@ export async function syncIGuideFromReadyEvent(
   if (alias && booking.iguide_id !== alias) {
     updates.iguide_id = alias;
   }
-  if (Object.keys(updates).length > 0) {
-    const { error } = await supabase
-      .from("bookings")
-      .update(updates)
-      .eq("id", booking.id)
-      .eq("organization_id", organizationId);
-    if (error) {
-      console.warn(
-        `[iguide.sync] Failed to backfill ids on booking ${booking.id}: ${error.message}`,
-      );
-    }
+  const table = supabase.from("bookings");
+  const check = (
+    Object.keys(updates).length ? table.update(updates).select("id") : table.select("id")
+  )
+    .eq("id", booking.id)
+    .eq("organization_id", organizationId)
+    .eq("property_id", booking.property_id)
+    .neq("status", "cancelled");
+  if (booking.iguide_portal_id) check.eq("iguide_portal_id", booking.iguide_portal_id);
+  else check.is("iguide_portal_id", null);
+  if (booking.iguide_id) check.eq("iguide_id", booking.iguide_id);
+  else check.is("iguide_id", null);
+  const { data: valid, error: checkError } = await check.maybeSingle();
+  if (checkError || !valid) {
+    return {
+      ok: false,
+      upserts: 0,
+      error: "The booking or its iGUIDE link changed during release. Check the current booking.",
+      portalId,
+    };
   }
 
-  const rows = buildDeliverableRowsFromReady(booking, alias, event);
+  const rows = buildDeliverableRowsFromMedia({
+    bookingId: booking.id,
+    propertyId: booking.property_id,
+    alias,
+    portalId,
+    media: pickPreferredLanguage(event.urls?.mediaUrls),
+    photoUrls: [],
+    event,
+  });
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
 
@@ -219,46 +237,33 @@ export async function syncIGuideFromReadyEvent(
     organizationId,
   });
 
-  // The ready webhook can be thinner than the authenticated asset-urls
-  // response for photo ZIPs. Once we know the immutable Portal ID, do one
-  // immediate Portal API refresh so the delivery page gets MLS/high-res photo
-  // downloads without relying on a second manual sync.
-  if (portalId && (await hasPortalCredentials({ organizationId }))) {
-    const assetRes = await getAssetUrls(portalId, { organizationId });
-    if (assetRes.ok && assetRes.data) {
-      const enriched = await persistFromAssetUrls({
-        booking: {
-          ...booking,
-          organization_id: organizationId,
-          iguide_id: alias,
-          iguide_portal_id: portalId,
-        },
-        organizationId,
-        portalId,
-        fallbackAlias: alias,
-        data: assetRes.data,
-      });
-      if (enriched.ok) {
-        return {
-          ok: true,
-          upserts: Math.max(upserts, enriched.upserts),
-          address: event.property?.fullAddress,
-          portalId,
-        };
-      }
-      console.warn(
-        `[iguide.sync] Ready-event asset enrichment failed for ${portalId}: ${enriched.error}`,
-      );
-    } else {
-      console.warn(
-        `[iguide.sync] Ready-event asset-urls refresh failed for ${portalId}: ${assetRes.error}`,
-      );
-    }
+  // A provider refresh can add ZIPs or individual gallery images. The
+  // verified ready event remains useful even if either read is unavailable.
+  const assets = await hasPortalCredentials({ organizationId })
+    ? await getAssetUrls(portalId, { organizationId })
+    : null;
+  const enriched = await persistFromAssetUrls({
+    booking: {
+      ...booking,
+      organization_id: organizationId,
+      iguide_id: alias,
+      iguide_portal_id: portalId,
+    },
+    organizationId,
+    portalId,
+    fallbackAlias: alias,
+    data: assets?.ok && assets.data ? assets.data : { languages: event.urls?.mediaUrls },
+    event,
+  });
+  if (!enriched.ok) {
+    console.warn(
+      `[iguide.sync] Ready-event asset enrichment failed for ${portalId}: ${enriched.error}`,
+    );
   }
 
   return {
     ok: true,
-    upserts,
+    upserts: Math.max(upserts, enriched.upserts),
     address: event.property?.fullAddress,
     portalId,
   };
@@ -274,7 +279,9 @@ async function persistFromAssetUrls({
   portalId,
   fallbackAlias,
   data,
+  event,
 }: {
+  event?: IGuideReadyEvent;
   booking: BookingTarget;
   organizationId: string;
   portalId: string;
@@ -283,6 +290,9 @@ async function persistFromAssetUrls({
 }): Promise<SyncIGuideResult> {
   const media = pickPreferredLanguage(data.languages);
   const alias = deriveAliasFromMedia(media) ?? fallbackAlias;
+  if (event && alias !== fallbackAlias) {
+    return {ok: false, upserts: 0, portalId, error: "The asset URLs belong to another tour."};
+  }
   if (!alias) {
     return {
       ok: false,
@@ -297,6 +307,9 @@ async function persistFromAssetUrls({
       .from("bookings")
       .update({ iguide_id: alias })
       .eq("id", booking.id)
+      .eq("property_id", booking.property_id)
+      .eq("iguide_portal_id", portalId)
+      .neq("status", "cancelled")
       .eq("organization_id", organizationId);
     if (error) {
       console.warn(
@@ -310,8 +323,26 @@ async function persistFromAssetUrls({
     alias,
     portalId,
     media,
+    event,
     photoUrls: await fetchRESOPhotoUrls(alias),
   });
+  const { data: stillLinked, error: linkError } = await getServiceSupabase()
+    .from("bookings")
+    .select("id")
+    .eq("id", booking.id)
+    .eq("organization_id", organizationId)
+    .eq("property_id", booking.property_id)
+    .eq("iguide_portal_id", portalId)
+    .eq("iguide_id", alias)
+    .neq("status", "cancelled")
+    .maybeSingle();
+  if (linkError || !stillLinked)
+    return {
+      ok: false,
+      upserts: 0,
+      error: "The iGUIDE booking changed while loading media.",
+      portalId,
+    };
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
   return { ok: true, upserts, portalId };
@@ -337,6 +368,8 @@ function deriveAliasFromMedia(media: IGuideMediaUrls): string | null {
     media.embedImage,
     media.galleryZip,
     media.galleryLowResZip,
+    media.galleryLowRes,
+    media.galleryMlsZip,
     media.offlineZip,
     media.sphereZip,
     media.svgZip,
@@ -352,6 +385,8 @@ function deriveAliasFromMedia(media: IGuideMediaUrls): string | null {
   return null;
 }
 
+// Use one representation for the ready webhook and the authenticated refresh.
+// A cover is a preview, never evidence of a complete photo set.
 function buildDeliverableRowsFromMedia({
   bookingId,
   propertyId,
@@ -359,6 +394,7 @@ function buildDeliverableRowsFromMedia({
   portalId,
   media,
   photoUrls,
+  event,
 }: {
   bookingId: string;
   propertyId: string;
@@ -366,162 +402,101 @@ function buildDeliverableRowsFromMedia({
   portalId: string;
   media: IGuideMediaUrls;
   photoUrls: string[];
+  event?: IGuideReadyEvent;
 }): DeliverableInsert[] {
-  const now = new Date().toISOString();
-  const galleryPhotoUrls = uniqueStrings([
-    ...photoUrls,
-    media.galleryFrontImage,
-    media.embedImage,
-  ]);
-  const photoDownloads = photoDownloadUrlsFromMedia(media);
-
-  const tourRow: DeliverableInsert = {
+  const fromTour = (url?: string) => {
+    const safe = safeIGuideUrl(url);
+    return safe && parseIGuideAlias(safe) === alias ? safe : null;
+  };
+  const branded = fromTour(event?.urls?.publicUrl) ?? iguideViewerUrl(alias);
+  const unbranded = fromTour(event?.urls?.unbrandedUrl) ?? iguideUnbrandedUrl(alias);
+  const previews = uniqueStrings([fromTour(media.galleryFrontImage), fromTour(media.embedImage)]);
+  const downloads = photoDownloadUrlsFromMedia(media, event?.authtoken);
+  const mls = fromTour(downloads.mls ?? undefined);
+  const highRes = fromTour(downloads.highRes ?? undefined);
+  const kind =
+    typeof event?.billingInfo?.iguideType === "string"
+      ? event.billingInfo.iguideType.toLowerCase()
+      : null;
+  const metadata = { portal_id: portalId, alias, iguide_type: kind, asset_manifest: "1" };
+  const common = {
     booking_id: bookingId,
     property_id: propertyId,
-    type: "virtual_tour",
-    source: "iguide",
-    external_id: `${bookingId}:iguide-tour`,
-    url: iguideViewerUrl(alias),
-    embed_html: iguideEmbedHtml(alias),
-    thumbnail_url: media.galleryFrontImage ?? media.embedImage ?? null,
-    metadata: {
-      portal_id: portalId,
-      alias,
-      branded_url: iguideViewerUrl(alias),
-      unbranded_url: iguideUnbrandedUrl(alias),
-    },
-    ready_at: now,
+    source: "iguide" as const,
+    ready_at: new Date().toISOString(),
+    thumbnail_url: previews[0] ?? photoUrls[0] ?? null,
   };
-
-  const floorPlanUrl = media.pdfImperial ?? media.pdfMetric ?? iguideFloorplanPdfUrl(alias);
-  const floorPlanRow: DeliverableInsert = {
-    booking_id: bookingId,
-    property_id: propertyId,
-    type: "floor_plan",
-    source: "iguide",
-    external_id: `${bookingId}:iguide-floorplan`,
-    url: floorPlanUrl,
-    thumbnail_url: media.galleryFrontImage ?? null,
-    metadata: {
-      portal_id: portalId,
-      alias,
-      pdf_imperial: media.pdfImperial ?? null,
-      pdf_metric: media.pdfMetric ?? null,
-    },
-    ready_at: now,
-  };
-
-  const rows: DeliverableInsert[] = [tourRow, floorPlanRow];
-  if (galleryPhotoUrls.length > 0 || photoDownloads.mls || photoDownloads.highRes) {
+  const rows: DeliverableInsert[] = [];
+  if (kind !== "photos")
     rows.push({
-      booking_id: bookingId,
-      property_id: propertyId,
-      type: "photo_gallery",
-      source: "iguide",
-      external_id: `${bookingId}:iguide-photos`,
-      url: galleryPhotoUrls[0] ?? photoDownloads.mls ?? photoDownloads.highRes ?? iguideViewerUrl(alias),
-      thumbnail_url: galleryPhotoUrls[0] ?? media.galleryFrontImage ?? media.embedImage ?? null,
+      ...common,
+      type: "virtual_tour",
+      external_id: bookingId + ":iguide-tour",
+      url: branded,
+      embed_html: iguideEmbedHtml(alias),
       metadata: {
-        portal_id: portalId,
-        alias,
-        delivery_label: "iGUIDE photo gallery",
-        image_urls: galleryPhotoUrls,
-        mls_photo_zip_url: photoDownloads.mls ?? null,
-        high_res_photo_zip_url: photoDownloads.highRes ?? null,
+        ...metadata,
+        branded_url: branded,
+        unbranded_url: unbranded,
+        ...(event
+          ? {
+              embed_url: fromTour(event.urls?.embeddedUrl),
+              addons: event.billingInfo?.addons ?? [],
+              billable_area_sqft: event.billingInfo?.billableAreaSqFeet ?? null,
+              billable_area_sqm: event.billingInfo?.billableAreaSqMeters ?? null,
+              address: event.property?.fullAddress ?? null,
+            }
+          : {}),
       },
-      ready_at: now,
     });
-  }
 
-  return rows;
-}
-
-// ---------------------------------------------------------------------------
-// Internal: webhook-payload path (ready event)
-// ---------------------------------------------------------------------------
-
-function buildDeliverableRowsFromReady(
-  booking: BookingTarget,
-  alias: string,
-  event: IGuideReadyEvent,
-): DeliverableInsert[] {
-  const now = new Date().toISOString();
-  const media = pickPreferredLanguage(event.urls?.mediaUrls);
-  const portalId = event.iguideId;
-
-  const publicUrl = safeIGuideUrl(event.urls?.publicUrl) ?? iguideViewerUrl(alias);
-  const unbrandedUrl =
-    safeIGuideUrl(event.urls?.unbrandedUrl) ?? iguideUnbrandedUrl(alias);
-  const embedUrl = safeIGuideUrl(event.urls?.embeddedUrl);
-  const thumbnail = media.galleryFrontImage ?? media.embedImage ?? null;
-  const galleryPhotoUrls = uniqueStrings([media.galleryFrontImage, media.embedImage]);
-  const photoDownloads = photoDownloadUrlsFromMedia(media, event.authtoken);
-
-  const tourRow: DeliverableInsert = {
-    booking_id: booking.id,
-    property_id: booking.property_id,
-    type: "virtual_tour",
-    source: "iguide",
-    external_id: `${booking.id}:iguide-tour`,
-    url: publicUrl,
-    embed_html: iguideEmbedHtml(alias),
-    thumbnail_url: thumbnail,
-    metadata: {
-      portal_id: portalId,
-      alias,
-      branded_url: publicUrl,
-      unbranded_url: unbrandedUrl,
-      embed_url: embedUrl,
-      iguide_type: event.billingInfo?.iguideType ?? null,
-      addons: event.billingInfo?.addons ?? [],
-      billable_area_sqft: event.billingInfo?.billableAreaSqFeet ?? null,
-      billable_area_sqm: event.billingInfo?.billableAreaSqMeters ?? null,
-      address: event.property?.fullAddress ?? null,
-    },
-    ready_at: now,
-  };
-
-  const floorPlanUrl =
-    media.pdfImperial ?? media.pdfMetric ?? iguideFloorplanPdfUrl(alias);
-  const floorPlanRow: DeliverableInsert = {
-    booking_id: booking.id,
-    property_id: booking.property_id,
-    type: "floor_plan",
-    source: "iguide",
-    external_id: `${booking.id}:iguide-floorplan`,
-    url: floorPlanUrl,
-    thumbnail_url: thumbnail,
-    metadata: {
-      portal_id: portalId,
-      alias,
-      pdf_imperial: media.pdfImperial ?? null,
-      pdf_metric: media.pdfMetric ?? null,
-    },
-    ready_at: now,
-  };
-
-  const rows: DeliverableInsert[] = [tourRow, floorPlanRow];
-  if (galleryPhotoUrls.length > 0 || photoDownloads.mls || photoDownloads.highRes) {
+  const floorImages = (items: IGuideMediaUrls["jpgImperial"]) =>
+    (items ?? [])
+      .filter((item) => fromTour(item.url))
+      .map((item) => {
+        // Private JPGs use the signed-in download proxy, which obtains a fresh token.
+        const url = new URL(item.url);
+        return { id: item.id, floorName: item.floorName, url: url.origin + url.pathname };
+      });
+  const imperial = floorImages(media.jpgImperial);
+  const metric = floorImages(media.jpgMetric);
+  const feet = fromTour(media.pdfImperial);
+  const metres = fromTour(media.pdfMetric);
+  const plan = feet ?? metres ?? imperial[0]?.url ?? metric[0]?.url;
+  if (kind !== "photos" && kind !== "radix" && plan)
     rows.push({
-      booking_id: booking.id,
-      property_id: booking.property_id,
-      type: "photo_gallery",
-      source: "iguide",
-      external_id: `${booking.id}:iguide-photos`,
-      url: galleryPhotoUrls[0] ?? photoDownloads.mls ?? photoDownloads.highRes ?? publicUrl,
-      thumbnail_url: thumbnail,
+      ...common,
+      type: "floor_plan",
+      external_id: bookingId + ":iguide-floorplan",
+      url: plan,
+      thumbnail_url: null,
       metadata: {
-        portal_id: portalId,
-        alias,
-        delivery_label: "iGUIDE photo gallery",
-        image_urls: galleryPhotoUrls,
-        mls_photo_zip_url: photoDownloads.mls ?? null,
-        high_res_photo_zip_url: photoDownloads.highRes ?? null,
+        ...metadata,
+        pdf_imperial: feet,
+        pdf_metric: metres,
+        jpg_imperial: imperial,
+        jpg_metric: metric,
       },
-      ready_at: now,
     });
-  }
 
+  const images = photoUrls.length ? photoUrls : previews;
+  const photoLink = images[0] ?? mls ?? highRes;
+  if (photoLink && (photoUrls.length || fromTour(media.galleryFrontImage) || mls || highRes))
+    rows.push({
+      ...common,
+      type: "photo_gallery",
+      external_id: bookingId + ":iguide-photos",
+      url: photoLink,
+      thumbnail_url: images[0] ?? null,
+      metadata: {
+        ...metadata,
+        delivery_label: "iGUIDE photo gallery",
+        image_urls: images,
+        photo_source: photoUrls.length ? "gallery" : "preview",
+        mls_photo_zip_url: mls,
+        high_res_photo_zip_url: highRes,
+      },
+    });
   return rows;
 }
 
@@ -540,6 +515,11 @@ async function persistFromRESO({
   data: IGuideRESOResponse;
 }): Promise<SyncIGuideResult> {
   const rows = buildDeliverableRowsFromRESO(booking, alias, data);
+  if (booking.iguide_portal_id) {
+    for (const row of rows) {
+      row.metadata = { ...fields(row.metadata), portal_id: booking.iguide_portal_id };
+    }
+  }
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error };
   return {
@@ -555,12 +535,11 @@ function buildDeliverableRowsFromRESO(
   reso: IGuideRESOResponse,
 ): DeliverableInsert[] {
   const now = new Date().toISOString();
-  const photoUrls = photoUrlsFromRESO(reso);
-  const thumbnailUrl = photoUrls[0] ?? pickPreferredPhotoUrl(reso);
-
-  const floorPlanMedia = findMediaByCategory(reso.Media, "floor plan");
+  const photoUrls = photoUrlsFromRESO(reso, alias);
+  const thumbnailUrl = photoUrls[0] ?? null;
+  const suppliedPlan = safeIGuideUrl(findMediaByCategory(reso.Media, "floor plan")?.MediaURL);
   const floorPlanUrl =
-    floorPlanMedia?.MediaURL ?? iguideFloorplanPdfUrl(alias);
+    suppliedPlan && parseIGuideAlias(suppliedPlan) === alias ? suppliedPlan : null;
 
   const rows: DeliverableInsert[] = [
     {
@@ -575,27 +554,31 @@ function buildDeliverableRowsFromRESO(
       metadata: {
         alias,
         source_api: "reso_autofill",
+        asset_manifest: "1",
         branded_url: iguideViewerUrl(alias),
         unbranded_url: iguideUnbrandedUrl(alias),
         living_area: reso.LivingArea ?? null,
       },
       ready_at: now,
     },
-    {
+  ];
+  if (floorPlanUrl)
+    rows.push({
       booking_id: booking.id,
       property_id: booking.property_id,
       type: "floor_plan",
       source: "iguide",
       external_id: `${booking.id}:iguide-floorplan`,
       url: floorPlanUrl,
-      thumbnail_url: thumbnailUrl,
+      thumbnail_url: null,
       metadata: {
         alias,
         source_api: "reso_autofill",
+        asset_manifest: "1",
+        floor_url: floorPlanUrl,
       },
       ready_at: now,
-    },
-  ];
+    });
 
   if (photoUrls.length > 0) {
     rows.push({
@@ -609,6 +592,8 @@ function buildDeliverableRowsFromRESO(
       metadata: {
         alias,
         source_api: "reso_autofill",
+        asset_manifest: "1",
+        photo_source: "gallery",
         delivery_label: "iGUIDE photo gallery",
         image_urls: photoUrls,
       },
@@ -619,22 +604,20 @@ function buildDeliverableRowsFromRESO(
   return rows;
 }
 
-function pickPreferredPhotoUrl(reso: IGuideRESOResponse): string | null {
-  const photos = (reso.Media ?? []).filter(isPhotoMedia);
-  if (photos.length === 0) return null;
-  const preferred =
-    photos.find((p) => p.PreferredPhotoYN === true) ?? photos[0];
-  return preferred?.MediaURL ?? null;
-}
-
-function photoUrlsFromRESO(reso: IGuideRESOResponse): string[] {
+function photoUrlsFromRESO(reso: IGuideRESOResponse, alias: string): string[] {
   const urls: string[] = [];
   const seen = new Set<string>();
-  for (const media of reso.Media ?? []) {
-    if (!isPhotoMedia(media) || !media.MediaURL) continue;
-    if (seen.has(media.MediaURL)) continue;
-    seen.add(media.MediaURL);
-    urls.push(media.MediaURL);
+  for (const media of Array.isArray(reso.Media) ? reso.Media : []) {
+    if (!media || !isPhotoMedia(media) || !media.MediaURL) continue;
+    const url = safeIGuideUrl(media.MediaURL);
+    if (
+      !url ||
+      seen.has(url) ||
+      (new URL(url).hostname === "youriguide.com" && parseIGuideAlias(url) !== alias)
+    )
+      continue;
+    seen.add(url);
+    urls.push(url);
   }
   return urls;
 }
@@ -647,11 +630,9 @@ function photoDownloadUrlsFromMedia(
   highRes: string | null;
 } {
   return {
-    mls: usableIGuidePhotoZipUrl(
-      media.galleryMlsZip ?? media.galleryLowResZip ?? media.galleryLowRes,
-      accessToken,
-      "mls",
-    ),
+    mls: usableIGuidePhotoZipUrl(media.galleryLowResZip, accessToken, "mls") ??
+      usableIGuidePhotoZipUrl(media.galleryLowRes, accessToken, "mls") ??
+      usableIGuidePhotoZipUrl(media.galleryMlsZip, accessToken, "mls"),
     highRes: usableIGuidePhotoZipUrl(media.galleryZip, accessToken, "high_res"),
   };
 }
@@ -681,7 +662,7 @@ function usableIGuidePhotoZipUrl(
 async function fetchRESOPhotoUrls(alias: string): Promise<string[]> {
   const fetched = await fetchIGuideRESO(alias);
   if (!fetched.ok || !fetched.data) return [];
-  return photoUrlsFromRESO(fetched.data);
+  return photoUrlsFromRESO(fetched.data, alias);
 }
 
 function readyEventAlias(
@@ -707,10 +688,15 @@ function sanitizeMediaUrls(media: IGuideMediaUrls): IGuideMediaUrls {
   const sanitizeFloors = (
     floors: Array<{ id: number; floorName: string; url: string }> | undefined,
   ) =>
-    floors
-      ?.map((floor) => {
-        const url = safeIGuideUrl(floor.url);
-        return url ? { ...floor, url } : null;
+    (Array.isArray(floors) ? floors : [])
+      .map((floor, index) => {
+        const url = safeIGuideUrl(floor?.url);
+        if (!url || !/\/doc\/floor_[^/]+\.jpe?g$/i.test(new URL(url).pathname)) return null;
+        return {
+          id: Number.isInteger(floor.id) ? floor.id : index,
+          floorName: typeof floor.floorName === "string" ? floor.floorName.trim().slice(0, 100) : "",
+          url,
+        };
       })
       .filter(
         (floor): floor is { id: number; floorName: string; url: string } =>
@@ -740,7 +726,7 @@ function safeIGuideUrl(rawUrl: string | null | undefined): string | null {
   try {
     const url = new URL(rawUrl);
     const hostname = url.hostname.toLowerCase();
-    if (url.protocol !== "https:") return null;
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
     if (hostname !== "youriguide.com" && !hostname.endsWith(".youriguide.com")) {
       return null;
     }
@@ -755,6 +741,8 @@ function isPhotoMedia(media: IGuideRESOMedia): boolean {
     .filter((value): value is string => Boolean(value))
     .join(" ")
     .toLowerCase();
+  if (/floor[ _-]?plan|video|tour|panorama|logo|document/.test(haystack)) return false;
+  if (media.MediaURL && /\/doc\/(floor_|floorplan|embed_preview)|\.(zip|pdf|mp4)(\?|$)/i.test(media.MediaURL)) return false;
   if (haystack.includes("photo") || haystack.includes("image")) return true;
   return Boolean(media.MediaURL && /\.(jpg|jpeg|png|webp)$/i.test(media.MediaURL));
 }
@@ -784,6 +772,38 @@ function formatAddressFromRESO(reso: IGuideRESOResponse): string {
 // Shared DB helpers
 // ---------------------------------------------------------------------------
 
+function fields(value: Json | undefined): Record<string, Json | undefined> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+// Release and asset-urls responses are complementary. Keep missing formats
+// from this exact tour only. A replacement gallery supersedes the previous list.
+function mergeReleaseRow(row: DeliverableInsert, previous: Json) {
+  const old = fields(previous);
+  const update = fields(row.metadata);
+  const result = { ...old };
+  for (const [key, value] of Object.entries(update)) {
+    if (value == null || (Array.isArray(value) && !value.length)) continue;
+    result[key] = value;
+  }
+  if (
+    row.type === "photo_gallery" &&
+    old.photo_source === "gallery" &&
+    update.photo_source !== "gallery"
+  ) {
+    result.image_urls = old.image_urls;
+    result.photo_source = old.photo_source;
+    if (Array.isArray(old.image_urls) && typeof old.image_urls[0] === "string") {
+      row.thumbnail_url = row.url = old.image_urls[0];
+    }
+  }
+  if (row.type === "floor_plan") {
+    const pdf = result.pdf_imperial ?? result.pdf_metric;
+    if (typeof pdf === "string") row.url = pdf;
+  }
+  row.metadata = result;
+}
+
 async function upsertDeliverables(
   rows: DeliverableInsert[],
 ): Promise<{ upserts: number; error?: string }> {
@@ -793,6 +813,46 @@ async function upsertDeliverables(
   if (!bookingId || rows.some((row) => row.booking_id !== bookingId)) {
     return { upserts: 0, error: "iGUIDE sync produced inconsistent booking data." };
   }
+
+  const { data: existing, error: existingError } = await supabase
+    .from("deliverables")
+    .select("id, external_id, metadata, property_id, type")
+    .eq("booking_id", bookingId)
+    .eq("source", "iguide")
+    .returns<
+      Array<{
+        id: string;
+        external_id: string | null;
+        metadata: Json;
+        property_id: string;
+        type: string;
+      }>
+    >();
+  if (existingError) return { upserts: 0, error: "Could not check existing iGUIDE media." };
+  const manifest = fields(rows[0].metadata);
+  const propertyId = rows[0].property_id;
+  const sameTour = (existing ?? []).filter((row) => {
+    const old = fields(row.metadata);
+    return (
+      row.property_id === propertyId &&
+      old.alias === manifest.alias &&
+      (old.portal_id ?? null) === (manifest.portal_id ?? null) &&
+      row.external_id?.startsWith(bookingId + ":iguide-") &&
+      isManagedIGuideExternalId(row.external_id)
+    );
+  });
+  const kind =
+    manifest.iguide_type ?? sameTour.map((row) => fields(row.metadata).iguide_type).find(Boolean);
+  const allowed = (type: string) =>
+    (kind !== "photos" || type === "photo_gallery") && (kind !== "radix" || type !== "floor_plan");
+  rows = rows.filter((row) => allowed(row.type));
+  for (const row of rows) {
+    const old = sameTour.find(
+      (item) => item.external_id === row.external_id && item.type === row.type,
+    );
+    if (old) mergeReleaseRow(row, old.metadata);
+  }
+  if (!rows.length) return { upserts: 0 };
 
   // PostgREST executes a multi-row upsert in one transaction. This prevents a
   // failed floor-plan or gallery row from leaving only part of the delivery
@@ -814,22 +874,13 @@ async function upsertDeliverables(
   // on one booking. Keep the manual photo-override row, but remove stale rows
   // managed by this sync only after every current row saved successfully.
   const activeExternalIds = new Set(rows.map((row) => row.external_id));
-  const { data: existing, error: existingError } = await supabase
-    .from("deliverables")
-    .select("id, external_id")
-    .eq("booking_id", bookingId)
-    .eq("source", "iguide")
-    .returns<Array<{ id: string; external_id: string }>>();
-  if (existingError) {
-    return {
-      upserts,
-      error: `iGUIDE media saved, but stale-link cleanup failed: ${existingError.message}`,
-    };
+  for (const row of sameTour) {
+    if (allowed(row.type)) activeExternalIds.add(row.external_id);
   }
-
   const staleIds = (existing ?? [])
     .filter(
       (row) =>
+        row.external_id &&
         isManagedIGuideExternalId(row.external_id) &&
         !activeExternalIds.has(row.external_id),
     )
@@ -888,7 +939,11 @@ export async function syncIGuideFromWebhook(
   }
   const booking = matched.booking;
 
-  if (!booking) {
+  if (
+    !booking ||
+    booking.status === "cancelled" ||
+    (booking.iguide_portal_id && booking.iguide_portal_id !== portalId)
+  ) {
     // This endpoint has historically received a global stream of unrelated
     // iGUIDEs. Keeping every unmatched payload grew the inbox by hundreds of
     // rows per day. A real booking still matches by a pre-recorded job, saved
@@ -1036,12 +1091,15 @@ async function findBookingForReadyEvent(
     const { data: job, error: jobError } = await supabase
       .from("iguide_jobs")
       .select(
-        "booking_id, bookings(id, organization_id, property_id, iguide_id, iguide_portal_id)",
+        "booking_id, property_id, work_order_id, match_source, bookings(id, status, organization_id, property_id, iguide_id, iguide_portal_id)",
       )
       .eq("organization_id", organizationId)
       .eq("iguide_id", portalId)
       .maybeSingle<{
         booking_id: string;
+        property_id: string;
+        work_order_id: string | null;
+        match_source: string;
         bookings: BookingTarget | null;
       }>();
     if (jobError) {
@@ -1051,11 +1109,26 @@ async function findBookingForReadyEvent(
         error: `Could not look up the iGUIDE job: ${jobError.message}`,
       };
     }
-    if (job?.bookings) return { booking: job.bookings, source: "job_iguide_id" };
+    if (job) {
+      const b = job.bookings;
+      if (
+        !b ||
+        b.status === "cancelled" ||
+        b.organization_id !== organizationId ||
+        b.id !== job.booking_id ||
+        b.property_id !== job.property_id ||
+        b.iguide_portal_id !== portalId ||
+        (job.match_source === "booking_created" &&
+          job.work_order_id &&
+          job.work_order_id !== event.workOrderId)
+      )
+        return { booking: null, source: "stale_job" };
+      return { booking: b, source: "job_iguide_id" };
+    }
 
     const { data, error } = await supabase
       .from("bookings")
-      .select("id, organization_id, property_id, iguide_id, iguide_portal_id")
+      .select("id, status, organization_id, property_id, iguide_id, iguide_portal_id")
       .eq("organization_id", organizationId)
       .eq("iguide_portal_id", portalId)
       .maybeSingle<BookingTarget>();
@@ -1072,7 +1145,7 @@ async function findBookingForReadyEvent(
   if (alias) {
     const { data, error } = await supabase
       .from("bookings")
-      .select("id, organization_id, property_id, iguide_id, iguide_portal_id")
+      .select("id, status, organization_id, property_id, iguide_id, iguide_portal_id")
       .eq("organization_id", organizationId)
       .eq("iguide_id", alias)
       .maybeSingle<BookingTarget>();
@@ -1115,7 +1188,8 @@ async function findSingleBookingByAddress(
       .join(" "),
   );
   const postal = normalizePostalCode(property?.postalCode);
-  if (!target || !postal) return { booking: null };
+  if (!target || !postal || !property?.streetNumber || !property.streetName || !property.city)
+    return { booking: null };
 
   const { data, error } = await getServiceSupabase()
     .from("bookings")
@@ -1148,11 +1222,12 @@ async function findSingleBookingByAddress(
         .filter(Boolean)
         .join(" "),
     );
-    return dbAddress === target || dbAddress.includes(target) || target.includes(dbAddress);
+    return dbAddress === target;
   });
 
   if (matches.length !== 1) return { booking: null };
   const match = matches[0];
+  if (match.iguide_portal_id || match.iguide_id) return { booking: null };
   return {
     booking: {
       id: match.id,
@@ -1191,6 +1266,7 @@ async function upsertIGuideJobFromReadyEvent(
 }
 
 export async function recordIGuideCreateJob(input: {
+  claimId: string;
   organizationId?: string;
   bookingId: string;
   propertyId: string;
@@ -1213,10 +1289,18 @@ export async function recordIGuideCreateJob(input: {
     match_source: "booking_created",
     raw_create_response: asJsonObject(input.rawCreateResponse),
   };
-  const { error } = await getServiceSupabase()
+  const { data, error } = await getServiceSupabase()
     .from("iguide_jobs")
-    .upsert(row, { onConflict: "organization_id,iguide_id" });
-  if (error) return { ok: false, error: error.message };
+    .update(row)
+    .eq("id", input.claimId)
+    .eq("booking_id", input.bookingId)
+    .eq("property_id", input.propertyId)
+    .eq("organization_id", organizationId)
+    .eq("iguide_id", "pending:" + input.claimId)
+    .eq("status", "creating")
+    .select("id")
+    .maybeSingle();
+  if (error || !data) return { ok: false, error: "iGUIDE creation claim changed." };
   return { ok: true };
 }
 

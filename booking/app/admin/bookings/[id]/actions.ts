@@ -1,5 +1,17 @@
 "use server";
 
+import { createHash } from "node:crypto";
+import {
+  addressFor,
+  chooseBanner,
+  defaultForm,
+  formatAddress,
+  preferences,
+  savedDefaults,
+  validateSetup,
+  type Order,
+  type Setup,
+} from "@/lib/integrations/iguide/setup";
 import { BOOKING_QUOTE_CHANGED_MESSAGE } from "@/lib/booking/quote";
 
 import { revalidatePath } from "next/cache";
@@ -24,10 +36,6 @@ import {
   type Catalog,
   type CatalogItemRow,
 } from "@/lib/booking/catalog";
-import { buildDeliveryLinks } from "@/lib/booking/delivery-links";
-import {resolveFinalsDelivery} from '@/lib/media/finals/delivery';
-import {createProductionFinalsRuntime} from '@/lib/media/finals/production';
-import {currentFinals,currentFinalsDto} from '@/lib/media/finals/application';
 import { createManageToken } from "@/lib/booking/manage-token";
 import { syncRealtorCalendarEventsBestEffort } from "@/lib/booking/realtor-calendar-fanout";
 import { sendEmail } from "@/lib/email/resend";
@@ -35,9 +43,6 @@ import { getOrganizationEmailSettings } from "@/lib/email/settings";
 import {
   bookingGoogleCalendarLink,
   bookingIcsCalendarLink,
-  deliveryReadyEmail,
-  resolveIGuideDeliveryCoverUrl,
-  resolveIGuideDeliveryMeasurements,
   shootConfirmedEmail,
 } from "@/lib/email/templates";
 import {
@@ -59,6 +64,9 @@ import {
 
 import {
   createIGuide as createIGuideInPortal,
+  readStitchOrder,
+  listIGuideBanners,
+  listIGuidePeople,
   listIGuides,
 } from "@/lib/integrations/iguide/portal-client";
 import {
@@ -71,12 +79,10 @@ import {
   requestInvoiceForBooking,
   refreshInvoiceStatus as refreshInvoiceInQBO,
 } from "@/lib/integrations/quickbooks/invoice";
-import { sendPushBestEffort } from "@/lib/notifications/push";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type {
   BookingStatus,
   DeliverableType,
-  Json,
   ListingWebsiteTemplate,
 } from "@/lib/supabase/database.types";
 
@@ -118,7 +124,10 @@ interface ExistingIGuideBookingRow {
 }
 
 interface BookingForIGuideCreateRow {
+  status: BookingStatus;
   id: string;
+  owner_id: string;
+  lifecycle_version: number;
   organization_id: string;
   property_id: string;
   unit_number: string | null;
@@ -131,6 +140,11 @@ interface BookingForIGuideCreateRow {
     postal_code: string | null;
   } | null;
   profiles: {
+    id: string;
+    organization_id: string;
+    full_name: string | null;
+    phone: string | null;
+    brokerage: string | null;
     email: string;
   } | null;
 }
@@ -152,30 +166,6 @@ interface BookingForInvoiceRow {
     phone: string | null;
     brokerage: string | null;
   } | null;
-}
-
-interface BookingForDeliveryEmailRow {
-  id: string;
-  property_id: string;
-  quickbooks_invoice_url: string | null;
-  properties: {
-    street_address: string;
-  } | null;
-  profiles: {
-    email: string;
-    full_name: string | null;
-    delivery_cc_emails: string[] | null;
-  } | null;
-}
-
-interface ReadyDeliverableRow {
-  id: string;
-  type: DeliverableType;
-  url: string;
-  source: string;
-  thumbnail_url: string | null;
-  metadata: Json | null;
-  ready_at: string | null;
 }
 
 interface BookingForListingWebsiteRow {
@@ -1101,200 +1091,40 @@ export async function saveListingWebsite(
   };
 }
 
-export async function sendDeliveryReadyEmail(
-  bookingId: string,
-  extraRecipientsInput = "",
-): Promise<
-  ActionResult & { resent?: boolean; sentAt?: string; recipientCount?: number; billingWarning?: string }
-> {
+export async function sendTestDeliveryEmail(bookingId: string, fingerprint: string) {
   const admin = await requireAdminForBooking(bookingId);
-  if (!admin) return { ok: false, error: "Booking not found." };
-  const service = getServiceSupabase();
-
-  const { data: booking, error: bookingError } = await service
-    .from("bookings")
-    .select(
-      "id, property_id, quickbooks_invoice_url, properties(street_address), profiles(email, full_name, delivery_cc_emails)",
-    )
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId)
-    .single<BookingForDeliveryEmailRow>();
-
-  if (bookingError || !booking) {
-    return { ok: false, error: "Booking not found." };
+  if (!admin) return {ok:false,error:"Booking unavailable."};
+  try {
+    const {sendDeliveryTest} = await import("@/lib/listing-workflow/queue");
+    return await sendDeliveryTest(admin,bookingId,fingerprint);
+  } catch {
+    return {ok:false,error:"Couldn’t verify a test email. Check your inbox and the listing before retrying."};
   }
-  if (!booking.properties) {
-    return { ok: false, error: "Booking has no property." };
-  }
-  if (!booking.profiles) {
-    return { ok: false, error: "Booking has no realtor email." };
-  }
-
-  let routes = null;
-  if (process.env.REALTOR_COMMUNICATION_PREFERENCES === "1") {
-    try {
-      const { bookingRoutes } = await import("@/lib/realtors/email-routes");
-      routes = await bookingRoutes(admin.organizationId, booking.id);
-    } catch {
-      return {ok:false, error:"Couldn’t verify delivery recipients. Please refresh and try again."};
-    }
-  }
-  const primaryRecipient = routes?.delivery ?? booking.profiles.email;
-  const { data: existing } = await service
-    .from("booking_notifications")
-    .select("id")
-    .eq("booking_id", booking.id)
-    .eq("kind", "delivery_ready")
-    .eq("recipient_email", primaryRecipient)
-    .maybeSingle<{ id: string }>();
-
-  const { data: deliverables } = await service
-    .from("deliverables")
-    .select("id, type, url, source, thumbnail_url, metadata, ready_at")
-    .eq("booking_id", booking.id)
-    .not("ready_at", "is", null)
-    .returns<ReadyDeliverableRow[]>();
-
-  const ready = (deliverables ?? []).filter(
-    (deliverable) =>
-      deliverable.source !== "fotello" &&
-      deliverable.url &&
-      deliverable.url !== "about:blank",
-  );
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-  const finalsIdentity={actorId:admin.userId,operator:true,scope:{organizationId:admin.organizationId,bookingId:booking.id,propertyId:booking.property_id}};
-  const readFinals=async()=>{
-    const runtime=await createProductionFinalsRuntime(finalsIdentity);
-    if(!runtime)return null;
-    const dto=currentFinalsDto(await currentFinals(runtime,finalsIdentity),finalsIdentity);
-    if(dto.gallery)dto.gallery.downloads=dto.gallery.downloads.map(link=>({...link,url:appUrl.replace(/\/+$/, '')+link.url}));
-    return dto;
-  };
-  const incumbentLinks = buildDeliveryLinks(ready, appUrl, { iGuidePhotoLinks: "provider" });
-  if ((await resolveFinalsDelivery(incumbentLinks,readFinals)).length === 0) {
-    return {
-      ok: false,
-      error: "No ready deliverables yet. Add iGUIDE links or a video link before sending.",
-    };
-  }
-
-  const extraRecipients = parseRecipientEmails(extraRecipientsInput);
-  const ccRecipients = uniqueEmails([
-    admin.email,
-    ...(booking.profiles.delivery_cc_emails ?? []),
-    ...(routes?.copies ?? []),
-    ...extraRecipients,
-  ]).filter((email) => email.toLowerCase() !== primaryRecipient.toLowerCase());
-
-  // Billing (best-effort): when the company bills after delivery, make sure
-  // a QuickBooks invoice exists and ride the payment link along with the
-  // delivery email. Never block delivery on billing — any failure just
-  // means the email goes out without the pay link, exactly as before.
-  let invoiceUrl: string | null = null;
-  let billingWarning: string | undefined;
-  const emailSettings = await getOrganizationEmailSettings(
-    admin.organizationId,
-  );
-  if (emailSettings.invoiceTiming === "on_delivery") {
-    invoiceUrl = booking.quickbooks_invoice_url;
-    if (!invoiceUrl) {
-      try {
-        const invoiceResult = await createInvoiceForBookingId(
-          booking.id,
-          admin.organizationId,
-        );
-        if (invoiceResult.ok) {
-          invoiceUrl = invoiceResult.invoiceUrl ?? null;
-        } else {
-          billingWarning = 'Media delivery is available; billing needs attention. The invoice was not confirmed.';
-        }
-      } catch {
-        billingWarning = 'Media delivery is available; billing needs attention. The invoice outcome is unresolved.';
-      }
-    }
-  }
-
-  const linkedTours = ready.filter((asset) => asset.source === "iguide" && asset.type === "virtual_tour");
-  const [coverUrl, measurements] = linkedTours.length === 1
-    ? await Promise.all([
-        resolveIGuideDeliveryCoverUrl(linkedTours[0].url, linkedTours[0].thumbnail_url),
-        resolveIGuideDeliveryMeasurements(linkedTours[0].url),
-      ])
-    : [null, null];
-
-  // Re-read after awaited billing and cover lookup, immediately before constructing the email.
-  const deliveryLinks=await resolveFinalsDelivery(incumbentLinks,readFinals);
-  if(!deliveryLinks.length)return {ok:false,error:'No currently confirmed media is available for delivery.',billingWarning};
-  const portalLink = appUrl
-    ? `${appUrl}/portal/${booking.property_id}`
-    : `/portal/${booking.property_id}`;
-  const email = deliveryReadyEmail({
-    contactName: booking.profiles.full_name ?? booking.profiles.email,
-    streetAddress: booking.properties.street_address,
-    portalLink,
-    deliverables: deliveryLinks,
-    invoiceUrl: routes ? null : invoiceUrl,
-    coverUrl,
-    measurements,
-  });
-
-  const sent = await sendEmail({
-    to: primaryRecipient,
-    ...(ccRecipients.length > 0 ? { cc: ccRecipients } : {}),
-    subject: email.subject,
-    html: email.html,
-    organizationId: admin.organizationId,
-  });
-  if (!sent.ok) return { ok: false, error: "Delivery email could not be sent.", billingWarning };
-  if (sent.skipped) return { ok: false, error: 'Delivery email was skipped because email is not configured. Media access is unchanged.', billingWarning };
-
-  const sentAt = new Date().toISOString();
-  const notificationRows = [primaryRecipient, ...ccRecipients].map(
-    (recipientEmail) => ({
-      booking_id: booking.id,
-      kind: "delivery_ready",
-      recipient_email: recipientEmail,
-      sent_at: sentAt,
-    }),
-  );
-  const { error: notificationError } = await service
-    .from("booking_notifications")
-    .upsert(notificationRows, {
-      onConflict: "booking_id,kind,recipient_email",
-    });
-  if (notificationError) {
-    return {
-      ok: false,
-      error: "The delivery email was sent, but its notification record could not be saved. Investigate before resending.",
-      billingWarning,
-    };
-  }
-
-  await sendPushBestEffort(admin.organizationId, {
-    title: existing ? "Media delivery resent" : "Media delivery sent",
-    body: booking.properties.street_address,
-    url: `/admin/bookings/${booking.id}`,
-    tag: `media-delivery-${booking.id}`,
-  });
-
-  revalidatePath(`/admin/bookings/${bookingId}`);
-  return {
-    ok: true,
-    resent: Boolean(existing),
-    sentAt,
-    recipientCount: notificationRows.length,
-    billingWarning,
-  };
 }
 
-function parseRecipientEmails(input: string): string[] {
-  return uniqueEmails(
-    input
-      .split(/[\s,;]+/)
-      .map((email) => email.trim())
-      .filter(Boolean)
-      .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
-  );
+export async function sendDeliveryReadyEmail(
+  bookingId:string, extraRecipientsInput="", approval?:import("@/lib/listing-workflow/queue").Approval,
+) {
+ const admin=await requireAdminForBooking(bookingId);
+ if(!admin||!approval)return {ok:false,error:"Open delivery and review this booking before sending."};
+ if(approval.when && (process.env.LISTING_DELIVERY_AUTOMATION!=="true"||(process.env.CRON_SECRET?.length??0)<32||(process.env.CRON_SECRET?.length??0)>512))
+   return {ok:false,error:"Scheduled delivery is not configured."};
+ try {
+   const {approveDelivery}=await import("@/lib/listing-workflow/queue");
+   const result=await approveDelivery(admin,bookingId,extraRecipientsInput,approval,
+     (id,actor)=>createInvoiceForBookingId(id,actor.organizationId));
+   revalidatePath("/admin/bookings/"+bookingId);
+   return result;
+ }catch{return {ok:false,error:"Refresh to check the delivery status before trying again."};}
+}
+
+export async function manageScheduledDelivery(bookingId:string,jobId:string,action:"cancel"|"sent"|"unsent"){
+ const admin=await requireAdminForBooking(bookingId);
+ if(!admin)return {ok:false,error:"Booking unavailable."};
+ const {manageDelivery}=await import("@/lib/listing-workflow/queue");
+ const result=await manageDelivery(admin,bookingId,jobId,action);
+ revalidatePath("/admin/bookings/"+bookingId);
+ return result;
 }
 
 function uniqueEmails(emails: string[]): string[] {
@@ -1392,6 +1222,23 @@ export async function saveIGuideId(
   if (!admin) return { ok: false, error: "Booking not found." };
 
   const trimmed = rawInput.trim();
+  const { data: locked, error: lockError } = await getServiceSupabase()
+    .from("iguide_jobs")
+    .select("id")
+    .eq("organization_id", admin.organizationId)
+    .eq("booking_id", bookingId)
+    .in("status", [
+      "creating",
+      "starting",
+      "uploading",
+      "discarding",
+      "submitting",
+      "processing",
+      "needs_review",
+    ])
+    .maybeSingle();
+  if (lockError || locked)
+    return { ok: false, error: "Check the active iGUIDE work order before changing this link." };
 
   if (trimmed === "") {
     const service = getServiceSupabase();
@@ -1651,45 +1498,190 @@ function validateIGuidePhotoZipUrl(
   return null;
 }
 
+/** A read-only check for a scan sent directly from PLANIX. Never uploads
+ * data, changes the tour, starts processing, or sends the delivery email. */
+export async function checkIGuideUpload(
+  bookingId: string,
+  expectedTour: string,
+  expectedOrder: string,
+) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return "unavailable";
+  const { organizationId } = admin;
+  const db = getServiceSupabase();
+  const { data: job, error } = await db
+    .from("iguide_jobs")
+    .select("property_id,iguide_id,work_order_id,status")
+    .eq("booking_id", bookingId)
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (
+    error ||
+    !job ||
+    !job.work_order_id ||
+    job.iguide_id !== expectedTour ||
+    job.work_order_id !== expectedOrder
+  )
+    return "unavailable";
+  const { data: booking, error: bookError } = await db
+    .from("bookings")
+    .select("id")
+    .eq("id", bookingId)
+    .eq("organization_id", organizationId)
+    .eq("property_id", job.property_id)
+    .eq("iguide_portal_id", job.iguide_id)
+    .neq("status", "cancelled")
+    .maybeSingle();
+  if (bookError || !booking) return "unavailable";
+  if (job.status === "ready") return "synced";
+  const order = await readStitchOrder({
+    organizationId,
+    tour: job.iguide_id,
+    order: job.work_order_id,
+  });
+  if (!order) return "unavailable";
+  switch (order.status) {
+    case "empty":
+      return order.stitchDataId ? "received" : "waiting";
+    case "done":
+      return "done";
+    case "rejected":
+    case "cancelled":
+    case "exception":
+      return "review";
+    case "pending_draft":
+    case "pending_qa":
+    case "pending_publish":
+    case "on_hold":
+      return "received";
+    default:
+      return "unavailable";
+  }
+}
+
+const setupColumns =
+  "id,status,organization_id,property_id,owner_id,lifecycle_version,unit_number,iguide_id,iguide_portal_id,properties(street_address,city,province,postal_code),profiles(id,organization_id,full_name,email,phone,brokerage)";
+async function readSetupBooking(bookingId: string, organizationId: string) {
+  const { data, error } = await getServiceSupabase()
+    .from("bookings")
+    .select(setupColumns)
+    .eq("id", bookingId)
+    .eq("organization_id", organizationId)
+    .single<BookingForIGuideCreateRow>();
+  if (
+    error ||
+    !data ||
+    !data.properties ||
+    data.status === "cancelled" ||
+    data.iguide_id ||
+    data.iguide_portal_id ||
+    (data.profiles &&
+      (data.owner_id !== data.profiles.id || data.profiles.organization_id !== organizationId))
+  )
+    return null;
+  const address = addressFor(data.properties, data.unit_number);
+  const revision = createHash("sha256")
+    .update(
+      JSON.stringify([
+        organizationId,
+        data.id,
+        data.owner_id,
+        data.property_id,
+        data.lifecycle_version,
+        address,
+        data.profiles?.email,
+      ]),
+    )
+    .digest("hex");
+  return { booking: data, address, revision };
+}
+
+export async function loadIGuideSetup(
+  bookingId: string,
+): Promise<{ ok: true; setup: Setup } | { ok: false; error: string }> {
+  const admin = await requireAdminForBooking(bookingId);
+  const source = admin && (await readSetupBooking(bookingId, admin.organizationId));
+  if (!admin || !source)
+    return {
+      ok: false,
+      error: "This booking is unavailable or already linked. Reload to check its tour.",
+    };
+  const { booking, address, revision } = source;
+  const { organizationId } = admin;
+  const profile = booking.profiles;
+  // Query just the small preset on the most recent opted-in job. Never send the
+  // provider receipt or credentials to a browser, even for an active transfer.
+  const [saved, banners] = await Promise.all([
+    profile
+      ? getServiceSupabase()
+          .from("iguide_jobs")
+          .select("preset:raw_create_response->pbmPreferencesV1")
+          .eq("organization_id", organizationId)
+          .eq("raw_create_response->pbmPreferencesV1->>ownerId", profile.id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle<{ preset: unknown }>()
+      : Promise.resolve({ data: null, error: null }),
+    listIGuideBanners({ organizationId }).catch(() => null),
+  ]);
+  const previous = savedDefaults(saved.data?.preset);
+  const email = profile?.email ?? "";
+  const choice = chooseBanner(banners, email, previous);
+  const initial = { ...defaultForm(address), ...previous, bannerId: choice.id };
+  // If the saved choice can't be retrieved, show the access decision explicitly.
+  if (saved.error) initial.protected = true;
+  return {
+    ok: true,
+    setup: {
+      revision,
+      name: profile?.full_name || email || "No realtor assigned",
+      email,
+      brokerage: profile?.brokerage ?? "",
+      phone: profile?.phone ?? "",
+      initial,
+      banners: banners ?? [],
+      branding: choice.reason,
+      preference: saved.error ? "unavailable" : previous ? "saved" : "new",
+      canRemember: !!profile && !saved.error,
+    },
+  };
+}
+
+export async function listIGuideTeam(bookingId: string) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return null;
+  return listIGuidePeople({ organizationId: admin.organizationId }).catch(() => null);
+}
+
 export async function createIGuideForBooking(
   bookingId: string,
-): Promise<
-  ActionResult & {
-    iguideId?: string;
-    portalId?: string;
-    workOrderId?: string | null;
-  }
-> {
+  order: Order,
+): Promise<ActionResult & { iguideId?: string; portalId?: string; workOrderId?: string | null }> {
   const admin = await requireAdminForBooking(bookingId);
   if (!admin) return { ok: false, error: "Booking not found." };
-
   const service = getServiceSupabase();
-  const { data: booking, error } = await service
-    .from("bookings")
-    .select(
-      "id, organization_id, property_id, unit_number, iguide_id, iguide_portal_id, properties(street_address, city, province, postal_code)",
-    )
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId)
-    .single<BookingForIGuideCreateRow>();
-
-  if (error || !booking) return { ok: false, error: "Booking not found." };
-  if (!booking.properties) {
-    return { ok: false, error: "Booking has no property address." };
-  }
-  if (booking.iguide_portal_id) {
+  const source = await readSetupBooking(bookingId, admin.organizationId);
+  if (!source || order?.confirmed !== true || order.revision !== source.revision)
     return {
       ok: false,
-      error: "This booking already has an iGuide Portal ID.",
+      error: "Review this booking again. Its address, realtor or link may have changed.",
     };
-  }
-
-  const address = buildIGuideAddress(booking.properties.street_address);
-  if (!address.streetNumber || !address.streetName) {
-    return {
-      ok: false,
-      error: "Couldn't split the street address into a number and street name.",
-    };
+  const { booking } = source;
+  const checked = validateSetup(order.values);
+  if (!checked.ok) return checked;
+  const input = checked.payload;
+  if (order.values.remember && !booking.profiles)
+    return { ok: false, error: "Choose a realtor before saving preferences." };
+  if (input.defaultView?.bannerId) {
+    const banners = await listIGuideBanners({ organizationId: admin.organizationId }).catch(
+      () => null,
+    );
+    const banner = banners?.find((b) => b.id === input.defaultView?.bannerId);
+    if (!banner || JSON.stringify(banner) !== JSON.stringify(order.banner))
+      return {
+        ok: false,
+        error: "Reopen setup to check this banner. It changed or is no longer available.",
+      };
   }
 
   const webhookConfig = await buildIGuideWebhookConfig(admin.organizationId);
@@ -1697,62 +1689,105 @@ export async function createIGuideForBooking(
     return { ok: false, error: webhookConfig.error };
   }
 
+  // Operator permissions, banner lookup and hook configuration can take time.
+  const latest = await readSetupBooking(bookingId, admin.organizationId);
+  if (!latest || latest.revision !== source.revision)
+    return { ok: false, error: "Booking changed. Reopen setup and verify the property." };
+
+  // The unique booking_id constraint wins before any external effect. A lost
+  // create response needs review, never a second tour from a blind retry.
+  const claimId = crypto.randomUUID();
+  const { error: claimError } = await service.from("iguide_jobs").insert({
+    id: claimId,
+    organization_id: admin.organizationId,
+    booking_id: booking.id,
+    property_id: booking.property_id,
+    iguide_id: "pending:" + claimId,
+    status: "creating",
+    match_source: "booking_created",
+  });
+  if (claimError)
+    return {
+      ok: false,
+      error: "Check the existing iGUIDE job for this booking before creating another.",
+    };
+
   const result = await createIGuideInPortal(
-    {
-      type: "standard",
-      industry: "residential",
-      applyDefaults: true,
-      address: {
-        country: "CA",
-        provinceState: booking.properties.province ?? "ON",
-        city: booking.properties.city ?? "",
-        postalCode: booking.properties.postal_code ?? "",
-        streetNumber: address.streetNumber,
-        streetName: address.streetName,
-        ...(booking.unit_number ? { unitNumber: booking.unit_number } : {}),
-      },
-      webhooks: webhookConfig.webhooks,
-    },
+    { ...input, webhooks: webhookConfig.webhooks },
     { organizationId: admin.organizationId },
   );
 
-  if (!result.ok || !result.data) {
+  if (!result.ok || !result.data?.id || parseIGuidePortalId(result.data.id) !== result.data.id) {
+    const rejected = [400, 401, 403, 422].includes(result.status);
+    const pending = service.from("iguide_jobs");
+    if (rejected) {
+      // Only release our own unlinked placeholder on a definite rejection.
+      await pending
+        .delete()
+        .eq("organization_id", admin.organizationId)
+        .eq("id", claimId)
+        .eq("status", "creating")
+        .eq("iguide_id", "pending:" + claimId);
+    } else {
+      await pending
+        .update({ status: "needs_review" })
+        .eq("organization_id", admin.organizationId)
+        .eq("id", claimId)
+        .eq("status", "creating");
+    }
     return {
       ok: false,
-      error: "iGUIDE did not create the tour.",
+      error: rejected
+        ? "iGUIDE rejected this setup. Check the address, package, access settings and API permissions."
+        : "Creation unconfirmed. Check your iGUIDE portal before trying again.",
     };
   }
-  if (!result.data.id) {
-    return { ok: false, error: "iGuide response did not include an id." };
-  }
 
-  const { error: updateErr } = await service
-    .from("bookings")
-    .update({
-      iguide_portal_id: result.data.id,
-      iguide_id: result.data.alias ?? booking.iguide_id,
-    })
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId);
-
-  if (updateErr) return { ok: false, error: "Could not save the provider link." };
-
+  const { id, alias, workOrderId, defaultViewId } = result.data;
   const recorded = await recordIGuideCreateJob({
+    claimId,
     organizationId: admin.organizationId,
     bookingId: booking.id,
     propertyId: booking.property_id,
-    iguideId: result.data.id,
-    alias: result.data.alias ?? null,
-    workOrderId: result.data.workOrderId ?? null,
-    defaultViewId: result.data.defaultViewId ?? null,
-    rawCreateResponse: result.data,
+    iguideId: id,
+    alias,
+    workOrderId,
+    defaultViewId,
+    rawCreateResponse: {
+      id,
+      alias,
+      workOrderId,
+      defaultViewId,
+      pbmPackage: input.type,
+      pbmAddress: formatAddress(order.values.address),
+      ...(order.values.remember
+        ? { pbmPreferencesV1: { ownerId: booking.owner_id, ...preferences(order.values) } }
+        : {}),
+    },
   });
-  if (!recorded.ok) {
+  if (!recorded.ok)
     return {
       ok: false,
-      error: "The iGUIDE was created, but its local job could not be saved.",
+      error: "iGUIDE created a tour but its reference could not be confirmed. Check the portal.",
     };
-  }
+  const { error: updateErr, data: linked } = await service
+    .from("bookings")
+    .update({ iguide_portal_id: id, iguide_id: alias ?? null })
+    .eq("id", booking.id)
+    .eq("organization_id", admin.organizationId)
+    .eq("property_id", booking.property_id)
+    .eq("owner_id", booking.owner_id)
+    .eq("lifecycle_version", booking.lifecycle_version)
+    .neq("status", "cancelled")
+    .is("iguide_portal_id", null)
+    .is("iguide_id", null)
+    .select("id")
+    .maybeSingle();
+  if (updateErr || !linked)
+    return {
+      ok: false,
+      error: "Tour created but the booking changed. Review the link before uploading.",
+    };
 
   revalidatePath(`/admin/bookings/${bookingId}`);
   return {
@@ -1818,16 +1853,6 @@ function normalizeWebhookSecret(value: string): string {
   } catch {
     return trimmed;
   }
-}
-
-function buildIGuideAddress(streetAddress: string): {
-  streetNumber: string;
-  streetName: string;
-} {
-  const trimmed = streetAddress.trim().replace(/\s+/g, " ");
-  const match = trimmed.match(/^([0-9]+[A-Za-z-]?)\s+(.+)$/);
-  if (!match) return { streetNumber: "", streetName: trimmed };
-  return { streetNumber: match[1], streetName: match[2] };
 }
 
 // ---------------------------------------------------------------------------

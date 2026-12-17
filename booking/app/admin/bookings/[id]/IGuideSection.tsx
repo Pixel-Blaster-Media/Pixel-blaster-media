@@ -1,9 +1,14 @@
 "use client";
 
+import IGuideSetup from "./IGuideSetup";
+import { formatAddress, type Order, type Setup } from "@/lib/integrations/iguide/setup";
+import IGuideScan from "./IGuideScan";
 import { useMemo, useState, useTransition } from "react";
 
 import {
   createIGuideForBooking,
+  loadIGuideSetup,
+  checkIGuideUpload,
   listExistingIGuides,
   saveIGuideId,
   saveIGuidePhotoDownloads,
@@ -11,8 +16,20 @@ import {
   type ExistingIGuideOption,
 } from "./actions";
 
+const checkLabels = {
+  synced: "Release received. The available iGUIDE media has been synced to this booking.",
+  done: "iGUIDE is finished. Sync the available media to this booking.",
+  received: "Upload received. iGUIDE is processing this job. No further upload is needed.",
+  waiting: "Waiting for scan data. If you just uploaded, wait about 10 minutes and check again.",
+  review: "This work order needs attention. Check the linked job in iGUIDE before trying again.",
+  unavailable: "Status unavailable. Check the linked iGUIDE job before uploading.",
+} as const;
+
 export default function IGuideSection({
   bookingId,
+  scanAddress,
+  fileUpload,
+  cancelled,
   initialIGuideId,
   initialPortalId,
   portalApiConfigured,
@@ -20,10 +37,16 @@ export default function IGuideSection({
   initialPhotoDownloads,
 }: {
   bookingId: string;
+  scanAddress?: string;
+  fileUpload?: boolean;
+  cancelled?: boolean;
   initialIGuideId: string | null;
   initialPortalId: string | null;
   portalApiConfigured: boolean;
   job: {
+    package_type?: string | null;
+    order_address?: string | null;
+    iguide_id: string;
     status: string;
     work_order_id: string | null;
     default_view_id: string | null;
@@ -40,6 +63,18 @@ export default function IGuideSection({
   const [inputValue, setInputValue] = useState("");
   const [savedId, setSavedId] = useState(initialIGuideId);
   const [portalId, setPortalId] = useState(initialPortalId);
+  const [created, setCreated] = useState<{
+    tour: string;
+    order: string;
+    packageType: string;
+    address: string;
+  } | null>(null);
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [preparing, startPreparing] = useTransition();
+  const [checking, startChecking] = useTransition();
+  const [fileActive, setFileActive] = useState(false);
+  const [submittedHere, setSubmittedHere] = useState(false);
+  const [checked, setChecked] = useState<keyof typeof checkLabels | null>(null);
   const [saving, startSaving] = useTransition();
   const [syncing, startSyncing] = useTransition();
   const [creating, startCreating] = useTransition();
@@ -51,9 +86,7 @@ export default function IGuideSection({
   const [photoMessage, setPhotoMessage] = useState<string | null>(null);
   const [tourPickerOpen, setTourPickerOpen] = useState(false);
   const [tourSearch, setTourSearch] = useState("");
-  const [portalTours, setPortalTours] = useState<
-    ExistingIGuideOption[] | null
-  >(null);
+  const [portalTours, setPortalTours] = useState<ExistingIGuideOption[] | null>(null);
 
   function onSave() {
     setError(null);
@@ -110,34 +143,60 @@ export default function IGuideSection({
       }
       if (res.portalId) setPortalId(res.portalId);
       setOkMessage(
-        `Synced ${res.upserts ?? 0} deliverable(s)${
-          res.address ? ` from ${res.address}` : ""
-        }.`,
+        `Synced ${res.upserts ?? 0} deliverable(s)${res.address ? ` from ${res.address}` : ""}.`,
       );
     });
   }
 
-  function onCreate() {
-    if (
-      !confirm(
-        "Create a new iGuide in the iGuide Portal for this booking? This will link the returned Portal ID to the booking automatically.",
-      )
-    ) {
-      return;
-    }
+  function prepare() {
+    setError(null);
+    setOkMessage(null);
+    setTourPickerOpen(false);
+    startPreparing(async () => {
+      try {
+        const result = await loadIGuideSetup(bookingId);
+        if (result.ok) setSetup(result.setup);
+        else setError(result.error);
+      } catch {
+        setError("Could not load iGUIDE settings. Try opening setup again.");
+      }
+    });
+  }
+
+  function onCreate(order: Order) {
+    if (creating || !setup) return;
     setError(null);
     setOkMessage(null);
     startCreating(async () => {
-      const res = await createIGuideForBooking(bookingId);
-      if (!res.ok) {
-        setError(res.error ?? "iGuide create failed.");
-        return;
+      try {
+        const res = await createIGuideForBooking(bookingId, order);
+        if (!res.ok) {
+          setError(res.error ?? "Could not create this iGUIDE.");
+          return;
+        }
+        setSetup(null);
+        if (res.portalId) {
+          setPortalId(res.portalId);
+          setCreated({
+            tour: res.portalId,
+            order: res.workOrderId ?? "",
+            packageType: order.values.type,
+            address: formatAddress(order.values.address),
+          });
+        }
+        if (res.iguideId) setSavedId(res.iguideId);
+        if (order.values.type === "photos")
+          setOkMessage(
+            "Photo gallery created. Use the linked iGUIDE to add photos, then sync this booking.",
+          );
+        else if (!scanAddress || !res.workOrderId)
+          setOkMessage("Tour created. Use this same job for the scan.");
+      } catch {
+        setSetup(null);
+        setError(
+          "Creation unconfirmed. Check the iGUIDE Portal and reload this booking before trying again.",
+        );
       }
-      if (res.portalId) setPortalId(res.portalId);
-      if (res.iguideId) setSavedId(res.iguideId);
-      setOkMessage(
-        `Created iGuide${res.workOrderId ? `, work order ${res.workOrderId}` : ""}.`,
-      );
     });
   }
 
@@ -184,11 +243,7 @@ export default function IGuideSection({
 
       const synced = await syncIGuide(bookingId);
       if (!synced.ok) {
-        setError(
-          `iGUIDE linked, but its media did not sync yet: ${
-            synced.error ?? "sync failed"
-          }`,
-        );
+        setError(`iGUIDE linked, but its media did not sync yet: ${synced.error ?? "sync failed"}`);
         return;
       }
       if (synced.portalId) setPortalId(synced.portalId);
@@ -202,7 +257,40 @@ export default function IGuideSection({
 
   const hasLink = Boolean(savedId || portalId);
   const canSave = inputValue.trim() !== "";
-  const canCreate = portalApiConfigured && !portalId && !creating;
+  const canCreate =
+    portalApiConfigured && !hasLink && !creating && !preparing && !saving && !job && !cancelled;
+  const order =
+    created?.tour === portalId
+      ? created.order
+      : job?.match_source === "booking_created" && job.iguide_id === portalId
+        ? job.work_order_id
+        : null;
+  const phase =
+    job?.iguide_id === portalId ? job.status : created?.tour === portalId ? "created" : undefined;
+  const photoOnly = (created?.packageType ?? job?.package_type) === "photos";
+  const linkedAddress = created?.address || job?.order_address || scanAddress;
+  const linkedScan =
+    !photoOnly &&
+    scanAddress &&
+    linkedAddress &&
+    order &&
+    portalId &&
+    phase &&
+    !cancelled &&
+    phase !== "ready";
+  function onCheck() {
+    if (!portalId || !order) return;
+    startChecking(async () => {
+      try {
+        setOkMessage(null);
+        setError(null);
+        const status = await checkIGuideUpload(bookingId, portalId, order);
+        setChecked(submittedHere && status === "waiting" ? "received" : status);
+      } catch {
+        setChecked("unavailable");
+      }
+    });
+  }
   const filteredPortalTours = useMemo(() => {
     const query = tourSearch.trim().toLowerCase();
     if (!query) return portalTours ?? [];
@@ -213,272 +301,403 @@ export default function IGuideSection({
     );
   }, [portalTours, tourSearch]);
 
+  if (setup && !hasLink && !cancelled)
+    return (
+      <div
+        id="iguide"
+        className="min-w-0 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-3 sm:p-4"
+      >
+        <IGuideSetup
+          setup={setup}
+          bookingId={bookingId}
+          busy={creating}
+          error={error}
+          onCancel={() => {
+            setSetup(null);
+            setError(null);
+          }}
+          onSubmit={onCreate}
+        />
+      </div>
+    );
   return (
     <div
       id="iguide"
       className="space-y-4 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-4"
     >
-      <div>
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-realtor-primary">
-          iGuide
-        </h2>
-        <p className="mt-1 text-xs text-realtor-muted">
-          Create an iGUIDE from this booking, choose an existing tour from your
-          portal, or paste a tour URL as a fallback. Sync refreshes the tour,
-          floor plans, previews, and available photo downloads.{" "}
-          {portalApiConfigured
-            ? "Portal API is configured — sync uses the authenticated API when a portal ID is known."
-            : "Portal API not configured — sync can only use the limited public fallback. Connect iGUIDE in Settings → Integrations to enable the full workflow."}{" "}
-          The webhook populates the portal ID automatically when a tour
-          goes live.
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          disabled={!canCreate}
-          onClick={onCreate}
-          className="rounded-full bg-realtor-primary px-3 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
-        >
-          {creating ? "Creating…" : "Create iGUIDE"}
-        </button>
-        <button
-          type="button"
-          disabled={!portalApiConfigured || tourLoading || saving}
-          onClick={openTourPicker}
-          className="rounded-full border border-realtor-primary/25 bg-white px-3 py-2 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/45 hover:bg-realtor-primary/5 disabled:opacity-50"
-        >
-          {tourLoading
-            ? "Loading iGUIDEs..."
-            : tourPickerOpen
-              ? "Close iGUIDE list"
-              : "Choose existing iGUIDE"}
-        </button>
-        {!portalApiConfigured ? (
-          <p className="text-xs text-amber-700">
-            Add iGuide API credentials before creating tours from here.
+      {linkedScan && (
+        <section className="min-w-0 space-y-3" aria-label="Linked PLANIX project">
+          <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
+            iGUIDE · Booking linked
           </p>
-        ) : portalId ? (
-          <p className="text-xs text-realtor-muted">
-            This booking is already linked to an iGuide Portal record.
+          <h2 className="break-words text-xl font-semibold text-realtor-text">{linkedAddress}</h2>
+          <p className="break-all text-xs text-realtor-muted">
+            Tour {portalId} · Work order {order}
           </p>
-        ) : null}
-      </div>
-
-      {tourPickerOpen ? (
-        <div className="rounded-2xl border border-realtor-primary/15 bg-white/80 p-3 shadow-sm">
-          <label className="block">
-            <span className="text-xs font-semibold text-realtor-muted">
-              Search your iGUIDEs
-            </span>
-            <input
-              type="search"
-              value={tourSearch}
-              onChange={(event) => setTourSearch(event.target.value)}
-              placeholder="Search by address, alias, or Portal ID"
-              className="mt-1 w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2.5 text-sm text-realtor-text placeholder-realtor-muted/60 outline-none focus:border-realtor-primary/45"
-            />
-          </label>
-          <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
-            {filteredPortalTours.length ? (
-              filteredPortalTours.map((tour) => {
-                const isLinked = portalId === tour.id;
-                return (
-                  <button
-                    key={tour.id}
-                    type="button"
-                    disabled={saving || isLinked}
-                    onClick={() => selectPortalTour(tour)}
-                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-realtor-primary/10 bg-realtor-surface px-3 py-2 text-left transition hover:border-realtor-primary/30 hover:bg-realtor-primary/5 disabled:opacity-60"
-                  >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold text-realtor-text">
-                        {tour.address || tour.alias || tour.id}
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-realtor-muted">
-                        {[tour.alias, tour.status, tour.id]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </span>
-                    <span className="shrink-0 rounded-full border border-realtor-primary/15 px-2.5 py-1 text-[10px] font-semibold text-realtor-primary">
-                      {isLinked ? "Linked" : "Choose"}
-                    </span>
-                  </button>
-                );
-              })
-            ) : (
-              <p className="rounded-xl border border-dashed border-realtor-primary/15 px-3 py-4 text-center text-xs text-realtor-muted">
-                {portalTours?.length === 0
-                  ? "No iGUIDEs were returned by this portal account."
-                  : "No iGUIDEs match that search."}
+          {!fileActive && phase === "created" && (!checked || checked === "waiting") && (
+            <div className="space-y-2 rounded-xl border border-realtor-primary/15 bg-white p-4 text-sm text-realtor-text">
+              <h3 className="font-semibold">Upload once in PLANIX</h3>
+              <ol className="list-decimal space-y-2 pl-5">
+                <li>
+                  In Projects, tap the three dots beside your scan, then{" "}
+                  <strong>Publish to Portal</strong>.
+                </li>
+                <li>
+                  Sign in to the same account. Choose <strong>Existing</strong> and check the
+                  address and unit before uploading.
+                </li>
+                <li>
+                  Keep PLANIX open until the project shows <strong>Uploaded</strong>.
+                </li>
+              </ol>
+              <p className="text-xs leading-relaxed text-realtor-muted">
+                If this job is missing, check your iGUIDE account before creating another tour.
+                Empty jobs expire after two weeks.
               </p>
-            )}
-          </div>
-        </div>
-      ) : null}
-
-      <div className="grid gap-2 md:grid-cols-[1fr_auto_auto]">
-        <input
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          placeholder="Paste URL, alias, or Portal ID (igXXXXX)…"
-          className="rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
-        />
-        <button
-          type="button"
-          disabled={saving || !canSave}
-          onClick={onSave}
-          className="rounded-full border border-realtor-primary/20 px-3 py-2 text-sm text-realtor-text/90 hover:border-realtor-primary/40 hover:bg-realtor-primary/10 disabled:opacity-50"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button
-          type="button"
-          disabled={syncing || !hasLink || canSave}
-          onClick={onSync}
-          className="rounded-full bg-realtor-primary px-3 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
-        >
-          {syncing ? "Syncing…" : "Sync from iGUIDE"}
-        </button>
-      </div>
-      <p className="text-xs text-realtor-muted">
-        Choose from your portal above, or paste a link/Portal ID as a fallback.
-        Pasted references still need Save, then Sync from iGUIDE.
-      </p>
-
-      {savedId || portalId ? (
-        <div className="space-y-1 text-xs text-realtor-muted">
-          {savedId ? (
-            <p>
-              Alias:{" "}
-              <a
-                href={`https://youriguide.com/${savedId}/`}
-                target="_blank"
-                rel="noopener"
-                className="text-realtor-primary underline"
-              >
-                youriguide.com/{savedId}
-              </a>
-            </p>
-          ) : null}
-          {portalId ? (
-            <p>
-              Portal ID:{" "}
-              <code className="rounded bg-white/65 px-1 py-0.5 text-[11px] text-realtor-text/90">
-                {portalId}
-              </code>
-              <span className="ml-2 text-emerald-700">
-                · Portal API ready
-              </span>
-            </p>
-          ) : savedId ? (
-            <p className="text-amber-700">
-              No portal ID yet — sync will use the public RESO endpoint
-              until the ready webhook fires. If that 401s, paste the
-              Portal ID (igXXXXX) from manage.youriguide.com.
-            </p>
-          ) : null}
-          {job ? (
-            <p>
-              Job:{" "}
-              <span className="text-realtor-text/90">{job.status}</span>
-              {job.work_order_id ? (
-                <>
-                  {" · "}Work order:{" "}
-                  <code className="rounded bg-white/65 px-1 py-0.5 text-[11px] text-realtor-text/90">
-                    {job.work_order_id}
-                  </code>
-                </>
-              ) : null}
-            </p>
-          ) : null}
+            </div>
+          )}
+          <p className="text-sm text-realtor-muted">
+            When iGUIDE releases the tour, we’ll import the available media into this booking. You
+            can add your own photos separately.
+          </p>
           <button
             type="button"
-            onClick={onClear}
-            disabled={saving}
-            className="mt-1 text-[11px] text-realtor-muted/80 underline hover:text-red-800 disabled:opacity-50"
+            disabled={checking || syncing || fileActive}
+            onClick={onCheck}
+            className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
           >
-            Clear iGuide link
+            {checking ? "Checking…" : "Check upload status"}
           </button>
-        </div>
-      ) : null}
-
-      <details className="rounded-xl border border-realtor-primary/15 bg-white/65 p-3">
-        <summary className="cursor-pointer text-sm font-semibold text-realtor-text">
-          Photo ZIP download links
-        </summary>
-        <form
-          className="mt-3 space-y-3"
-          action={(formData) => {
-            setPhotoError(null);
-            setPhotoMessage(null);
-            startPhotoSaving(async () => {
-              const res = await saveIGuidePhotoDownloads(bookingId, formData);
-              if (!res.ok) {
-                setPhotoError(res.error ?? "Could not save photo downloads.");
-                return;
-              }
-              setPhotoMessage("Photo download links saved.");
-            });
-          }}
+          {checked && (
+            <p role="status" className="text-sm text-realtor-text">
+              {checkLabels[checked]}
+            </p>
+          )}
+          {checked === "done" && (
+            <button
+              type="button"
+              disabled={syncing}
+              onClick={onSync}
+              className="min-h-11 rounded-xl border border-realtor-primary px-4 py-2 text-sm font-semibold text-realtor-primary"
+            >
+              Sync from iGUIDE
+            </button>
+          )}
+          {fileUpload &&
+            (fileActive || phase !== "created" || !checked || checked === "waiting") && (
+              <details
+                open={phase !== "created"}
+                className="min-w-0 rounded-xl border border-realtor-primary/15 bg-white/70 p-3"
+              >
+                <summary className="cursor-pointer py-2 text-sm font-semibold text-realtor-text">
+                  {phase === "created" ? "Have an exported TAR file?" : "Website upload"}
+                </summary>
+                <p className="mb-3 text-xs text-realtor-muted">
+                  Only use file upload if you haven’t already sent this scan through PLANIX.
+                </p>
+                <IGuideScan
+                  key={portalId + ":" + order + ":" + phase}
+                  bookingId={bookingId}
+                  address={linkedAddress}
+                  tour={portalId}
+                  order={order}
+                  status={phase}
+                  onActivity={(active, submitted) => {
+                    setFileActive(active);
+                    if (submitted) {
+                      setSubmittedHere(true);
+                      setChecked("received");
+                    }
+                  }}
+                />
+              </details>
+            )}
+        </section>
+      )}
+      {portalId && /^ig[A-Za-z0-9]{4,32}$/.test(portalId) && !cancelled && (
+        <a
+          target="_blank"
+          rel="noreferrer"
+          href={"https://manage.youriguide.com/iguides/edit/" + portalId}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-realtor-primary underline"
         >
-          <p className="text-xs leading-relaxed text-realtor-muted">
-            Older iGUIDEs may only give us the tour and PDFs when you paste a
-            public link. If the realtor portal is missing photo downloads, copy
-            the Low-Res Image Gallery and Hi-Res Image Gallery links from the
-            iGUIDE report and save them here.
+          Open linked job in iGUIDE
+        </a>
+      )}
+      {linkedScan && (error || okMessage) && (
+        <p role="status" className="text-sm">
+          {error || okMessage}
+        </p>
+      )}
+      <fieldset
+        hidden={!!linkedScan}
+        className="min-w-0 space-y-4"
+        disabled={!!linkedScan || preparing || creating || cancelled}
+      >
+        <div>
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-realtor-primary">
+            iGUIDE
+          </h2>
+          {scanAddress && (
+            <p className="mt-1 break-words text-lg font-semibold text-realtor-text">
+              {scanAddress}
+            </p>
+          )}
+          <p className="mt-1 text-sm text-realtor-muted">
+            {photoOnly && hasLink && !cancelled
+              ? "Photo gallery only. No PLANIX scan needed."
+              : cancelled
+                ? "This booking was cancelled."
+                : job && !hasLink
+                  ? "An iGUIDE work order already exists. Check your Portal before changing the link."
+                  : scanAddress && canCreate
+                    ? "Start here before uploading in PLANIX. Already have a tour? Choose it below."
+                    : portalApiConfigured
+                      ? "Choose a tour or paste its link. Sync refreshes available media."
+                      : "Connect iGUIDE in Settings → Integrations to create a tour."}
           </p>
-          <div className="grid gap-2 md:grid-cols-2">
-            <label className="space-y-1 text-xs text-realtor-muted">
-              <span>MLS / low-res photo ZIP</span>
-              <input
-                name="mls_photo_zip_url"
-                type="url"
-                defaultValue={initialPhotoDownloads.mls ?? ""}
-                placeholder="https://youriguide.com/.../doc/gallery-low-res.zip"
-                className="w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
-              />
-            </label>
-            <label className="space-y-1 text-xs text-realtor-muted">
-              <span>High-res photo ZIP</span>
-              <input
-                name="high_res_photo_zip_url"
-                type="url"
-                defaultValue={initialPhotoDownloads.highRes ?? ""}
-                placeholder="https://youriguide.com/.../doc/gallery.zip"
-                className="w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
-              />
-            </label>
-          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            type="submit"
-            disabled={photoSaving}
-            className="rounded-full bg-realtor-primary px-3 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
+            type="button"
+            disabled={!canCreate}
+            onClick={prepare}
+            className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
           >
-            {photoSaving ? "Saving…" : "Save photo downloads"}
+            {preparing ? "Loading setup…" : "Set up iGUIDE"}
           </button>
-          {photoError ? (
-            <p className="text-sm text-red-700" role="alert">
-              {photoError}
+          <button
+            type="button"
+            disabled={!portalApiConfigured || tourLoading || saving}
+            onClick={openTourPicker}
+            className="min-h-11 rounded-xl border border-realtor-primary/25 bg-white px-4 py-2 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/45 hover:bg-realtor-primary/5 disabled:opacity-50"
+          >
+            {tourLoading
+              ? "Loading iGUIDEs..."
+              : tourPickerOpen
+                ? "Close iGUIDE list"
+                : "Choose existing iGUIDE"}
+          </button>
+          {!portalApiConfigured ? (
+            <p className="text-xs text-amber-700">
+              Add iGuide API credentials before creating tours from here.
+            </p>
+          ) : portalId ? (
+            <p className="text-xs text-realtor-muted">
+              This booking is already linked to an iGuide Portal record.
             </p>
           ) : null}
-          {photoMessage ? (
-            <p className="text-xs text-emerald-700">{photoMessage}</p>
-          ) : null}
-        </form>
-      </details>
+        </div>
 
-      {error ? (
-        <p className="text-sm text-red-700" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {okMessage ? (
-        <p className="text-xs text-emerald-700">{okMessage}</p>
-      ) : null}
+        {tourPickerOpen ? (
+          <div className="rounded-2xl border border-realtor-primary/15 bg-white/80 p-3 shadow-sm">
+            <label className="block">
+              <span className="text-xs font-semibold text-realtor-muted">Search your iGUIDEs</span>
+              <input
+                type="search"
+                value={tourSearch}
+                onChange={(event) => setTourSearch(event.target.value)}
+                placeholder="Search by address, alias, or Portal ID"
+                className="mt-1 w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2.5 text-sm text-realtor-text placeholder-realtor-muted/60 outline-none focus:border-realtor-primary/45"
+              />
+            </label>
+            <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto overscroll-contain pr-1">
+              {filteredPortalTours.length ? (
+                filteredPortalTours.map((tour) => {
+                  const isLinked = portalId === tour.id;
+                  return (
+                    <button
+                      key={tour.id}
+                      type="button"
+                      disabled={saving || isLinked}
+                      onClick={() => selectPortalTour(tour)}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-realtor-primary/10 bg-realtor-surface px-3 py-2 text-left transition hover:border-realtor-primary/30 hover:bg-realtor-primary/5 disabled:opacity-60"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold text-realtor-text">
+                          {tour.address || tour.alias || tour.id}
+                        </span>
+                        <span className="mt-0.5 block truncate text-xs text-realtor-muted">
+                          {[tour.alias, tour.status, tour.id].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-full border border-realtor-primary/15 px-2.5 py-1 text-[10px] font-semibold text-realtor-primary">
+                        {isLinked ? "Linked" : "Choose"}
+                      </span>
+                    </button>
+                  );
+                })
+              ) : (
+                <p className="rounded-xl border border-dashed border-realtor-primary/15 px-3 py-4 text-center text-xs text-realtor-muted">
+                  {portalTours?.length === 0
+                    ? "No iGUIDEs were returned by this portal account."
+                    : "No iGUIDEs match that search."}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : null}
+
+        <details
+          open={hasLink}
+          className="min-w-0 rounded-xl border border-realtor-primary/15 bg-white/70 p-3"
+        >
+          <summary className="cursor-pointer py-1 text-sm font-semibold text-realtor-text">
+            {hasLink ? "Linked tour and manual sync" : "Paste an iGUIDE link"}
+          </summary>
+          <div className="mt-3 grid gap-2 md:grid-cols-[1fr_auto_auto]">
+            <input
+              type="text"
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              placeholder="Paste URL, alias, or Portal ID (igXXXXX)…"
+              aria-label="iGUIDE link or Portal ID"
+              className="min-w-0 rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
+            />
+            <button
+              type="button"
+              disabled={saving || !canSave}
+              onClick={onSave}
+              className="rounded-full border border-realtor-primary/20 px-3 py-2 text-sm text-realtor-text/90 hover:border-realtor-primary/40 hover:bg-realtor-primary/10 disabled:opacity-50"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+            <button
+              type="button"
+              disabled={syncing || !hasLink || canSave}
+              onClick={onSync}
+              className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
+            >
+              {syncing ? "Syncing…" : "Sync from iGUIDE"}
+            </button>
+          </div>
+          <p className="mt-2 text-xs text-realtor-muted">
+            After pasting a link, choose Save, then Sync from iGUIDE.
+          </p>
+
+          {savedId || portalId ? (
+            <div className="mt-2 space-y-1 break-all text-xs text-realtor-muted">
+              {savedId ? (
+                <p>
+                  Alias:{" "}
+                  <a
+                    href={`https://youriguide.com/${savedId}/`}
+                    target="_blank"
+                    rel="noopener"
+                    className="text-realtor-primary underline"
+                  >
+                    youriguide.com/{savedId}
+                  </a>
+                </p>
+              ) : null}
+              {portalId ? (
+                <p>
+                  Portal ID:{" "}
+                  <code className="rounded bg-white/65 px-1 py-0.5 text-[11px] text-realtor-text/90">
+                    {portalId}
+                  </code>
+                  <span className="ml-2 text-emerald-700">· Portal API ready</span>
+                </p>
+              ) : savedId ? (
+                <p className="text-amber-700">
+                  No portal ID yet — sync will use the public RESO endpoint until the ready webhook
+                  fires. If that 401s, paste the Portal ID (igXXXXX) from manage.youriguide.com.
+                </p>
+              ) : null}
+              {job ? (
+                <p>
+                  Job: <span className="text-realtor-text/90">{job.status}</span>
+                  {job.work_order_id ? (
+                    <>
+                      {" · "}Work order:{" "}
+                      <code className="rounded bg-white/65 px-1 py-0.5 text-[11px] text-realtor-text/90">
+                        {job.work_order_id}
+                      </code>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                onClick={onClear}
+                disabled={saving}
+                className="mt-1 text-[11px] text-realtor-muted/80 underline hover:text-red-800 disabled:opacity-50"
+              >
+                Clear iGuide link
+              </button>
+            </div>
+          ) : null}
+        </details>
+        <details className="rounded-xl border border-realtor-primary/15 bg-white/65 p-3">
+          <summary className="cursor-pointer text-sm font-semibold text-realtor-text">
+            Photo ZIP download links
+          </summary>
+          <form
+            className="mt-3 space-y-3"
+            action={(formData) => {
+              setPhotoError(null);
+              setPhotoMessage(null);
+              startPhotoSaving(async () => {
+                const res = await saveIGuidePhotoDownloads(bookingId, formData);
+                if (!res.ok) {
+                  setPhotoError(res.error ?? "Could not save photo downloads.");
+                  return;
+                }
+                setPhotoMessage("Photo download links saved.");
+              });
+            }}
+          >
+            <p className="text-xs leading-relaxed text-realtor-muted">
+              Older iGUIDEs may only give us the tour and PDFs when you paste a public link. If the
+              realtor portal is missing photo downloads, copy the Low-Res Image Gallery and Hi-Res
+              Image Gallery links from the iGUIDE report and save them here.
+            </p>
+            <div className="grid gap-2 md:grid-cols-2">
+              <label className="space-y-1 text-xs text-realtor-muted">
+                <span>MLS / low-res photo ZIP</span>
+                <input
+                  name="mls_photo_zip_url"
+                  type="url"
+                  defaultValue={initialPhotoDownloads.mls ?? ""}
+                  placeholder="https://youriguide.com/.../doc/gallery-low-res.zip"
+                  className="w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
+                />
+              </label>
+              <label className="space-y-1 text-xs text-realtor-muted">
+                <span>High-res photo ZIP</span>
+                <input
+                  name="high_res_photo_zip_url"
+                  type="url"
+                  defaultValue={initialPhotoDownloads.highRes ?? ""}
+                  placeholder="https://youriguide.com/.../doc/gallery.zip"
+                  className="w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text placeholder-realtor-muted/60 focus:outline-none focus:ring-2 focus:ring-realtor-primary/60"
+                />
+              </label>
+            </div>
+            <button
+              type="submit"
+              disabled={photoSaving}
+              className="min-h-11 rounded-xl bg-realtor-primary px-4 py-2 text-sm font-semibold text-white hover:bg-realtor-primary/90 disabled:opacity-50"
+            >
+              {photoSaving ? "Saving…" : "Save photo downloads"}
+            </button>
+            {photoError ? (
+              <p className="text-sm text-red-700" role="alert">
+                {photoError}
+              </p>
+            ) : null}
+            {photoMessage ? <p className="text-xs text-emerald-700">{photoMessage}</p> : null}
+          </form>
+        </details>
+
+        {error ? (
+          <p className="text-sm text-red-700" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {okMessage ? <p className="text-xs text-emerald-700">{okMessage}</p> : null}
+      </fieldset>
     </div>
   );
 }

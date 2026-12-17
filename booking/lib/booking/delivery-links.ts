@@ -109,7 +109,47 @@ export function buildDeliveryLinks(
     );
   }
 
-  if (iGuideAlias) {
+  // New imports carry an explicit asset list. Never offer a tour for a
+  // photos-only order or invent two PDF links for a missing floor plan.
+  const supplied = deliverables.filter(
+    (row) =>
+      row.source === "iguide" &&
+      metadataString(row.metadata, "asset_manifest") === "1" &&
+      metadataString(row.metadata, "alias") === iGuideAlias,
+  );
+  const tour = supplied.find((row) => row.type === "virtual_tour");
+  const plan = supplied.find((row) => row.type === "floor_plan");
+  if (iGuideAlias && supplied.length) {
+    if (tour) {
+      add(
+        "tour",
+        "iGUIDE branded tour",
+        metadataString(tour.metadata, "branded_url") ?? iguideViewerUrl(iGuideAlias),
+        "iguide",
+      );
+      add(
+        "tour",
+        "iGUIDE unbranded tour",
+        metadataString(tour.metadata, "unbranded_url") ?? iguideUnbrandedUrl(iGuideAlias),
+        "iguide",
+      );
+    }
+    if (plan) {
+      add(
+        "floor_plans",
+        "Floor plan PDF (feet)",
+        metadataString(plan.metadata, "pdf_imperial"),
+        "iguide",
+      );
+      add(
+        "floor_plans",
+        "Floor plan PDF (meters)",
+        metadataString(plan.metadata, "pdf_metric"),
+        "iguide",
+      );
+      add("floor_plans", "Floor plan", metadataString(plan.metadata, "floor_url"), "iguide");
+    }
+  } else if (iGuideAlias) {
     add("tour", "iGUIDE branded tour", iguideViewerUrl(iGuideAlias), "iguide");
     add("tour", "iGUIDE unbranded tour", iguideUnbrandedUrl(iGuideAlias), "iguide");
     add("floor_plans", "Floor plan PDF (feet)", iguideFloorplanPdfUrl(iGuideAlias), "iguide");
@@ -131,19 +171,24 @@ export function buildDeliveryLinks(
       `https://youriguide.com/${iGuideAlias}/doc/branded_property_overview_metric.pdf`,
       "iguide",
     );
+  }
+  if (iGuideAlias && (tour || !supplied.length)) {
     add(
       "tools",
       "Feature sheet creator",
       `https://manage.youriguide.com/feature_sheet/?g=${iGuideAlias}`,
       "iguide",
     );
-    add("tools", "iGUIDE embed tool", `https://manage.youriguide.com/embed/${iGuideAlias}/`, "iguide");
+    add(
+      "tools",
+      "iGUIDE embed tool",
+      `https://manage.youriguide.com/embed/${iGuideAlias}/`,
+      "iguide",
+    );
     add(
       "tools",
       "Create virtual showing",
-      `https://show.youriguide.com/create?url=${encodeURIComponent(
-        iguideViewerUrl(iGuideAlias),
-      )}`,
+      `https://show.youriguide.com/create?url=${encodeURIComponent(iguideViewerUrl(iGuideAlias))}`,
       "iguide",
     );
   }
@@ -261,6 +306,9 @@ function categoryForDeliverable(
 function findIGuideAlias(deliverables: DeliveryLinkInput[]): string | null {
   for (const deliverable of deliverables) {
     if (deliverable.source !== "iguide") continue;
+    const supplied = metadataString(deliverable.metadata, "alias");
+    if (supplied && metadataString(deliverable.metadata, "asset_manifest") === "1" &&
+      parseIGuideAlias(supplied) === supplied) return supplied;
     const candidates = [
       metadataString(deliverable.metadata, "branded_url"),
       metadataString(deliverable.metadata, "pdf_imperial"),

@@ -14,6 +14,22 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request:Request){
+  if(process.env.LISTING_DELIVERY_AUTOMATION!=="true" || !finalsCronAuthorized(request,process.env.CRON_SECRET))return existingTasks(request);
+  const [main,delivery]=await Promise.allSettled([existingTasks(request),runDelivery()]);
+  if(delivery.status==="rejected")return NextResponse.json({ok:false,error:"Listing delivery check failed."},{status:503});
+  return main.status==="fulfilled"?main.value:NextResponse.json({ok:false},{status:503});
+}
+
+async function runDelivery(){
+  const end=Date.now()+30_000;
+  const {tick}=await import("@/lib/listing-workflow/queue");
+  const {runWithVerifiedAdminActionContext}=await import("@/lib/auth/admin-action-context");
+  const {createInvoice}=await import("@/app/admin/bookings/[id]/actions");
+  // tick verifies the stored approver's active membership before this call.
+  return tick((id,admin)=>runWithVerifiedAdminActionContext(admin,()=>createInvoice(id)),end);
+}
+
+async function existingTasks(request:Request){
   if(process.env.PHOTO_FINALS_DISPATCH_ENABLED!=='true'||!finalsCronAuthorized(request,process.env.CRON_SECRET))return runOutbox(request);
   // Join both bounded tasks before returning; never detach finals work on errors.
   const [outbox,finals]=await Promise.allSettled([runOutbox(request),runFinalsDispatch(process.env,createProductionFinalsRuntime)]);

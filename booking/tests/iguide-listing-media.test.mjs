@@ -1,0 +1,351 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { loadSource, resultQuery } from "./helpers/source-module.mjs";
+
+const require = createRequire(import.meta.url);
+require("tsx/cjs");
+const { listingMedia } = require("../lib/booking/listing-media.ts");
+const { buildDeliveryLinks } = require("../lib/booking/delivery-links.ts");
+const lib = "lib/integrations/iguide/";
+const parse = loadSource(lib + "parse-id.ts");
+const downloads = loadSource(lib + "photo-downloads.ts");
+const alias = "sample_house";
+const portal = "igDEMO001";
+const org = "tenant";
+const base = "https://youriguide.com/" + alias + "/";
+const doc = base + "doc/";
+const floor = (unit, number = 1) => ({
+  id: number,
+  floorName: number === 1 ? "Main floor" : "Upper floor",
+  url: doc + "floor_" + unit + "_en_" + number + ".jpg?accessToken=fixture",
+});
+const rich = {
+  galleryLowResZip: doc + "gallery-low-res_en.zip",
+  galleryZip: doc + "gallery.zip",
+  galleryFrontImage: doc + "front.image",
+  embedImage: doc + "embed_preview.jpg",
+  pdfImperial: doc + "floorplan_imperial_en.pdf",
+  pdfMetric: doc + "floorplan_metric_en.pdf",
+  jpgImperial: [floor("imperial"), floor("imperial", 2)],
+  jpgMetric: [floor("metric")],
+};
+
+function harness() {
+  const booking = {
+    id: "booking",
+    organization_id: org,
+    property_id: "property",
+    iguide_id: alias,
+    iguide_portal_id: portal,
+    status: "editing",
+  };
+  const tables = { bookings: [booking], deliverables: [], iguide_jobs: [] };
+  const fixture = { media: [], assets: {}, credentials: true };
+  const db = {
+    from(name) {
+      const rows = tables[name];
+      assert.ok(rows, name);
+      const filters = [];
+      let remove = false;
+      const query = {
+        select() {
+          return query;
+        },
+        eq(k, v) {
+          filters.push((r) => r[k] === v);
+          return query;
+        },
+        neq(k, v) {
+          filters.push((r) => r[k] !== v);
+          return query;
+        },
+        in(k, v) {
+          filters.push((r) => v.includes(r[k]));
+          return query;
+        },
+        delete() {
+          remove = true;
+          return query;
+        },
+        returns() {
+          const matches = rows.filter((row) => filters.every((fn) => fn(row)));
+          if (remove) for (const row of matches) rows.splice(rows.indexOf(row), 1);
+          return { data: structuredClone(matches), error: null };
+        },
+        then(resolve) {
+          resolve(query.returns());
+        },
+        maybeSingle() {
+          const { data } = query.returns();
+          assert.ok(data.length <= 1);
+          return { data: data[0] ?? null, error: null };
+        },
+        upsert(items, { onConflict }) {
+          for (const value of [items].flat()) {
+            const row = structuredClone({ ...value, organization_id: org });
+            const old = rows.find((r) => onConflict.split(",").every((k) => r[k] === row[k]));
+            if (old) Object.assign(old, row);
+            else rows.push({ ...row, id: "r" + rows.length });
+          }
+          return { error: null };
+        },
+      };
+      return query;
+    },
+  };
+  const client = loadSource(
+    lib + "client.ts",
+    { "./parse-id": parse },
+    {
+      AbortSignal,
+      fetch: async (url) => {
+        assert.equal(url, base + "reso/autofill");
+        return fixture.media === null
+          ? new Response("", { status: 401 })
+          : Response.json({ Media: fixture.media });
+      },
+    },
+  );
+  const sync = loadSource(lib + "sync.ts", {
+    "@/lib/organizations/default": { DEFAULT_ORGANIZATION_ID: "not-used" },
+    "@/lib/supabase/server": { getServiceSupabase: () => db },
+    "./parse-id": parse,
+    "./photo-downloads": downloads,
+    "./client": client,
+    "./portal-client": {
+      hasPortalCredentials: async () => fixture.credentials,
+      getAssetUrls: async (p, { organizationId }) => {
+        assert.equal(organizationId, org);
+        assert.equal(p, booking.iguide_portal_id);
+        return { ok: true, data: { languages: { en: fixture.assets } } };
+      },
+    },
+  });
+  const release = (media = rich, kind = "standard") =>
+    sync.syncIGuideFromReadyEvent(
+      booking,
+      {
+        iguideId: booking.iguide_portal_id,
+        iguideAlias: alias,
+        workOrderId: "work",
+        type: "ready",
+        billingInfo: { iguideType: kind, billableAreaSqFeet: 2000 },
+        urls: { publicUrl: base, mediaUrls: { en: media } },
+        authtoken: "sample-token",
+      },
+      "booking_created",
+      { organizationId: org },
+    );
+  return {
+    booking,
+    fixture,
+    release,
+    rows: tables.deliverables,
+    model: () => listingMedia(tables.deliverables, booking),
+    links: () => buildDeliveryLinks(tables.deliverables, ""),
+    resync: () => sync.syncIGuideForBooking(booking, { organizationId: org }),
+  };
+}
+
+test("a sparse authenticated refresh and a repeated release retain both plan formats, ZIPs and a single gallery", async () => {
+  const h = harness();
+  h.fixture.assets = { pdfMetric: rich.pdfMetric };
+  h.fixture.media = [
+    { MediaCategory: "Photo", MediaURL: base + "images/one.jpg" },
+    { MediaCategory: "Photo", MediaURL: base + "images/one.jpg" },
+    {
+      MediaCategory: "FloorPlan",
+      MediaType: "image/jpeg",
+      MediaURL: doc + "floor_metric_en_1.jpg",
+    },
+    { MediaCategory: "Photo", MediaURL: "https://outside.example/file.jpg" },
+    { MediaCategory: "Video", MediaURL: base + "video.jpg" },
+    { MediaCategory: "Photo", MediaURL: base + "images/two.jpg" },
+  ];
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await h.release()).ok, true);
+    assert.equal(h.rows.length, 3);
+    const m = h.model();
+    assert.deepEqual(
+      m.photos.map((x) => x.label),
+      ["one.jpg", "two.jpg"],
+    );
+    assert.equal(m.previewOnly, false);
+    assert.equal(m.tours.length, 2);
+    assert.equal(m.pdfs.length, 2);
+    assert.deepEqual(
+      m.floors.feet.map((x) => x.label),
+      ["Main floor", "Upper floor"],
+    );
+    assert.equal(m.floors.metres.length, 1);
+    assert.equal(
+      m.floors.feet[0].url,
+      "/api/iguide/download?url=" + encodeURIComponent(doc + "floor_imperial_en_1.jpg"),
+    );
+    assert.equal(h.links().filter((x) => x.category === "photos").length, 2);
+  }
+  h.fixture.assets = { galleryFrontImage: rich.galleryFrontImage };
+  h.fixture.media = null;
+  assert.equal((await h.resync()).ok, true);
+  assert.equal(h.model().photos.length, 2);
+  assert.equal(h.model().floors.feet.length, 2);
+  assert.equal(h.rows.find((x) => x.type === "virtual_tour").metadata.billable_area_sqft, 2000);
+});
+
+test("a cover and a tour embed do not count as two photographs and manual video links survive", async () => {
+  const h = harness();
+  h.fixture.media = null;
+  h.rows.push({
+    id: "v",
+    ready_at: "now",
+    source: "manual",
+    type: "video",
+    url: "https://vimeo.com/123",
+    metadata: null,
+  });
+  await h.release(rich);
+  assert.equal(h.model().previewOnly, true);
+  assert.deepEqual(h.model().photos, [{ label: "Gallery preview", url: rich.galleryFrontImage }]);
+  assert.equal(h.model().videos.length, 1);
+  assert.equal(h.rows.length, 4);
+});
+
+test("ZIP-only photos, tour-only Radix and a partial floor plan never create unavailable downloads", async () => {
+  const p = harness();
+  await p.release({ galleryMlsZip: doc + "gallery-mls.zip" }, "photos");
+  assert.deepEqual(
+    p.rows.map((x) => x.type),
+    ["photo_gallery"],
+  );
+  assert.deepEqual(
+    p.links().map((x) => x.category),
+    ["photos"],
+  );
+  assert.equal(p.model().photos.length, 0);
+  const r = harness();
+  await r.release({ embedImage: rich.embedImage }, "radix");
+  assert.deepEqual(
+    r.rows.map((x) => x.type),
+    ["virtual_tour"],
+  );
+  assert.equal(
+    r.links().some((x) => x.category === "floor_plans"),
+    false,
+  );
+  const f = harness();
+  await f.release({ pdfMetric: rich.pdfMetric });
+  assert.deepEqual(
+    f
+      .links()
+      .filter((x) => x.category === "floor_plans")
+      .map((x) => x.url),
+    [rich.pdfMetric],
+  );
+  assert.equal(f.model().photos.length, 0);
+});
+
+test("no stale release follows a replacement Portal ID, even with a reused public alias", async () => {
+  const h = harness();
+  await h.release();
+  h.booking.iguide_portal_id = "igDIFFERENT";
+  assert.equal(h.model().received, false);
+  await h.release({ pdfMetric: rich.pdfMetric });
+  assert.equal(h.model().pdfs.length, 1);
+  assert.equal(h.model().floors.feet.length, 0);
+  assert.equal(h.model().photos.length, 0);
+  assert.equal(h.rows.length, 2);
+  h.booking.iguide_id = null;
+  h.booking.iguide_portal_id = null;
+  assert.equal(h.model().received, false);
+});
+
+test("invalid URLs, cross-tour assets, drafts and a cancelled booking cannot populate the gallery", async () => {
+  const h = harness();
+  const input = {
+    jpgMetric: [
+      null,
+      { url: "https://example.invalid/f.jpg" },
+      { ...floor("metric"), url: "https://youriguide.com/another/doc/floor_metric_en_2.jpg" },
+    ],
+    galleryFrontImage: "https://bad@youriguide.com/" + alias + "/doc/front.image",
+    galleryZip: "https://youriguide.com:9012/" + alias + "/doc/gallery.zip",
+  };
+  await h.release(input);
+  assert.deepEqual(
+    h.rows.map((x) => x.type),
+    ["virtual_tour"],
+  );
+  h.rows[0].ready_at = null;
+  assert.equal(h.model().received, false);
+  h.booking.status = "cancelled";
+  assert.equal((await h.release()).ok, false);
+  assert.equal(h.rows.length, 1);
+});
+
+test("a verified webhook can populate gallery images even without an authenticated asset response", async () => {
+  const h = harness();
+  h.fixture.credentials = false;
+  h.fixture.media = [{ MediaCategory: "Photo", MediaURL: base + "images/one.jpg" }];
+  await h.release({});
+  assert.equal(h.model().photos[0].label, "one.jpg");
+});
+
+test("an authenticated floor image refresh requests the exact unit and floor, with no URL token in the page", async () => {
+  const requests = [];
+  const target = doc + "floor_imperial_en_2.jpg";
+  const user = {role:"admin", organizationId:org, userId:"owner"};
+  const route = loadSource(
+    "app/api/iguide/download/route.ts",
+    {
+      "next/server": { NextResponse: Response },
+      "@/lib/integrations/iguide/bounded-media": { boundedMediaResponse: async (res) => res },
+      "@/lib/auth/require-user": { requireUser: async () => user },
+      "@/lib/integrations/iguide/portal-client": {
+        getAssetUrls: async () => ({ ok: true, data: { languages: { en: rich } } }),
+        getReadyEventObject: async () => ({ ok: false }),
+      },
+      "@/lib/integrations/iguide/parse-id": parse,
+      "@/lib/integrations/iguide/photo-downloads": downloads,
+      "@/lib/supabase/server": {
+        getServerSupabase: () => ({
+          from: () =>
+            resultQuery({
+              data: {
+                id: "booking",
+                owner_id: "owner",
+                realtor_media_access: "view",
+                status: "delivered",
+                organization_id: org,
+                iguide_id: alias,
+                iguide_portal_id: portal,
+              },
+            }),
+        }),
+        getServiceSupabase: () => ({ from: () => resultQuery({ data: null }) }),
+      },
+    },
+    {
+      AbortSignal,
+      Response,
+      fetch: async (u) => {
+        requests.push(String(u));
+        return new Response("sample", { headers: { "content-type": "image/jpeg" } });
+      },
+    },
+  );
+  const result = await route.GET({
+    nextUrl: new URL("https://local.invalid/api/iguide/download?url=" + encodeURIComponent(target)),
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(requests, [target + "?accessToken=fixture"]);
+  assert.equal(result.headers.get("cache-control"), "private, no-store");
+  user.role = "realtor";
+  for (const file of [rich.galleryZip, rich.pdfImperial]) {
+    const denied = await route.GET({
+      nextUrl: new URL("https://local.invalid/api/iguide/download?url=" + encodeURIComponent(file)),
+    });
+    assert.equal(denied.status, 403);
+  }
+  assert.equal(requests.length, 1, "view only cannot fetch a package or document using an old link");
+});

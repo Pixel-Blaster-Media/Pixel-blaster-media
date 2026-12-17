@@ -1,7 +1,9 @@
+import {beforeWorkflow,workflowComponents,beforeDelivery,deliveryComponents} from "./helpers/listing-delivery-boundary.mjs";
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import {beforeIGuideUpload,uploadComponents} from './helpers/iguide-upload-ui-boundary.mjs';
 import {beforeBookingDesignUi,bookingDesignUiPaths} from './helpers/booking-design-ui-boundary.mjs';
 import {beforeFinalsUi} from './helpers/photo-finals-ui-boundary.mjs';
 import {beforeBookingAuditUi,bookingAuditUiPaths} from './helpers/booking-audit-ui-boundary.mjs';
@@ -10,7 +12,16 @@ import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './help
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
-const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8'))));
+const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,beforeIGuideUpload(p,readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')))));
+test('booking upload controls match the exact functional change', () => {
+  for (const path of uploadComponents) read(path);
+});
+test('the new delivery components match the reviewed listing slice',()=>{
+  for (const path of deliveryComponents)beforeDelivery(path,readFileSync(new URL('../'+path,import.meta.url),'utf8'));
+});
+test('delivery workflow preserves its own source boundary',()=>{
+  for (const path of workflowComponents) beforeWorkflow(path,readFileSync(new URL('../'+path,import.meta.url),'utf8'));
+});
 const changes = {
   'app/admin/bookings/[id]/BookingWorkspaceTabs.tsx': [['precision-panel ', ''], ['precision-shoot-tabs ', '']],
   'app/admin/bookings/[id]/MediaWorkflow.tsx': [['precision-shoot-planned ', '']],
@@ -76,6 +87,10 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
     // Only the newly themed surfaces verified against the release above.
     .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
+    // The booking upload and setup controls have a separate exact source check above.
+    .filter(f => !uploadComponents.includes(f))
+    .filter(f => !deliveryComponents.includes(f))
+    .filter(f => !workflowComponents.includes(f) || Object.hasOwn(changes,f))
     // The editorial catalogue has separate interaction and pricing checks.
     .filter(f => !['Icon','Picker','Masthead','OrderCover'].some(name => f === 'app/book/_editorial/' + name + '.tsx'))
     // New sign-in controls and the exact auth changes checked above.
@@ -85,6 +100,8 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     .filter(f => !['app/book/success/page.tsx', 'app/book/_components/BookingContact.tsx'].includes(f))
     // New functional gallery viewer has dedicated URL, validation and browser coverage.
     .filter(f => f !== 'components/WebsiteGalleryDialog.tsx')
+    // The new photo editor is exercised by the Listing Studio component and HTTP tests.
+    .filter(f => !['components/media/PhotoStudio.tsx', 'components/media/StageRoom.tsx'].includes(f))
     // Retired components are outside the old skin only while absent.
     .filter(f => !['app/start/StartCompanyForm.tsx', 'app/auth/oauth/OAuthButtons.tsx', 'app/admin/AdminBottomNav.tsx'].includes(f)
       || existsSync(new URL(f, cwd)))

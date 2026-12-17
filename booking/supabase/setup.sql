@@ -14618,6 +14618,148 @@ notify pgrst,'reload schema';
 -- ============================================================================
 
 -- ============================================================================
+-- Begin supabase/migrations/20261214200013_photo_finals_legacy_organization.sql
+-- ============================================================================
+
+-- Compatibility with the existing Pixel Blaster organization identifier.
+-- Protected by the same runtime allowlists, current membership/ownership,
+-- rights, and booking checks. All non-organization identifiers remain v4.
+create function public.photo_finals_scoped_identifiers(p_org text, variadic ids text[])
+returns void language plpgsql immutable set search_path='' as $$
+begin
+ if p_org is distinct from '00000000-0000-0000-0000-000000000001' then
+  perform public.photo_finals_identifiers(p_org);
+ end if;
+ perform public.photo_finals_identifiers(variadic ids);
+end $$;
+revoke all on function public.photo_finals_scoped_identifiers(text,text[]) from public, anon, authenticated;
+grant execute on function public.photo_finals_scoped_identifiers(text,text[]) to service_role;
+
+
+create or replace function public.photo_finals_release_manifest(p_org uuid,p_booking uuid,p_property uuid,p_batch uuid,p_release uuid,p_revision integer,p_versions jsonb)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare v public.media_versions; item jsonb; items jsonb:='[]'; n integer:=0; total bigint:=0; assets uuid[]:='{}';
+begin
+ perform public.photo_finals_scoped_identifiers(p_org::text,p_booking::text,p_property::text,p_batch::text,p_release::text);
+ if jsonb_typeof(p_versions) is distinct from 'array' or jsonb_array_length(p_versions) not between 1 and 100 then raise exception 'finals_selection_invalid' using errcode='22023';end if;
+ if not exists(select 1 from public.media_batches where organization_id=p_org and id=p_batch and property_id=p_property and booking_id=p_booking)
+ or not exists(select 1 from public.bookings where organization_id=p_org and id=p_booking and property_id=p_property) then raise exception 'finals_booking_denied' using errcode='42501';end if;
+ perform public.photo_finals_identifiers(variadic array(select value from jsonb_array_elements_text(p_versions)));
+ -- Sorted locks avoid reversed-selection deadlocks; output uses submitted ordinality.
+ perform 1 from public.media_versions where organization_id=p_org and id in(select value::uuid from jsonb_array_elements_text(p_versions)) order by id for share;
+ for item in select value from jsonb_array_elements(p_versions) loop
+  if jsonb_typeof(item) is distinct from 'string' then raise exception 'finals_selection_invalid' using errcode='22023';end if;
+  select * into v from public.media_versions where organization_id=p_org and id=(item#>>'{}')::uuid and property_id=p_property and batch_id=p_batch;
+  if not found or not coalesce(v.ingest_state in ('accepted','deriving','review_pending') and v.object_tier='master'
+   and v.mime_type='image/jpeg' and v.accepted_at<=clock_timestamp() and v.byte_size between 1 and 33554432
+   and v.width_px between 1 and 16384 and v.height_px between 1 and 16384 and v.width_px::bigint*v.height_px<=100000000
+   and v.bucket_name is not null and octet_length(v.sha256)=32
+   and v.object_key='masters/'||p_org||'/'||v.asset_id||'/'||v.id||'/'||encode(v.sha256,'hex')||'.jpg'
+   and (v.rights_effective_at is null or v.rights_effective_at<=clock_timestamp())
+   and (v.rights_expires_at is null or v.rights_expires_at>clock_timestamp()),false)
+   or v.asset_id=any(assets) then raise exception 'finals_selection_invalid' using errcode='23514';end if;
+  perform public.photo_finals_identifiers(v.id::text,v.asset_id::text);
+  assets:=array_append(assets,v.asset_id);total:=total+v.byte_size;
+  if total>1073741824 then raise exception 'finals_selection_bound' using errcode='54000';end if;
+  items:=items||jsonb_build_array(jsonb_build_object('position',n,'media_version_id',v.id,'asset_id',v.asset_id,'version_number',v.version_number,
+   'display_filename',lpad((n+1)::text,3,'0')||'.jpg','bucket_name',v.bucket_name,'object_key',v.object_key,'sha256',encode(v.sha256,'hex'),
+   'byte_size',v.byte_size,'mime_type',v.mime_type,'width_px',v.width_px,'height_px',v.height_px,'edit_class',v.edit_class,'disclosure_class',v.disclosure_class,
+   'rights_effective_at',v.rights_effective_at,'rights_expires_at',v.rights_expires_at));n:=n+1;
+ end loop;
+ return jsonb_build_object('kind','finished_jpeg_release.v2','manifest_version',2,'organization_id',p_org,'booking_id',p_booking,'property_id',p_property,
+  'batch_id',p_batch,'release_id',p_release,'revision_number',p_revision,'transforms',public.photo_finals_transform_specs(),'items',items);
+end $$;
+
+create or replace function public.photo_finals_prepare_release(p_org uuid,p_actor uuid,p_booking uuid,p_property uuid,p_batch uuid,p_release uuid,p_expected_revision integer,p_versions jsonb)
+returns public.gallery_releases language plpgsql security invoker set search_path='' set lock_timeout='5s' as $$
+declare r public.gallery_releases; prev public.gallery_releases; m jsonb; item jsonb; d uuid; download_id uuid;
+begin
+ perform public.photo_finals_scoped_identifiers(p_org::text,p_actor::text,p_booking::text,p_property::text,p_batch::text,p_release::text);
+ if jsonb_typeof(p_versions) is distinct from 'array' then raise exception 'finals_selection_invalid' using errcode='22023';end if;
+ perform public.photo_finals_identifiers(variadic array(select value from jsonb_array_elements_text(p_versions)));
+ perform public.photo_finals_release_actor(p_org,p_actor);
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('finals-release:'||p_org||':'||p_batch,0));
+ perform 1 from public.media_batches where organization_id=p_org and id=p_batch and booking_id=p_booking and property_id=p_property;
+ if not found then raise exception 'finals_booking_denied' using errcode='42501';end if;
+ select * into r from public.gallery_releases where organization_id=p_org and id=p_release;
+ if found then
+  if r.batch_id is distinct from p_batch or r.property_id is distinct from p_property or r.revision_number is distinct from p_expected_revision+1
+   or (select jsonb_agg(x->'media_version_id' order by ord) from jsonb_array_elements(r.manifest->'items') with ordinality as t(x,ord)) is distinct from p_versions
+   then raise exception 'finals_release_replay_conflict' using errcode='23514';end if;return r;
+ end if;
+ select * into prev from public.gallery_releases where organization_id=p_org and property_id=p_property and batch_id=p_batch order by revision_number desc limit 1;
+ if p_expected_revision is null or coalesce(prev.revision_number,0)<>p_expected_revision then raise exception 'finals_stale_revision' using errcode='40001';end if;
+ m:=public.photo_finals_release_manifest(p_org,p_booking,p_property,p_batch,p_release,p_expected_revision+1,p_versions);
+ insert into public.gallery_releases(id,organization_id,property_id,batch_id,revision_number,supersedes_release_id,manifest_version,manifest,manifest_sha256,created_by)
+ values(p_release,p_org,p_property,p_batch,p_expected_revision+1,prev.id,2,m,pg_catalog.sha256(convert_to(m::text,'UTF8')),p_actor) returning * into r;
+ for item in select value from jsonb_array_elements(m->'items') loop
+  insert into public.media_derivatives(organization_id,property_id,batch_id,source_version_id,profile_id,profile_version,derivative_class,profile_status)
+  values(p_org,p_property,p_batch,(item->>'media_version_id')::uuid,'web.listing.2048.v1',2,'web','defined') on conflict(organization_id,source_version_id,profile_id,profile_version) do nothing;
+  select id into d from public.media_derivatives where organization_id=p_org and source_version_id=(item->>'media_version_id')::uuid and profile_id='web.listing.2048.v1' and profile_version=2;
+  insert into public.media_derivatives(organization_id,property_id,batch_id,source_version_id,profile_id,profile_version,derivative_class,profile_status)
+  values(p_org,p_property,p_batch,(item->>'media_version_id')::uuid,'ontario.proptx.provisional.2026-08-11.v1',2,'mls','provisional') on conflict(organization_id,source_version_id,profile_id,profile_version) do nothing;
+  select id into download_id from public.media_derivatives where organization_id=p_org and source_version_id=(item->>'media_version_id')::uuid and profile_id='ontario.proptx.provisional.2026-08-11.v1' and profile_version=2;
+  insert into public.gallery_release_items(organization_id,property_id,batch_id,release_id,media_version_id,display_derivative_id,download_derivative_id,position,display_filename)
+  values(p_org,p_property,p_batch,r.id,(item->>'media_version_id')::uuid,d,download_id,(item->>'position')::integer,item->>'display_filename');
+ end loop;
+ update public.gallery_releases set state='review_pending' where organization_id=p_org and id=r.id returning * into r;return r;
+end $$;
+
+create or replace function public.photo_finals_approve_release(p_org uuid,p_actor uuid,p_booking uuid,p_property uuid,p_release uuid,p_revision integer,p_hash text)
+returns jsonb language plpgsql security invoker set search_path='' set lock_timeout='5s' as $$
+declare r public.gallery_releases; m jsonb; b public.media_batches; ids jsonb; j uuid;
+begin
+ perform public.photo_finals_scoped_identifiers(p_org::text,p_actor::text,p_booking::text,p_property::text,p_release::text);
+ perform public.photo_finals_release_actor(p_org,p_actor);
+ select * into r from public.gallery_releases where organization_id=p_org and id=p_release;
+ if not found or r.property_id is distinct from p_property or not exists(select 1 from public.media_batches where organization_id=p_org and id=r.batch_id and booking_id=p_booking and property_id=p_property) then raise exception 'finals_release_denied' using errcode='42501';end if;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('finals-release:'||p_org||':'||r.batch_id,0));
+ select * into b from public.media_batches where organization_id=p_org and id=r.batch_id;
+ select * into r from public.gallery_releases where organization_id=p_org and id=p_release for update;
+ if p_revision is distinct from r.revision_number or p_hash is distinct from encode(r.manifest_sha256,'hex') then raise exception 'finals_stale_selection' using errcode='40001';end if;
+ if r.approved_at is not null then
+  select id into j from public.media_ingest_jobs where organization_id=p_org and finals_release_id=r.id;
+  if j is null then raise exception 'finals_job_missing' using errcode='23514';end if;
+  return jsonb_build_object('id',r.id,'state',r.state,'job_id',j);
+ end if;
+ if r.state<>'review_pending' or exists(select 1 from public.gallery_releases where organization_id=p_org and batch_id=r.batch_id and revision_number>r.revision_number) then raise exception 'finals_stale_revision' using errcode='40001';end if;
+ select jsonb_agg(to_jsonb(media_version_id) order by position) into ids from public.gallery_release_items where organization_id=p_org and release_id=r.id;
+ m:=public.photo_finals_release_manifest(p_org,b.booking_id,r.property_id,r.batch_id,r.id,r.revision_number,ids);
+ if m is distinct from r.manifest or pg_catalog.sha256(convert_to(m::text,'UTF8')) is distinct from r.manifest_sha256 or exists(select 1 from public.gallery_release_items i where i.organization_id=p_org and i.release_id=r.id and
+  (i.position not between 0 and jsonb_array_length(ids)-1 or i.display_filename<>lpad((i.position+1)::text,3,'0')||'.jpg'
+   or not exists(select 1 from public.media_derivatives d where d.organization_id=p_org and d.id=i.display_derivative_id and d.source_version_id=i.media_version_id and d.profile_id='web.listing.2048.v1' and d.profile_version=2)
+   or not exists(select 1 from public.media_derivatives d where d.organization_id=p_org and d.id=i.download_derivative_id and d.source_version_id=i.media_version_id and d.profile_id='ontario.proptx.provisional.2026-08-11.v1' and d.profile_version=2))) then raise exception 'finals_stale_selection' using errcode='40001';end if;
+ update public.gallery_release_items set approval_state='approved',approved_by=p_actor,approved_at=clock_timestamp() where organization_id=p_org and release_id=r.id;
+ update public.gallery_releases set state='approved',approved_by=p_actor,approved_at=clock_timestamp() where organization_id=p_org and id=r.id;
+ insert into public.media_packages(organization_id,property_id,batch_id,release_id,package_type,manifest_sha256)
+ select p_org,r.property_id,r.batch_id,r.id,x,r.manifest_sha256 from unnest(array['full_res_zip','mls_zip']) x;
+ insert into public.media_ingest_jobs(organization_id,property_id,batch_id,job_kind,idempotency_key,finals_release_id,finals_actor_id)
+ values(p_org,r.property_id,r.batch_id,'package','finals_package:'||r.id,r.id,p_actor) returning id into j;
+ update public.gallery_releases set state='packaging' where organization_id=p_org and id=r.id;
+ return jsonb_build_object('id',r.id,'state','packaging','job_id',j);
+end $$;
+
+create or replace function public.photo_finals_index_hash(p_index jsonb) returns text language plpgsql immutable set search_path='' as $$
+declare n bigint; c integer; b bytea;
+begin
+ if not coalesce(jsonb_typeof(p_index)='object' and p_index->'version'='1'::jsonb and p_index->'chunk_size'='131072'::jsonb
+ and jsonb_typeof(p_index->'byte_size')='number' and (p_index->>'byte_size')::numeric=trunc((p_index->>'byte_size')::numeric)
+ and (p_index->>'byte_size')::bigint between 1 and 1100000000
+ and p_index->>'manifest_sha256' ~ '^[0-9a-f]{64}$' and p_index->>'package_sha256' ~ '^[0-9a-f]{64}$'
+ and p_index->>'digests' ~ '^[0-9a-f]+$',false) then raise exception 'finals_index_invalid' using errcode='23514';end if;
+ perform public.photo_finals_scoped_identifiers(p_index->>'organization_id',p_index->>'package_id',p_index->>'release_id');
+ n:=(p_index->>'byte_size')::bigint;c:=((n+131071)/131072)::integer;
+ if p_index->'chunk_count' is distinct from to_jsonb(c) or length(p_index->>'digests')<>c*64 then raise exception 'finals_index_geometry' using errcode='23514';end if;
+ b:=convert_to('PFCHIDX1','UTF8')||uuid_send((p_index->>'organization_id')::uuid)||uuid_send((p_index->>'package_id')::uuid)||uuid_send((p_index->>'release_id')::uuid)
+ ||decode(p_index->>'manifest_sha256','hex')||decode(p_index->>'package_sha256','hex')||int8send(n)||int4send(131072)||int4send(c)||decode(p_index->>'digests','hex');
+ return encode(sha256(b),'hex');
+end $$;
+
+-- ============================================================================
+-- End supabase/migrations/20261214200013_photo_finals_legacy_organization.sql
+-- ============================================================================
+
+-- ============================================================================
 -- Begin supabase/migrations/20261216185032_realtor_verified_methods.sql
 -- ============================================================================
 
@@ -14950,4 +15092,386 @@ grant execute on function public.request_realtor_phone(uuid,uuid,text),
 
 -- ============================================================================
 -- End supabase/migrations/20261216211609_realtor_phone_requests.sql
+-- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261217174500_listing_delivery.sql
+-- ============================================================================
+
+-- Keep access to already delivered files. Start new bookings in proof mode.
+alter table public.bookings
+  add column realtor_media_access text not null default 'download' check (realtor_media_access in ('view','download')),
+  add column allow_staging_requests boolean not null default false;
+alter table public.bookings alter column realtor_media_access set default 'view';
+
+-- Owners can create bookings but only a studio admin can open downloads.
+create policy "bookings: new listing access" on public.bookings as restrictive for insert to authenticated
+  with check (public.is_organization_admin(organization_id) or (realtor_media_access='view' and not allow_staging_requests));
+
+-- Raw delivery records can contain signed provider URLs. The proof reader
+-- projects safe fields on the server after checking both owner and booking.
+create policy "deliverables: ready files only" on public.deliverables as restrictive for select to authenticated
+ using (public.is_organization_admin(organization_id) or
+  (ready_at is not null and source <> 'fotello' and exists (
+    select 1 from public.bookings b where b.id=deliverables.booking_id
+    and b.organization_id=deliverables.organization_id and b.property_id=deliverables.property_id
+    and b.owner_id=auth.uid() and b.status <> 'cancelled' and b.realtor_media_access='download'
+  )));
+
+-- Public websites stay public. Only the studio can change the listing page.
+create policy "listing websites: studio creates" on public.listing_websites as restrictive for insert to authenticated
+  with check (public.is_organization_admin(organization_id));
+create policy "listing websites: studio updates" on public.listing_websites as restrictive for update to authenticated
+  using (public.is_organization_admin(organization_id)) with check (public.is_organization_admin(organization_id));
+create policy "listing websites: private drafts" on public.listing_websites as restrictive for select to authenticated
+  using (is_published or public.is_organization_admin(organization_id));
+
+-- A request is a note for the photographer. It cannot start a render or a charge.
+create table public.listing_staging_requests (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null,
+  property_id uuid not null,
+  owner_id uuid not null,
+  booking_id uuid not null,
+  release_id uuid not null,
+  source_ids uuid[] not null check (cardinality(source_ids) in (1,3,4,5)),
+  room text not null check (length(room) between 1 and 60),
+  style text not null check (length(style) between 1 and 60),
+  status text not null default 'pending' check (status in ('pending','completed','declined')),
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  constraint listing_staging_booking_fk foreign key (booking_id,property_id,owner_id,organization_id)
+    references public.bookings(id,property_id,owner_id,organization_id) on delete cascade,
+  constraint listing_staging_resolved check ((status='pending')=(resolved_at is null))
+);
+create unique index listing_staging_pending on public.listing_staging_requests(booking_id, release_id) where status='pending';
+create index listing_staging_recent on public.listing_staging_requests(organization_id,booking_id,release_id,created_at desc);
+alter table public.listing_staging_requests enable row level security;
+revoke all on public.listing_staging_requests from public,anon,authenticated;
+grant select,insert on public.listing_staging_requests to service_role;
+grant update(status,resolved_at) on public.listing_staging_requests to service_role;
+
+-- Recheck the live release and consent at the write boundary. A concurrent
+-- submit cannot create two open requests for the same delivery.
+create function public.check_staging_request() returns trigger
+language plpgsql security invoker set search_path='' as $$
+declare current_gallery jsonb;
+begin
+  perform 1 from public.bookings where id=new.booking_id and owner_id=new.owner_id
+    and property_id=new.property_id and organization_id=new.organization_id
+    and status <> 'cancelled' and allow_staging_requests for share;
+  if not found then raise exception 'staging requests unavailable' using errcode='42501'; end if;
+  current_gallery := public.photo_finals_current(new.organization_id,new.owner_id,new.booking_id,new.property_id,false);
+  if current_gallery->>'complete' is distinct from 'true'
+     or (current_gallery->'release'->>'id')::uuid is distinct from new.release_id
+     or (select count(distinct i->>'id') from jsonb_array_elements(current_gallery->'items') i
+         where (i->>'id')::uuid=any(new.source_ids)) <> cardinality(new.source_ids) then
+    raise exception 'gallery changed' using errcode='23514';
+  end if;
+  return new;
+end $$;
+revoke all on function public.check_staging_request() from public,anon,authenticated;
+create trigger verify_staging_request before insert on public.listing_staging_requests
+  for each row execute function public.check_staging_request();
+
+-- ============================================================================
+-- End supabase/migrations/20261217174500_listing_delivery.sql
+-- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261217182500_shared_gallery_layouts.sql
+-- ============================================================================
+
+-- Presentation metadata only. Website media and approved delivery artifacts
+-- have independent lifecycles. An iGUIDE gallery and each approved release
+-- have separate photo IDs and shared layouts within the booking.
+create table public.listing_gallery_layouts (
+  organization_id uuid not null,
+  booking_id uuid not null,
+  property_id uuid not null,
+  owner_id uuid not null,
+  gallery text not null check (gallery = 'iguide' or gallery ~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$'),
+  photo_order text[] not null check (cardinality(photo_order) between 1 and 1000),
+  hidden text[] not null check (hidden <@ photo_order and cardinality(hidden) <= cardinality(photo_order)),
+  revision uuid not null default gen_random_uuid(),
+  updated_at timestamptz not null default now(),
+  primary key (booking_id, gallery),
+  constraint gallery_layout_booking_fk foreign key (booking_id,property_id,owner_id,organization_id)
+    references public.bookings(id,property_id,owner_id,organization_id) on delete cascade
+);
+
+alter table public.listing_gallery_layouts enable row level security;
+revoke all on public.listing_gallery_layouts from public,anon,authenticated;
+grant select,insert on public.listing_gallery_layouts to service_role;
+grant update(photo_order, hidden) on public.listing_gallery_layouts to service_role;
+
+create function public.check_gallery_layout() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+  perform 1 from public.bookings where id=new.booking_id and owner_id=new.owner_id
+    and property_id=new.property_id and organization_id=new.organization_id and status <> 'cancelled' for share;
+  if not found then raise exception 'gallery unavailable' using errcode='42501'; end if;
+  if (select count(distinct id) from unnest(new.photo_order) as t(id)) <> cardinality(new.photo_order)
+     or (select count(distinct id) from unnest(new.hidden) as t(id)) <> cardinality(new.hidden)
+     or exists (select 1 from unnest(new.photo_order) as t(id) where
+       case when new.gallery='iguide' then id !~ '^[a-f0-9]{32}$'
+       else id !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}(:stage|:declutter)?$' end)
+    then raise exception 'bad gallery layout' using errcode='23514'; end if;
+  new.revision := gen_random_uuid();
+  new.updated_at := now();
+  return new;
+end $$;
+revoke all on function public.check_gallery_layout() from public,anon,authenticated;
+create trigger gallery_layout_revision before insert or update on public.listing_gallery_layouts
+  for each row execute function public.check_gallery_layout();
+
+-- ============================================================================
+-- End supabase/migrations/20261217182500_shared_gallery_layouts.sql
+-- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261217194000_listing_workflow.sql
+-- ============================================================================
+
+-- Private studio workflow. The caller first verifies session, tenant and booking
+-- ownership. No PostgREST access for a browser, including a signed-in realtor.
+create table public.listing_delivery_jobs (
+  booking_id uuid primary key, organization_id uuid not null, property_id uuid not null, owner_id uuid not null,
+  id uuid not null unique, approved_by uuid not null,
+  fingerprint text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
+  extras text[] not null default '{}' check (cardinality(extras) <= 10),
+  due_at timestamptz not null, updated_at timestamptz not null default now(),
+  state text not null check (state in ('scheduled','sending','paused','sent','cancelled','check')),
+  detail text check (length(detail) <= 350),
+  foreign key (booking_id,property_id,owner_id,organization_id) references public.bookings(id,property_id,owner_id,organization_id) on delete cascade,
+  foreign key (approved_by,organization_id) references public.profiles(id,organization_id)
+);
+create index listing_due on public.listing_delivery_jobs(due_at) where state='scheduled';
+
+create table public.listing_photo_feedback (
+  booking_id uuid not null, organization_id uuid not null, property_id uuid not null, owner_id uuid not null,
+  gallery text not null, photo_id text not null, favourite boolean not null default false,
+  note text check (length(btrim(note)) between 1 and 600),
+  status text check (status in ('open','completed','declined')),
+  updated_at timestamptz not null default now(), revision uuid not null default gen_random_uuid(),
+  primary key (booking_id,gallery,photo_id),
+  check ((status is null) = (note is null)),
+  check ((gallery='iguide' and photo_id ~ '^[a-f0-9]{32}$') or
+    (gallery ~ '^[a-f0-9-]{36}$' and photo_id ~ '^[a-f0-9-]{36}(:stage|:declutter)?$')),
+  foreign key (booking_id,property_id,owner_id,organization_id) references public.bookings(id,property_id,owner_id,organization_id) on delete cascade
+);
+create index listing_feedback_open on public.listing_photo_feedback(organization_id,booking_id) where status='open';
+
+create table public.listing_preferences (
+  organization_id uuid not null, owner_id uuid not null,
+  colour text check (colour ~ '^#[a-fA-F0-9]{6}$'),
+  style text check (length(style) between 1 and 60),
+  primary key(organization_id,owner_id),
+  foreign key (owner_id,organization_id) references public.profiles(id,organization_id) on delete cascade
+);
+
+create table public.listing_activity (
+  id uuid primary key default gen_random_uuid(), booking_id uuid not null, organization_id uuid not null,
+  property_id uuid not null, owner_id uuid not null,
+  actor text not null check(actor in ('studio','realtor','system')),
+  message text not null check (length(message) between 1 and 200),
+  dedupe text check(length(dedupe) <= 100), created_at timestamptz not null default now(),
+  unique(booking_id,dedupe),
+  foreign key (booking_id,property_id,owner_id,organization_id) references public.bookings(id,property_id,owner_id,organization_id) on delete cascade
+);
+create index listing_activity_recent on public.listing_activity(organization_id, booking_id, created_at desc);
+
+create table public.listing_delivery_checks (
+  booking_id uuid primary key references public.bookings(id) on delete cascade,
+  checked_at timestamptz not null
+);
+
+alter table public.listing_delivery_jobs enable row level security;
+alter table public.listing_photo_feedback enable row level security;
+alter table public.listing_preferences enable row level security;
+alter table public.listing_activity enable row level security;
+alter table public.listing_delivery_checks enable row level security;
+revoke all on public.listing_delivery_jobs, public.listing_photo_feedback, public.listing_preferences,
+ public.listing_activity, public.listing_delivery_checks from public, anon, authenticated, service_role;
+grant select,insert on public.listing_delivery_jobs, public.listing_photo_feedback, public.listing_preferences,
+ public.listing_activity, public.listing_delivery_checks to service_role;
+grant update(id,approved_by,fingerprint,extras,due_at,updated_at,state,detail) on public.listing_delivery_jobs to service_role;
+grant update(favourite,note,status,updated_at,revision) on public.listing_photo_feedback to service_role;
+grant update on public.listing_preferences,public.listing_delivery_checks to service_role;
+
+-- One live approval per booking. A stale review cannot replace a newer one, or
+-- retry a send with an unknown outcome. Every state change leaves a receipt.
+create function public.listing_job_transition() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+ if tg_op='INSERT' or new.id<>old.id then
+   if new.state not in ('scheduled','sending') or
+      (tg_op='UPDATE' and old.state not in ('sent','paused','cancelled')) then
+     raise exception 'delivery already in progress' using errcode='23514';
+   end if;
+   perform 1 from public.bookings where id=new.booking_id and owner_id=new.owner_id
+     and property_id=new.property_id and organization_id=new.organization_id and status<>'cancelled'
+     and realtor_media_access='download' for share;
+   if not found then raise exception 'delivery unavailable' using errcode='42501'; end if;
+ elsif not ((old.state='scheduled' and new.state in ('sending','cancelled','paused')) or
+            (old.state='sending' and new.state in ('sent','paused','check')) or
+            (old.state='check' and new.state in ('sent','cancelled'))) or
+       (new.approved_by,new.fingerprint,new.due_at) is distinct from (old.approved_by,old.fingerprint,old.due_at) or
+       (new.state='sending' and (new.due_at>now() or new.extras<>old.extras)) then
+   raise exception 'invalid delivery transition' using errcode='23514';
+ end if;
+ new.updated_at:=clock_timestamp();
+ if new.state not in ('scheduled','sending') then new.extras:='{}'; end if;
+ insert into public.listing_activity(booking_id,organization_id,property_id,owner_id,actor,message)
+ values (new.booking_id,new.organization_id,new.property_id,new.owner_id,
+   case when new.state in ('scheduled','cancelled') then 'studio' else 'system' end,
+   case new.state when 'scheduled' then 'Delivery scheduled for '||to_char(new.due_at at time zone 'America/Toronto','Mon DD, YYYY HH24:MI')||' Toronto'
+     when 'sending' then 'Checking approved delivery' when 'paused' then 'Delivery paused for review'
+     when 'cancelled' then 'Delivery cancelled' when 'check' then 'Check email outcome before retrying'
+     when 'sent' then 'Delivery email sent' end);
+ return new;
+end $$;
+revoke all on function public.listing_job_transition() from public,anon,authenticated;
+create trigger listing_job_transition before insert or update on public.listing_delivery_jobs
+ for each row execute function public.listing_job_transition();
+
+-- Bounded round-robin for studio alerts. Never authorize a send from this list.
+create function public.listing_watch_batch() returns table(booking_id uuid,organization_id uuid,admin_id uuid)
+language sql security invoker set search_path='' as $$
+ with candidates as (
+   select b.id,b.organization_id,staff.profile_id from public.bookings b
+   cross join lateral (
+     select m.profile_id from public.organization_members m join public.profiles p
+       on p.id=m.profile_id and p.organization_id=m.organization_id
+     where m.organization_id=b.organization_id and m.role in ('admin','owner') and p.archived_at is null
+     order by m.profile_id limit 1
+   ) staff
+   left join public.listing_delivery_checks c on c.booking_id=b.id
+   where b.owner_id is not null and b.status in ('shot','editing','confirmed')
+     and (b.status<>'confirmed' or b.scheduled_at between now()-interval '21 days' and now())
+     and (c.checked_at is null or c.checked_at<now()-interval '5 minutes')
+     and not exists(select 1 from public.listing_delivery_jobs j where j.booking_id=b.id and j.state in ('sent','sending','scheduled','check'))
+     and not exists(select 1 from public.booking_notifications n where n.booking_id=b.id and n.kind='delivery_ready')
+   order by c.checked_at nulls first,b.created_at desc,b.id limit 8
+ ), checked as (
+   insert into public.listing_delivery_checks as old(booking_id,checked_at)
+   select id,now() from candidates on conflict (booking_id) do update set checked_at=now()
+     where old.checked_at<now()-interval '5 minutes' returning booking_id
+ )
+ select c.id,c.organization_id,c.profile_id from candidates c join checked k on k.booking_id=c.id
+$$;
+revoke all on function public.listing_watch_batch() from public,anon,authenticated;
+grant execute on function public.listing_watch_batch() to service_role;
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- End supabase/migrations/20261217194000_listing_workflow.sql
+-- ============================================================================
+
+-- ============================================================================
+-- Begin supabase/migrations/20261217203000_delivery_approval.sql
+-- ============================================================================
+
+-- A scheduled release uses the same proof-only access enforced by every
+-- gallery, download, ZIP and marketing endpoint. Only the due worker unlocks it.
+alter table public.listing_delivery_jobs
+ add column release_downloads boolean not null default false,
+ add column photos_confirmed boolean not null default false,
+ add column booking_version bigint check (booking_version>0);
+grant update(release_downloads,photos_confirmed,booking_version) on public.listing_delivery_jobs to service_role;
+
+create or replace function public.listing_job_transition() returns trigger
+language plpgsql security invoker set search_path='' as $$
+declare access_mode text;
+begin
+ if tg_op='INSERT' or new.id<>old.id then
+   if new.state not in ('scheduled','sending') or
+      (tg_op='UPDATE' and old.state not in ('sent','paused','cancelled')) then
+     raise exception 'delivery already in progress' using errcode='23514';
+   end if;
+   select b.realtor_media_access into access_mode from public.bookings b
+     where b.id=new.booking_id and b.owner_id=new.owner_id
+     and b.property_id=new.property_id and b.organization_id=new.organization_id
+     and b.status<>'cancelled' and not b.suppress_realtor_notifications
+     and b.lifecycle_version=new.booking_version for update;
+   if not found or (not new.release_downloads and access_mode<>'download')
+      or (new.release_downloads and (new.state<>'scheduled' or new.due_at<=now())) then
+     raise exception 'delivery unavailable' using errcode='42501';
+   end if;
+   if new.release_downloads and access_mode='download' then
+     update public.bookings set realtor_media_access='view'
+      where id=new.booking_id and organization_id=new.organization_id
+      returning lifecycle_version into new.booking_version;
+   end if;
+ elsif not ((old.state='scheduled' and new.state in ('sending','cancelled','paused')) or
+            (old.state='sending' and new.state in ('sent','paused','check')) or
+            (old.state='check' and new.state in ('sent','cancelled'))) or
+       (new.approved_by,new.fingerprint,new.due_at,new.release_downloads,new.photos_confirmed,new.booking_version)
+         is distinct from
+       (old.approved_by,old.fingerprint,old.due_at,old.release_downloads,old.photos_confirmed,old.booking_version) or
+       (new.state='sending' and (new.due_at>now() or new.extras<>old.extras)) then
+   raise exception 'invalid delivery transition' using errcode='23514';
+ end if;
+ new.updated_at:=clock_timestamp();
+ if new.state not in ('scheduled','sending') then new.extras:='{}'; end if;
+ insert into public.listing_activity(booking_id,organization_id,property_id,owner_id,actor,message)
+ values (new.booking_id,new.organization_id,new.property_id,new.owner_id,
+   case when new.state in ('scheduled','cancelled') then 'studio' else 'system' end,
+   case new.state when 'scheduled' then
+      (case when new.release_downloads then 'Downloads and email scheduled for ' else 'Email scheduled for ' end)
+      ||to_char(new.due_at at time zone 'America/Toronto','Mon DD, YYYY HH24:MI')||' Toronto'
+     when 'sending' then 'Checking approved delivery' when 'paused' then 'Delivery paused for review'
+     when 'cancelled' then 'Delivery cancelled' when 'check' then 'Check email outcome before retrying'
+     when 'sent' then 'Delivery email sent' end);
+ return new;
+end $$;
+revoke all on function public.listing_job_transition() from public,anon,authenticated;
+
+-- A stale access form cannot undo a hold. The definer only checks the private
+-- job for this row and exposes no table, recipients or credentials to clients.
+create function public.guard_held_listing_access() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if old.realtor_media_access='view' and new.realtor_media_access='download' and exists (
+   select 1 from public.listing_delivery_jobs j
+    where j.booking_id=old.id and j.organization_id=old.organization_id and j.release_downloads
+      and (j.state='scheduled' or (j.state='sending' and current_setting('role',true) is distinct from 'service_role'))
+ ) then
+   raise exception 'cancel the scheduled release before changing access' using errcode='23514';
+ end if;
+ return new;
+end $$;
+revoke all on function public.guard_held_listing_access() from public,anon,authenticated;
+create trigger guard_held_listing_access before update of realtor_media_access on public.bookings
+ for each row execute function public.guard_held_listing_access();
+
+create function public.release_listing_downloads(p_job uuid,p_org uuid,p_version bigint,p_fingerprint text)
+returns boolean language plpgsql security invoker set search_path='' as $$
+declare j public.listing_delivery_jobs%rowtype;
+begin
+ select * into j from public.listing_delivery_jobs
+  where id=p_job and organization_id=p_org and fingerprint=p_fingerprint
+    and release_downloads and state='sending' and due_at<=now()
+    and p_version between booking_version and booking_version+1 for update;
+ if not found then return false; end if;
+ perform 1 from public.organization_members m join public.profiles a
+    on a.organization_id=m.organization_id and a.id=m.profile_id
+    where m.organization_id=p_org and m.profile_id=j.approved_by
+      and m.role in ('admin','owner') and a.archived_at is null for share;
+ if not found then return false; end if;
+ update public.bookings set realtor_media_access='download'
+   where id=j.booking_id and owner_id=j.owner_id and property_id=j.property_id and organization_id=p_org
+     and status<>'cancelled' and not suppress_realtor_notifications
+     and lifecycle_version=p_version and realtor_media_access='view';
+ if not found then return false; end if;
+ insert into public.listing_activity(booking_id,organization_id,property_id,owner_id,actor,message)
+ values (j.booking_id,p_org,j.property_id,j.owner_id,'system','Scheduled downloads opened');
+ return true;
+end $$;
+revoke all on function public.release_listing_downloads(uuid,uuid,bigint,text) from public,anon,authenticated;
+grant execute on function public.release_listing_downloads(uuid,uuid,bigint,text) to service_role;
+notify pgrst,'reload schema';
+
+-- ============================================================================
+-- End supabase/migrations/20261217203000_delivery_approval.sql
 -- ============================================================================

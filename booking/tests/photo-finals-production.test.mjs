@@ -7,6 +7,7 @@ import {S3Client} from '@aws-sdk/client-s3';
 import {createClient} from '@supabase/supabase-js';
 import {loadProductionFinalsConfig,finalsExecutionAllowed} from '../lib/media/finals/production-config.ts';
 import {createFinalsPresigner} from '../lib/media/finals/presigner.ts';
+import {validateHostedFinalsPut} from '../lib/media/finals/browser-upload.ts';
 import {boundedFinalsFetch} from '../lib/media/finals/transport.ts';
 import {createFinalsApplicationDatabase} from '../lib/media/finals/rpc-adapter.ts';
 import {packageRpc} from '../lib/media/finals/package-runtime.ts';
@@ -43,7 +44,7 @@ function verify(req,body,secret){
 }
 test('real SDK presign binds durable key/hash/length/headers; tamper/replay rejected on local wire',async()=>{
  const config=loadProductionFinalsConfig(env(),scope),bytes=Buffer.from('synthetic JPEG boundary bytes');
- const target={id:uuid(5),organization_id:scope.organizationId,property_id:scope.propertyId,finals_actor_id:identity.actorId,state:'discovered',finals_sha256:'\\x'+sha(bytes),finals_byte_size:bytes.length,finals_quarantine_key:`quarantine/${scope.organizationId}/${uuid(5)}/${uuid(6)}`,finals_deadline:new Date(Date.now()+60000).toISOString()};
+ const target={id:uuid(5),organization_id:scope.organizationId,property_id:scope.propertyId,finals_actor_id:identity.actorId,state:'url_ready',finals_sha256:'\\x'+sha(bytes),finals_byte_size:bytes.length,finals_quarantine_key:`quarantine/${scope.organizationId}/${uuid(5)}/${uuid(6)}`,finals_deadline:new Date(Date.now()+60000).toISOString()};
  const client=new S3Client({region:'auto',endpoint:config.endpoint,credentials:{...config.credentials},forcePathStyle:false,requestChecksumCalculation:'WHEN_REQUIRED'});
  let active=true,calls=0;const db={rpc:async(name,args)=>{calls++;assert.equal(name,'photo_finals_upload_target');assert.equal(args.p_actor,identity.actorId);return active?{data:target,error:null}:{data:null,error:{}};}};
  const issue=createFinalsPresigner(client,db,config.bucket);
@@ -51,6 +52,31 @@ test('real SDK presign binds durable key/hash/length/headers; tamper/replay reje
  assert.ok(Date.parse(cap.expiresAt)<=Date.parse(target.finals_deadline));
  assert.equal(url.hostname,`${config.bucket}.${'a'.repeat(32)}.r2.cloudflarestorage.com`);
  for(const h of ['content-length','content-type','if-none-match','x-amz-checksum-sha256','x-amz-meta-sha256'])assert.ok(url.searchParams.get('X-Amz-SignedHeaders').split(';').includes(h),h);
+ const admitted={origin:url.origin,organizationId:scope.organizationId,temporary:false};
+ const digest=sha(bytes);
+ assert.deepEqual(validateHostedFinalsPut(admitted,cap,target.id,digest)?.headers,cap.headers);
+ assert.equal(validateHostedFinalsPut(undefined,cap,target.id,digest),null);
+ assert.equal(validateHostedFinalsPut({...admitted,organizationId:uuid(9)},cap,target.id,digest),null);
+ assert.equal(validateHostedFinalsPut(admitted,cap,uuid(9),digest),null);
+ assert.equal(validateHostedFinalsPut(admitted,cap,target.id,'f'.repeat(64)),null);
+ assert.equal(validateHostedFinalsPut(admitted,cap,target.id,digest,Date.parse(cap.expiresAt)),null);
+ for(const [key,value] of [['X-Amz-SignedHeaders','host'],['X-Amz-Expires','61'],['X-Amz-Security-Token','placeholder-token-value'],['x-id','DeleteObject'],['added','extra']]){
+  const changed=new URL(cap.url);changed.searchParams.set(key,value);
+  assert.equal(validateHostedFinalsPut(admitted,{...cap,url:changed.href},target.id,digest),null,key);
+ }
+ for(const changed of [cap.url+'#fragment',cap.url.replace(url.hostname,'another-private.'+'a'.repeat(32)+'.r2.cloudflarestorage.com'),cap.url.replace('https://','http://'),cap.url+'&X-Amz-Expires=60']){
+  assert.equal(validateHostedFinalsPut(admitted,{...cap,url:changed},target.id,digest),null);
+ }
+ for(const headers of [{...cap.headers,'if-none-match':'x'},{...cap.headers,'Content-Length':'8'},{...cap.headers,'x-amz-meta-sha256':'f'.repeat(64)}]){
+  assert.equal(validateHostedFinalsPut(admitted,{...cap,headers},target.id,digest),null);
+ }
+ const temp=new S3Client({region:'auto',endpoint:config.endpoint,credentials:{...config.credentials,sessionToken:'fictional-session-token-for-local-signing'},forcePathStyle:false,requestChecksumCalculation:'WHEN_REQUIRED'});
+ try{
+  const tempCap=await createFinalsPresigner(temp,db,config.bucket)(target,identity);
+  assert.ok(validateHostedFinalsPut({...admitted,temporary:true},tempCap,target.id,digest));
+  assert.equal(validateHostedFinalsPut(admitted,tempCap,target.id,digest),null);
+  assert.equal(validateHostedFinalsPut({...admitted,temporary:true},cap,target.id,digest),null);
+ }finally{temp.destroy();}
  const objects=new Set();const local=await serve(async(req,res)=>{try{const chunks=[];for await(const c of req)chunks.push(c);verify(req,Buffer.concat(chunks),config.credentials.secretAccessKey);const key=new URL(req.url,'http://local').pathname;if(objects.has(key))res.writeHead(412).end();else{objects.add(key);res.writeHead(200).end();}}catch{res.writeHead(403).end();}});
  async function send({path=url.pathname+url.search,headers={},body=bytes}={}){return new Promise((resolve,reject)=>{const req=httpRequest(local.origin+path,{method:'PUT',headers:{host:url.host,...cap.headers,'content-length':body.length,...headers}},r=>{r.resume();r.on('end',()=>resolve(r.statusCode));});req.on('error',reject);req.end(body);});}
  try{

@@ -44,6 +44,7 @@ function weekFixture(start) {
 
 const common = `import React from 'react';
 export const AppRouterContext=React.createContext(null);
+export const revalidatePath=()=>{throw Error('No cache changes in workspace fixture')};
 export const notFound=()=>{throw Error('Fixture booking not found')};
 export default function Link({children,href,...props}){return <a href={href} {...props}>{children}</a>}
 export const usePathname=()=>window.fixture.pathname;
