@@ -3,7 +3,7 @@ import {getCurrentUserResult} from '@/lib/auth/current-user';
 import {listingStudioApprovedGallery} from '@/lib/listing-studio/client-rollout';
 import {isListingStudioPilot} from '@/lib/listing-studio/pilot';
 import {getServerSupabase} from '@/lib/supabase/server';
-import {common,currentFinals,currentFinalsDto} from '@/lib/media/finals/application';
+import {common,currentFinals,currentFinalsDto,finalObjectResponse} from '@/lib/media/finals/application';
 import {createProductionFinalsRuntime} from '@/lib/media/finals/production';
 import {createFinalsApplicationDatabase} from '@/lib/media/finals/rpc-adapter';
 import {packageRpc} from '@/lib/media/finals/package-runtime';
@@ -29,7 +29,17 @@ export async function resolveCopyGallery(propertyId:string,bookingId:string){
  if(!config)return null;
  const finals={...config,db:createFinalsApplicationDatabase(config.db)};
  await packageRpc(finals.db,'photo_finals_access',{...common(finalsIdentity),p_operator:false});
- const state=currentFinalsDto(await currentFinals(finals,finalsIdentity),finalsIdentity).gallery;
+ const current=await currentFinals(finals,finalsIdentity);
+ const state=currentFinalsDto(current,finalsIdentity).gallery;
  if(!state)return null;
- return {scope:{...scope,actorId:userId,releaseId:state.releaseId},sessionId,sourceIds:state.items.map(i=>i.id)};
+ const sourceIds=state.items.map(i=>i.id);
+ return {scope:{...scope,actorId:userId,releaseId:state.releaseId},sessionId,sourceIds,
+  async readSource(id:string) {
+   if(!sourceIds.includes(id))return null;
+   const property=await supabase.from('properties').select('id').eq('id',propertyId)
+    .eq('organization_id',organizationId).eq('owner_id',userId).maybeSingle();
+   if(property.error||!property.data)return null;
+   return finalObjectResponse(finals,finalsIdentity,current,new URLSearchParams({image:id}));
+  },
+ };
 }

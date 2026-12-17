@@ -25,6 +25,9 @@ function config(){
  return {account,bucket,accessKeyId,secretAccessKey,receiptKey};
 }
 export function galleryCopyConfigured(){try{config();return true}catch{return false}}
+export function roomStagingConfigured(){
+ return process.env.LISTING_STUDIO_STAGE_ROOM==='true'&&galleryCopyConfigured();
+}
 export function getGalleryCopyRuntime(){
  const {account,bucket,accessKeyId,secretAccessKey,receiptKey}=config();
  const newClient=()=>new S3Client({region:'auto',endpoint:`https://${account}.r2.cloudflarestorage.com`,

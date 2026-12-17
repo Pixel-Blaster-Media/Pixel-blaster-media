@@ -20,6 +20,7 @@ export type FinalsHttpDependencies = {
  sameOrigin?(request:Request):Promise<boolean>;
  /** Operator and galleryless responses never advertise client edit controls. */
  allowStudio?(identity:FinalsIdentity):boolean;
+ allowRoom?():boolean;
  /** Invocation-lifetime scheduling only; approval SQL owns durable intent. */
  schedule?(callback:()=>Promise<void>):void;
 };
@@ -68,7 +69,9 @@ export function createFinalsHandler(deps: FinalsHttpDependencies) {
      dto=latest;
     }
     const resumable=await resumeAvailability(runtime,identity,state);
-    return finalsJson({...dto,...(!identity.operator&&dto.gallery&&deps.allowStudio?.(identity)?{studioPropertyId:identity.scope.propertyId}:{}),...(identity.operator&&runtime.uploadDestination?{uploadDestination:runtime.uploadDestination}:{}),...(resumable?{resumable}:{}),packageJob:job?{status:['pending','running','retryable','needs_attention'].includes(job.status)?job.status:'needs_attention'}:null});
+    const studio=!identity.operator&&dto.gallery&&deps.allowStudio?.(identity)
+     ?{studioPropertyId:identity.scope.propertyId,...(deps.allowRoom?.()?{roomEnabled:true}:{})}:{};
+    return finalsJson({...dto,...studio,...(identity.operator&&runtime.uploadDestination?{uploadDestination:runtime.uploadDestination}:{}),...(resumable?{resumable}:{}),packageJob:job?{status:['pending','running','retryable','needs_attention'].includes(job.status)?job.status:'needs_attention'}:null});
    }
    if(request.method!=='POST')return finalsJson({error:'Unavailable operation.'},405);
    if(!identity.operator)return finalsJson({error:'Operator access required.'},403);

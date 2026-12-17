@@ -86,7 +86,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     // New functional gallery viewer has dedicated URL, validation and browser coverage.
     .filter(f => f !== 'components/WebsiteGalleryDialog.tsx')
     // The new photo editor is exercised by the Listing Studio component and HTTP tests.
-    .filter(f => f !== 'components/media/PhotoStudio.tsx')
+    .filter(f => !['components/media/PhotoStudio.tsx', 'components/media/StageRoom.tsx'].includes(f))
     // Retired components are outside the old skin only while absent.
     .filter(f => !['app/start/StartCompanyForm.tsx', 'app/auth/oauth/OAuthButtons.tsx', 'app/admin/AdminBottomNav.tsx'].includes(f)
       || existsSync(new URL(f, cwd)))

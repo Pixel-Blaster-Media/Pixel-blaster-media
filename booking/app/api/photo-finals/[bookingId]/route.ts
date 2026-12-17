@@ -1,4 +1,5 @@
 import {isListingStudioPilot} from '@/lib/listing-studio/pilot';
+import {roomStagingConfigured} from '@/lib/media/photo-studio/gallery-r2';
 import {listingStudioApprovedGallery} from '@/lib/listing-studio/client-rollout';
 import {finalsRequestSameOrigin} from '@/lib/security/finals-request-origin';
 import {after} from 'next/server';
@@ -12,6 +13,7 @@ export const maxDuration=300;
 export const dynamic='force-dynamic';
 const handler=createFinalsHandler({
  sameOrigin:finalsRequestSameOrigin,
+ allowRoom:roomStagingConfigured,
  allowStudio:ident=>listingStudioApprovedGallery(ident.scope)&&isListingStudioPilot({organizationId:ident.scope.organizationId,userId:ident.actorId}),
  async authorize(_request,bookingId,signal){
   if(!UUID.test(bookingId))return null;

@@ -2,10 +2,11 @@
 /* eslint-disable @next/next/no-img-element -- Session-bound private images bypass shared optimization. */
 import {useEffect,useRef,useState} from 'react';
 import PhotoStudio from './PhotoStudio';
+import StageRoom from './StageRoom';
 
 type Item={id:string;url:string};
 type Saved={sourceId:string;mode:"stage"|"declutter"};
-type StudioContext={propertyId:string;bookingId:string;fixturePreview?:boolean;presetsOnly?:boolean};
+type StudioContext={propertyId:string;bookingId:string;fixturePreview?:boolean;presetsOnly?:boolean;roomEnabled?:boolean};
 const control='min-h-11 min-w-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600';
 export default function FinalsGallery({items,studio}:{items:Item[];studio?:StudioContext}){
  const [active,setActive]=useState<number|null>(null);
@@ -36,7 +37,12 @@ export default function FinalsGallery({items,studio}:{items:Item[];studio?:Studi
   })();
   return()=>c.abort();
  },[root,bookingId,generation]);
- return <div aria-label="Approved gallery" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+ return <>
+ {studio?.presetsOnly&&studio.roomEnabled&&items.length>=3&&<details className="realtor-theme mb-4 rounded-xl border border-stone-200 bg-white p-4">
+  <summary className="cursor-pointer py-2 text-sm font-semibold">Stage a Room · Select 3–5 angles</summary>
+  <div className="mt-4"><StageRoom {...studio} items={items} onCopySaved={()=>setGeneration(n=>n+1)}/></div>
+ </details>}
+ <div aria-label="Approved gallery" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
   {items.map((item,index)=><button key={item.id} type="button" aria-label={'Enlarge photo '+(index+1)} onClick={()=>setActive(index)} className="min-h-11 min-w-11 overflow-hidden rounded-md border border-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600"><img src={item.url} alt={'Approved photo '+(index+1)} className="aspect-[4/3] w-full object-cover" loading="lazy"/></button>)}
   {root&&bookingId&&saved.map(({sourceId,mode})=>{
    const sourceIndex=items.findIndex(item=>item.id===sourceId);
@@ -49,7 +55,7 @@ export default function FinalsGallery({items,studio}:{items:Item[];studio?:Studi
    </a>;
   })}
   {active!==null&&<Preview items={items} initial={active} studio={studio} close={()=>setActive(null)} onCopySaved={()=>setGeneration(n=>n+1)}/>}
- </div>;
+ </div></>;
 }
 function Preview({items,initial,close,studio,onCopySaved}:{items:Item[];initial:number;close:()=>void;studio?:StudioContext;onCopySaved:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null);

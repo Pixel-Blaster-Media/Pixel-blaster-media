@@ -245,3 +245,83 @@ test("staging uses one selected room, blocks unreviewed or misaligned copies and
     assert.equal(button("Generate preview · 1 credit").props.disabled,true);
   }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch;}
 });
+
+test("room controls require explicit gallery eligibility and at least three approved sources",async()=>{
+  const originalFetch=globalThis.fetch;
+  const items=[1,2,3].map(n=>({id:imageId.slice(0,-1)+n,url:url+n}));
+  let view;
+  globalThis.fetch=async()=>Response.json({copies:[]});
+  try{
+    for(const [roomEnabled,presetsOnly,count,visible] of [[false,true,3,false],[true,false,3,false],[true,true,2,false],[true,true,3,true]]){
+      await act(async()=>{view=Renderer.create(React.createElement(Gallery,{items:items.slice(0,count),studio:{propertyId,bookingId,presetsOnly,roomEnabled}}))});
+      assert.equal(view.root.findAllByProps({"aria-label":"Stage a Room"}).length,visible?1:0);
+      await act(async()=>view.unmount());
+    }
+  }finally{if(view)await act(async()=>view.unmount());globalThis.fetch=originalFetch}
+});
+
+test("actual gallery limits selection, blocks bad framing, and keeps approved work on an interrupted batch",async()=>{
+  const originalFetch=globalThis.fetch,Reader=globalThis.FileReader;
+  const items=[1,2,3,4,5,6].map(n=>({id:imageId.slice(0,-1)+n,url:url+n}));
+  const calls=[],saved=[];
+  let view;
+  globalThis.FileReader=class {
+    async readAsDataURL(file){this.result="data:image/jpeg;base64,"+Buffer.from(await file.arrayBuffer()).toString("base64");this.onload()}
+  };
+  globalThis.fetch=async(path,options)=>{
+    if(!options.method)return Response.json({copies:[]});
+    if(path.includes("/copies?")){
+      saved.push(new URL(path,"https://local.test").searchParams.get("sourceId"));
+      return Response.json({label:"virtually staged"});
+    }
+    calls.push({path,...JSON.parse(options.body)});
+    if(calls.length===3)return Response.json({error:"Simulated interruption"},{status:502,headers:{"X-Listing-Studio-Credits-Used":"1"}});
+    return new Response(new Uint8Array([255,216,255,calls.length,255,217]),{headers:{
+      "Content-Type":"image/jpeg","X-Photo-Disclosure":"virtually staged","X-Listing-Studio-Receipt":"signed"+calls.length,
+    }});
+  };
+  try{
+    await act(async()=>{view=Renderer.create(React.createElement(Gallery,{items,studio:{propertyId,bookingId,presetsOnly:true,roomEnabled:true}}))});
+    const button=part=>view.root.findAllByType("button").find(n=>n.children.some(c=>typeof c==="string"&&c.includes(part)));
+    const pick=n=>view.root.findByProps({"aria-label":"Select photo "+n});
+    const change=(element,value)=>act(async()=>element.props.onChange({target:{value,checked:value}}));
+    const click=part=>act(async()=>button(part).props.onClick());
+    const load=(alt,w=1200,h=800)=>act(async()=>view.root.findByProps({alt}).props.onLoad({currentTarget:{naturalWidth:w,naturalHeight:h}}));
+    for(let i=1;i<=5;i++)await act(async()=>pick(i).props.onClick());
+    assert.ok(pick(6).props.disabled);
+    assert.ok(button("Stage first").props.disabled);
+    const [room,style,reference]=view.root.findAllByType("select");
+    await change(room,"Bedroom");await change(style,"Scandinavian");
+    await change(reference,items[3].id);
+    await change(view.root.findByProps({type:"checkbox"}),true);
+    assert.equal(button("Stage first").props.disabled,false);
+    await act(async()=>{const first=button("Stage first");await Promise.all([first.props.onClick(),first.props.onClick()])});
+    assert.equal(calls.length,1);assert.equal(calls[0].room,"Bedroom");assert.equal(calls[0].style,"Scandinavian");
+    assert.equal(calls[0].imageId,items[3].id);
+    assert.equal(calls[0].path,"/api/portal/photo-studio/"+propertyId+"/room");
+    await load("Original photo 4");await load("Virtually staged photo 4",1200,700);
+    assert.ok(button("Approve reference").props.disabled);
+    assert.equal(button("Stage remaining"),undefined);
+    await load("Virtually staged photo 4");
+    await click("Approve reference");
+    assert.equal(calls.length,1);
+    await click("Stage remaining");
+    assert.equal(calls.length,3);
+    assert.match(view.root.findByProps({role:"alert"}).children.join(""),/Simulated interruption.*used 1 credit/);
+    await load("Original photo 1");await load("Virtually staged photo 1");
+    await click("Approve photo");
+    await click("Continue with");
+    assert.equal(calls.length,5);
+    assert.equal(new Set(calls.map(c=>c.imageId)).size,5);
+    for(const c of calls.slice(1)){
+      assert.equal(c.referenceJpeg,Buffer.from([255,216,255,1,255,217]).toString("base64"));
+      assert.equal(c.receipt,"signed1");assert.equal(c.reviewed,true);
+    }
+    await click("Save ");
+    assert.deepEqual(saved,[items[3].id,items[0].id]);
+    assert.equal(calls.length,5);
+  }finally{
+    if(view)await act(async()=>view.unmount());
+    globalThis.fetch=originalFetch;globalThis.FileReader=Reader;
+  }
+});

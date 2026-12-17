@@ -4,6 +4,10 @@ const scopes=['organizationId','bookingId','propertyId','releaseId','actorId','s
 const labels=new Set(['virtually staged','AI edited']);
 export const MAX_BYTES=3_000_000;
 export const RECEIPT_SECONDS=600;
+// A room can take four sequential 150s edits, plus time to compare the photos.
+// Only server-issued room receipts get the longer review window.
+export const ROOM_RECEIPT_SECONDS=1800;
+const validRoom=digest=>typeof digest==='string'&&/^[a-f0-9]{64}$/.test(digest);
 export const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const validScope=sc=>sc&&scopes.every(k=>typeof sc[k]==='string'&&uuid.test(sc[k]));
 const validSession=id=>typeof id==='string'&&uuid.test(id);
@@ -26,17 +30,22 @@ export function createGalleryCopies({secret,store,now=()=>Math.floor(Date.now()/
    if(mac.toString('base64url')!==parts[1]||!secureEqual(sign(parts[0]),mac))return null;
    const c=JSON.parse(Buffer.from(parts[0],'base64url').toString('utf8'));
    const t=now();
-   if(c.v!==1||!Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.iat>t||c.exp<=t||c.exp-c.iat!==RECEIPT_SECONDS||
+   const lifetime=c.room===undefined?RECEIPT_SECONDS:validRoom(c.room)&&c.label==='virtually staged'?ROOM_RECEIPT_SECONDS:0;
+   if(c.v!==1||!Number.isSafeInteger(c.iat)||!Number.isSafeInteger(c.exp)||c.iat>t||c.exp<=t||c.exp-c.iat!==lifetime||
       c.sessionId!==sessionId||!labels.has(c.label)||c.size!==bytes.length||c.hash!==sha(bytes)||!validScope(c.scope)||
       scopes.some(k=>c.scope[k]!==scope[k]))return null;
    return c;
   }catch{return null}
  }
- function issue({scope,sessionId,bytes,label}) {
+ function issue({scope,sessionId,bytes,label,room}) {
   if(!validScope(scope)||!validSession(sessionId)||!jpeg(bytes)||!labels.has(label))throw new Error('invalid edited photo');
+  if(room!==undefined&&(!validRoom(room)||label!=='virtually staged'))throw new Error('invalid room');
   const issued=now();
-  const payload=pack({v:1,scope:Object.fromEntries(scopes.map(k=>[k,scope[k]])),sessionId,label,size:bytes.length,hash:sha(bytes),iat:issued,exp:issued+RECEIPT_SECONDS});
+  const payload=pack({v:1,scope:Object.fromEntries(scopes.map(k=>[k,scope[k]])),sessionId,label,size:bytes.length,hash:sha(bytes),room,iat:issued,exp:issued+(room?ROOM_RECEIPT_SECONDS:RECEIPT_SECONDS)});
   return payload+'.'+sign(payload).toString('base64url');
+ }
+ function isRoomReference(input) {
+  return validRoom(input.room)&&inspect(input)?.room===input.room;
  }
  async function save({receipt,scope,sessionId,bytes,reviewed,expectedLabel}) {
   if(reviewed!==true)return {kind:'not_reviewed'};
@@ -68,5 +77,5 @@ export function createGalleryCopies({secret,store,now=()=>Math.floor(Date.now()/
    return m&&allowed.has(m[1])?[{sourceId:m[1],mode:m[2]==='virtually-staged'?'stage':'declutter'}]:[];
   });
  }
- return {issue,save,read,list};
+ return {issue,isRoomReference,save,read,list};
 }

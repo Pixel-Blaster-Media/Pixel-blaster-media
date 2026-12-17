@@ -46,17 +46,20 @@ test('studio advisory is emitted only for an eligible realtor with a complete ga
  const scope={organizationId:id(1),bookingId:id(2),propertyId:id(3)};
  const env={PHOTO_FINALS_ENABLED:'true',PHOTO_FINALS_ENVIRONMENT:'synthetic-local',NODE_ENV:'test',PHOTO_FINALS_SYNTHETIC_ACK:'isolated-no-network',PHOTO_FINALS_ALLOWED_SCOPES:JSON.stringify([scope])};
  const active={status:'ready',id:id(5),state:'ready',revision_number:1};
- for(const [operator,complete,allow,expected] of [[false,true,true,true],[true,true,true,false],[false,false,true,false],[false,true,false,false]]){
+ for(const [operator,complete,allow,expected,room] of [[false,true,true,true,true],[false,true,true,true,false],[true,true,true,false,true],[false,false,true,false,true],[false,true,false,false,true]]){
   const state={release:active,complete,versions:[],items:[{id:id(6)}],packages:[{id:id(7),package_type:'mls_zip'},{id:id(8),package_type:'full_res_zip'}]};
   let considered=0;
   const handler=createFinalsHandler({
     authorize:async()=>({actorId:id(4),scope,operator}),
     runtime:async()=>({env,db:{rpc:async name=>({data:name==='photo_finals_current'?state:true,error:null})}}),
     allowStudio:(identity)=>{considered++;assert.equal(identity.scope,scope);return allow;},
+    allowRoom:()=>room,
   });
   const response=await handler(new Request('https://private.example/api/photo-finals/'+scope.bookingId),scope.bookingId);
   assert.equal(response.status,200);
-  assert.equal((await response.json()).studioPropertyId,expected?scope.propertyId:undefined);
+  const result=await response.json();
+  assert.equal(result.studioPropertyId,expected?scope.propertyId:undefined);
+  assert.equal(result.roomEnabled,expected&&room?true:undefined);
   assert.equal(considered,operator||!complete?0:1);
  }
 });
