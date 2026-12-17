@@ -74,3 +74,18 @@ export function dropGroup(layout: Layout, ids: string[], target: string, after: 
   const position = layout.order.filter((id) => !skip.has(id)).indexOf(target);
   return position < 0 ? layout : moveGroup(layout, ids, position + (after ? 2 : 1));
 }
+
+// Number after removing hidden photos. A single JPEG and a smaller selection
+// keep the same filenames as the complete visible set.
+export function numberedPhotos<T extends { id: string }>(visible: T[]) {
+  const width = Math.max(3, String(visible.length).length);
+  return visible.map((photo, index) => {
+    const number = String(index + 1).padStart(width, "0");
+    const label = photo.id.endsWith(":stage")
+      ? "-virtually-staged"
+      : photo.id.endsWith(":declutter")
+        ? "-ai-edited"
+        : "";
+    return { ...photo, name: number + label + ".jpg" };
+  });
+}

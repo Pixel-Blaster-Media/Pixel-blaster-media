@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- These private URLs and the signed-in download route must bypass image optimization. */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { numberedPhotos } from "@/lib/media/gallery-layout";
 import { useSharedGallery } from "@/components/media/PhotoOrganizer";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, Download, ImageOff, Upload, X, ZoomIn } from "lucide-react";
@@ -101,6 +102,8 @@ export default function ListingGallery({
   onCover,
   children,
   plan = false,
+  savePhotos = false,
+  onOrganizing,
   download = true,
 }: {
   items: (MediaLink & { id?: string })[];
@@ -109,6 +112,8 @@ export default function ListingGallery({
   onCover?: (url: string) => void;
   children?: ReactNode;
   plan?: boolean;
+  savePhotos?: boolean;
+  onOrganizing?: (open: boolean) => void;
   download?: boolean;
 }) {
   const upload = useRef<HTMLDetailsElement>(null);
@@ -122,9 +127,10 @@ export default function ListingGallery({
       preview,
       paused: index >= 0,
       onCover,
+      onOrganizing,
     },
   );
-  const items = shared.visible;
+  const items = numberedPhotos(shared.visible);
   const active = items[index] ?? items[0];
   const move = (by: number) => setIndex((n) => (n + by + items.length) % items.length);
   function openUploads() {
@@ -206,7 +212,7 @@ export default function ListingGallery({
                 />
                 {!plan && (
                   <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-7 text-xs font-medium !text-white sm:px-4 sm:pb-3 sm:pt-9 sm:text-sm">
-                    {item.label}
+                    {savePhotos && download ? item.name : item.label}
                   </span>
                 )}
                 <span className="absolute right-3 top-3 rounded-lg bg-black/60 p-2 !text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
@@ -258,6 +264,17 @@ export default function ListingGallery({
           <span className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">
             {index + 1} / {items.length} · {active?.label}
           </span>
+          {savePhotos && !plan && download && bookingId && active && index >= 0 && (
+            <a
+              target="_blank"
+              rel="noreferrer"
+              className="grid min-h-11 min-w-11 place-items-center rounded-md bg-realtor-primary/10"
+              href={"/api/bookings/" + bookingId + "/iguide-photos?single=" + encodeURIComponent(active.id)}
+              aria-label={"Download " + active.name}
+            >
+              <Download size={19} aria-hidden />
+            </a>
+          )}
           {items.length > 1 && (
             <>
               <button type="button" className="p-3" onClick={() => move(-1)} aria-label="Previous image">

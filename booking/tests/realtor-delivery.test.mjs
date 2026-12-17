@@ -73,12 +73,21 @@ test("proof projection excludes provider credentials, direct packages, PDFs, pub
   assert.match(view.embed, /sample_road/);
 });
 
-test("active booking uses the current release, supplied formats and a Pixel ZIP for missing high resolution", () => {
+test("active booking keeps both photographer sizes separate from the ordered iGUIDE gallery", () => {
   const data = realtorMedia(rows, booking, pixel, "example");
   assert.deepEqual(
     data.downloads.map((d) => d.source),
-    ["iguide", "pixel_release"],
+    ["pixel_release", "pixel_release", "iguide", "iguide"],
   );
+  assert.deepEqual(
+    data.downloads.slice(0, 2).map((d) => d.slot),
+    ["photos_mls", "photos_full_res"],
+  );
+  assert.deepEqual(
+    data.downloads.slice(2).map((d) => d.url),
+    ["gallery", "mls"].map((size) => "/api/bookings/" + booking.id + "/iguide-photos?size=" + size),
+  );
+  assert.doesNotMatch(JSON.stringify(data.downloads), /youriguide|secret/);
   assert.equal(data.pdfs.length, 1);
   assert.equal(data.website, "/listings/example");
   assert.equal(data.videos.length, 2);
@@ -157,6 +166,8 @@ test("view-only identities cannot mint download grants, inspect review originals
     route(new Request("https://example.invalid/api/photo-finals/" + booking.id + query), booking.id);
   assert.equal((await read("?download=" + state.packages[0].id)).status, 403);
   assert.equal((await read("?review=" + state.items[0].id)).status, 403);
+  assert.equal((await read("?gallery=" + state.release.id + "&single=" + state.items[0].id)).status, 403);
+  assert.equal((await read("?gallery=" + state.release.id + "&pick=" + state.items[0].id)).status, 403);
   assert.ok(!calls.includes("photo_finals_download_begin"));
   const preview = await (await read("")).json();
   assert.deepEqual(preview.gallery.downloads, []);

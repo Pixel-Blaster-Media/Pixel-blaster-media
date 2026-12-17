@@ -36,11 +36,9 @@ export async function finalObjectResponse(runtime:FinalsRuntime,identity:FinalsI
   row=mode==='download'?list(state.packages,2).find(p=>p.id===target):list(state.items).filter(i=>i.id===target).map(i=>record(i.derivative))[0];
  }
  if(!row)return new Response(null,{status:404,headers:{'Cache-Control':'private, no-store'}});
- const requestId=randomUUID();
- const grant=mode==='download'?record(await packageRpc(runtime.db,'photo_finals_download_begin',{...common(identity),p_operator:identity.operator,p_package:target,p_request:requestId})):null;
- // Use the locked/current canonical row, never the earlier read for downloads.
- if(grant)row=record(grant.package);
- const settle=async(completed:boolean)=>{if(grant){const settled=await packageRpc(runtime.db,'photo_finals_download_finish',{...common(identity),p_operator:identity.operator,p_grant:id(grant.grantId),p_request:requestId,p_completed:completed});if(completed&&settled!==true)throw new Error('finals_download_revoked');}};
+ const grant=mode==='download'?await beginDownload(runtime,identity,target):null;
+ if(grant)row=grant.row;
+ const settle=async(completed:boolean)=>grant?.settle(completed);
  try {
  const key=inspectMediaObjectKey(String(row.object_key),identity.scope.organizationId);
  if(key.objectClass!==(mode==='download'?'packages':mode==='review'?'masters':'derivatives'))throw new Error('finals_response_invalid');
@@ -57,4 +55,13 @@ export async function finalObjectResponse(runtime:FinalsRuntime,identity:FinalsI
  },{highWaterMark:0});
  return new Response(body,{headers:{'Content-Type':mode==='download'?'application/zip':'image/jpeg','Content-Length':String(size),'Content-Disposition':`${mode==='download'?'attachment':'inline'}; filename="${mode==='download'?(row.package_type==='mls_zip'?'photos-mls-provisional.zip':'photos-full-resolution.zip'):'photo.jpg'}"`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'"}});
  } catch(error) {await settle(false);throw error;}
+}
+
+export async function beginDownload(runtime:FinalsRuntime,identity:FinalsIdentity,target:string){
+ const requestId=randomUUID();
+ const grant=record(await packageRpc(runtime.db,'photo_finals_download_begin',{...common(identity),p_operator:identity.operator,p_package:target,p_request:requestId}));
+ // Use the locked/current canonical row, never the earlier read for downloads.
+ const row=record(grant.package);
+ const settle=async(completed:boolean)=>{const settled=await packageRpc(runtime.db,'photo_finals_download_finish',{...common(identity),p_operator:identity.operator,p_grant:id(grant.grantId),p_request:requestId,p_completed:completed});if(completed&&settled!==true)throw new Error('finals_download_revoked');};
+ return {row,settle};
 }

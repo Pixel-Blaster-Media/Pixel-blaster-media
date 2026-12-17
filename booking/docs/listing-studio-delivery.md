@@ -20,14 +20,21 @@ Both the studio and the booking’s realtor can use **Photos → Organize photos
 4. **Undo** reverses a change before saving. **Reset order** returns to source order and keeps the hidden list. **Cancel** discards this session’s changes. **Save changes** updates one shared layout. If another person saved first, load the latest layout before trying again.
 5. A second open tab in the same browser can pick up saves immediately. Active pages also check on focus and every 30 seconds. Refresh pauses while organizing, selecting or viewing a photo. Neither side loses their draft to an incoming update.
 
-The order applies to the grid and gallery preview. The first visible approved upload becomes the portal cover, with the first visible iGUIDE image as a fallback. Individual iGUIDE images and approved uploads have separate groups. Newly added photos appear at the end of their group. A replacement upload release has its own layout. The organizer handles up to 1,000 photos per group. Full delivery ZIPs, files already shared, published websites, and staging source files keep their original contents. Hiding is reversible and cannot revoke access.
+The order applies to the grid and gallery preview. The first visible approved upload becomes the portal cover, with the first visible iGUIDE image as a fallback. Individual iGUIDE images and approved uploads have separate groups. Newly added photos appear at the end of their group. A replacement upload release has its own layout. The organizer handles up to 1,000 photos per group. Stored studio ZIPs, files already shared, published websites and staging source files keep their original contents. Both people can restore hidden photos. Hiding controls the gallery and new downloads. It cannot revoke earlier access.
+
+## Download the saved order
+
+1. Save your changes or cancel the draft. In Realtor view, choose **Download files** for the saved gallery. The full-resolution and provisional MLS ZIPs follow the same order. Each visible set starts at `001.jpg`. A hidden photo takes no number. If every photo is hidden, restore a photo to make that package available again.
+2. Open a photo for one JPEG or choose **Select for download** for up to 50. A subset keeps the gallery numbers even if you select in a different order. Each approved edit uses its own position and retains a label such as `002-virtually-staged.jpg` or `003-ai-edited.jpg`. An edited version keeps its saved dimensions in the full-resolution ZIP.
+3. To replace an original with its staged copy in downloads, put the reviewed copy in position, hide the original, then save. Leave both visible to include both. A gallery filter only changes what you are browsing.
+4. Use the photographer workspace for the original archive. A customized ZIP is generated at download time. Resume is available only for an unchanged stored package. If access or the layout changes while a customized download is being prepared, refresh and restart the download.
 
 ## Realtor experience
 
 - The gallery shows available media tabs for photos, video, virtual tours, floor plans and the published website. It keeps invoices and rebooking separate. Uploads, editing, publishing and internal notes stay with the studio.
 - **View only** shows small marked previews for supported photographs and floor images. It blocks the booking site's file downloads and raw provider records. Public tours and streaming embeds may still be viewable. This setting cannot revoke earlier downloads, direct provider links, published sites or screenshots.
-- **View & download** allows individual images and packages where available. Selected gallery JPEGs can be downloaded together, up to 50 images and 96 MiB. For full resolution, use the original package. Approved edited copies are separate from the original ZIPs and tied to their gallery release. A replacement release needs a new review.
-- The current linked iGUIDE supplies the media it actually releases. A ZIP alone does not provide editable photographs. If iGUIDE only supplies a ZIP or a cover preview, upload finished JPEGs separately for staging. The iGUIDE download takes precedence for each package size it supplies. Existing iGUIDE webhook setup and matching still apply.
+- **View & download** allows individual images and packages where available. Approved edits belong to one release. Review a replacement release separately.
+- Each iGUIDE photo gallery has its own saved order and numbering. Its gallery ZIP uses the individual images provided by iGUIDE, which may be smaller than your finished uploads. If only an external ZIP is available, the **iGUIDE original** link retains the provider’s contents and filenames. Upload finished JPEGs for staging or custom ordering. New delivery emails point back to the signed-in gallery for iGUIDE photos.
 
 ## Production rollout
 

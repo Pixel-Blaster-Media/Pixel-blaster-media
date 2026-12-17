@@ -32,7 +32,9 @@ export async function deliveryProof({db,storage,env,scope,actorId,sql,state}){
   assert.ok(sent[0].html.includes(video.url));assert.ok(sent[0].html.includes(booking.quickbooks_invoice_url));
   disabled=true;assert.equal((await sendDeliveryReadyEmail(scope.bookingId)).ok,true);assert.ok(!sent[1].html.includes('/api/photo-finals/'),'nonactivating factory preserves video-only delivery');
   disabled=false;deliverables=[iguide,video];assert.equal((await sendDeliveryReadyEmail(scope.bookingId)).ok,true);
-  assert.ok(sent[2].html.includes('href="'+iguide.metadata.mls_photo_zip_url.replaceAll('&','&amp;')+'"'),'email has the exact signed provider URL, HTML-escaped but not rewritten');assert.ok(!sent[2].html.includes('/api/iguide/download?'),'recipient links never go through the signed-in portal');assert.ok(!sent[2].html.includes(state.gallery.downloads.find(d=>d.slot==='photos_mls').url));assert.ok(sent[2].html.includes(state.gallery.downloads.find(d=>d.slot==='photos_full_res').url));
+  assert.ok(!sent[2].html.includes('authtoken=') && !sent[2].html.includes('gallery-low-res.zip'),'a signed provider ZIP cannot bypass future visibility changes');
+  assert.ok(sent[2].html.includes('/portal/'+scope.propertyId+'?booking='+scope.bookingId));
+  for(const link of state.gallery.downloads)assert.ok(sent[2].html.includes(link.url),'both current photo sizes use the arranged download route');
   withdraw=true;assert.equal((await sendDeliveryReadyEmail(scope.bookingId)).ok,true);assert.ok(!sent[3].html.includes('/api/photo-finals/'),'withdrawal during billing is excluded by second fresh SQL read');assert.ok(sent[3].html.includes(video.url));
   return {actualActionAndTemplate:true,actualCurrentStatePG:true,mockedEmailCount:sent.length,noRealEmails:true,freshAfterBillingWithdrawal:true,videoOnlyAndInvoicePreserved:true};
  }finally{if(old===undefined)delete process.env.NEXT_PUBLIC_APP_URL;else process.env.NEXT_PUBLIC_APP_URL=old;delete globalThis[name];await rm(directory,{recursive:true,force:true});}

@@ -1,3 +1,4 @@
+import {canResumeOriginal} from '@/lib/booking/finals-download';
 import {finalsRequestSameOrigin} from '@/lib/security/finals-request-origin';
 import {getServerSupabase} from '@/lib/supabase/server';
 import {createResumeHandler} from '@/lib/media/finals/resume-http';
@@ -17,7 +18,13 @@ const handler=createResumeHandler({
   if(error||!p||p.archived_at)return null;
   const {data:b,error:bookingError}=await db.from('bookings').select('id,property_id,status,realtor_media_access,owner_id').eq('id',bookingId).eq('organization_id',p.organization_id).abortSignal(signal).maybeSingle<{id:string;property_id:string;status:string;realtor_media_access:string;owner_id:string}>();
   if(bookingError||!b||b.status==='cancelled'||(p.role!=='admin'&&(b.owner_id!==session.actorId||b.realtor_media_access!=='download')))return null;
-  return {...session,operator:p.role==='admin',scope:{organizationId:p.organization_id,bookingId:b.id,propertyId:b.property_id}};
+  const identity={...session,operator:p.role==='admin',scope:{organizationId:p.organization_id,bookingId:b.id,propertyId:b.property_id}};
+  // A saved layout cannot be served from chunks of the unmodified archive.
+  if(!identity.operator){
+   const runtime=await createProductionFinalsRuntime(identity);
+   if(!runtime || !await canResumeOriginal(runtime,identity,signal))return null;
+  }
+  return identity;
  },
  runtime:createProductionFinalsRuntime,
 });

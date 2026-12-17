@@ -13,6 +13,7 @@ import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 
@@ -68,6 +69,18 @@ export async function GET(req: NextRequest) {
   if (proof && !/^\/[a-z0-9_-]+\/doc\/floor_(?:imperial|metric)[a-z0-9_-]*\.jpe?g$/i.test(safeUrl.pathname))
     return new NextResponse("Preview access only.", { status: 403 });
 
+  if ((user.role !== "admin" || req.nextUrl.searchParams.get("arranged") === "1") && /\.zip$/i.test(safeUrl.pathname)) {
+    if (!isIGuidePhotoZipUrl(safeUrl.toString())) return new NextResponse("Unavailable ZIP.", { status: 404 });
+    try {
+      const { downloadIGuidePhotos } = await import("@/lib/booking/iguide-download");
+      const size = isIGuidePhotoZipUrl(safeUrl.toString(), "mls") ? "mls" : "gallery";
+      const arranged = await downloadIGuidePhotos(user, booking.id, new URLSearchParams({size}), req.signal, safeUrl);
+      if (arranged) return arranged;
+    } catch {
+      return new NextResponse("Could not confirm this gallery.", { status: 503 });
+    }
+  }
+
   let downloadUrl = safeUrl;
   let refreshed = false;
 
@@ -100,6 +113,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
+  if (upstream.headers.get("content-type") === "application/zip" && !/\.zip$/i.test(safeUrl.pathname)) {
+    await upstream.body.cancel();
+    return new NextResponse("File unavailable.", { status: 404 });
+  }
   if (proof) {
     try {
       const { proofResponse } = await import("@/lib/media/proof");

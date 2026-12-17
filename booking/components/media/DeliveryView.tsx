@@ -54,9 +54,16 @@ export default function DeliveryView({
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(tab);
   const [coverError, setCoverError] = useState("");
+  const [resumeAllowed, setResumeAllowed] = useState(false);
+  const [editingPhotos, setEditingPhotos] = useState(false);
+  const [editingIGuide, setEditingIGuide] = useState(false);
+  const editing = editingPhotos || editingIGuide;
   const [firstUpload, setFirstUpload] = useState("");
   const [firstIGuide, setFirstIGuide] = useState("");
   const { download, photos, photoLinks, videos, tours, pdfs, floors, website, downloads, embed } = media;
+  const packages = downloads.filter((file) =>
+    file.source === "iguide" ? !photos.length || !!firstIGuide : !items.length || !!firstUpload,
+  );
   const plans = floors.feet.length + floors.metres.length;
   const tabs = [
     {
@@ -73,7 +80,7 @@ export default function DeliveryView({
   const cover = firstUpload || firstIGuide || (!items.length && !photos.length ? media.cover : null);
   const files = videos.filter((v) => !v.streaming);
   const canSave =
-    download && !!(downloads.length || pdfs.length || files.length || photoLinks.length || plans);
+    download && !!(packages.length || pdfs.length || files.length || photoLinks.length || plans);
   const showDownloads = () => dialog.current?.showModal();
   return (
     <main className="min-w-0 space-y-5">
@@ -118,10 +125,11 @@ export default function DeliveryView({
             <button
               type="button"
               onClick={showDownloads}
-              className={button + " shrink-0 !bg-white shadow-sm"}
+              disabled={editing}
+              className={button + " shrink-0 !bg-white shadow-sm disabled:cursor-default disabled:opacity-80"}
             >
               <Download size={18} />
-              Download files
+              {editing ? "Save or cancel to download" : "Download files"}
             </button>
           )}
         </div>
@@ -163,6 +171,8 @@ export default function DeliveryView({
           <FinalsGallery
             items={items}
             onCover={setFirstUpload}
+            onResumeAllowed={setResumeAllowed}
+            onOrganizing={setEditingPhotos}
             delivery={{
               bookingId,
               propertyId,
@@ -184,14 +194,16 @@ export default function DeliveryView({
               bookingId={bookingId}
               preview={preview}
               onCover={setFirstIGuide}
-              download={download}
+              onOrganizing={setEditingIGuide}
+              download={download && !media.previewOnly}
+              savePhotos={!media.previewOnly}
             />
           </>
         )}
         {download && (
           <div className="flex flex-wrap items-center gap-3">
-            {downloads.length > 0 && !items.length && (
-              <button className={button} onClick={showDownloads}>
+            {packages.length > 0 && !items.length && (
+              <button className={button} disabled={editing} onClick={showDownloads}>
                 <Download size={16} />
                 Photo packages
               </button>
@@ -262,12 +274,23 @@ export default function DeliveryView({
               <X size={20} />
             </button>
           </div>
-          {downloads.length > 0 && (
+          {packages.length > 0 && (
             <section className="grid gap-3">
               <h3 className="font-semibold">Photo packages</h3>
-              {downloads.map((d) => {
+              {items.length > 0 || (photos.length > 0 && !media.previewOnly) ? (
+                <p className="text-sm leading-5 text-realtor-muted">
+                  Each ZIP starts at 001 and follows the saved order. Hidden photos are skipped. Edited photos
+                  keep their labels.
+                </p>
+              ) : (
+                <p className="text-sm leading-5 text-realtor-muted">
+                  iGUIDE supplied this ZIP without individual photos. It keeps the provider’s filenames and
+                  order.
+                </p>
+              )}
+              {packages.map((d) => {
                 const id = d.source === "pixel_release" ? d.url.split("?download=")[1] : null;
-                return id && resumable?.packageIds.includes(id) ? (
+                return id && resumeAllowed && resumable?.packageIds.includes(id) ? (
                   <ResumableDownload
                     key={id}
                     endpoint={"/api/photo-finals/" + bookingId + "/resume"}
@@ -277,17 +300,22 @@ export default function DeliveryView({
                     label={d.label}
                   />
                 ) : (
-                  <a key={d.url} className={button} href={d.url} download>
+                  <a
+                    key={d.url}
+                    className={button}
+                    target="_blank"
+                    rel="noreferrer"
+                    href={
+                      preview && (id || d.url.startsWith("/api/iguide/download?"))
+                        ? d.url + "&arranged=1"
+                        : d.url
+                    }
+                  >
                     <Download size={16} />
                     {d.label}
                   </a>
                 );
               })}
-              {items.length > 0 && (
-                <p className="text-xs leading-5 text-realtor-muted">
-                  Packages keep the originals. Select edited copies in Photos to download them separately.
-                </p>
-              )}
             </section>
           )}
           {photoLinks.length > 0 && <div className="grid gap-2">{links(photoLinks)}</div>}

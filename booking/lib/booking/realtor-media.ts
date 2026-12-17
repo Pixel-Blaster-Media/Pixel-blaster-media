@@ -74,15 +74,25 @@ export function realtorMedia(
           : item;
       })
     : [];
-  const zips = download
-    ? buildDeliveryLinks(ready, "").filter((item) => item.source === "iguide" && item.slot)
-    : [];
-  const downloads = download
-    ? selectDeliverySources([...zips, ...pixel], {
+  // Separate sources have separate saved orders. Never substitute a provider
+  // archive for one of the photographer's two arranged download sizes.
+  const downloads: DeliverySourceCandidate[] = download
+    ? selectDeliverySources(pixel, {
         pixelFallbackEnabled: true,
         pixelPackageSetComplete: pixel.length === 2,
       })
     : [];
+  if (download && photos.length && !media.previewOnly) {
+    const base = "/api/bookings/" + booking.id + "/iguide-photos?size=";
+    downloads.push(
+      { source: "iguide", category: "photos", label: "iGUIDE gallery ZIP", url: base + "gallery" },
+      { source: "iguide", category: "photos", label: "iGUIDE MLS export (provisional)", url: base + "mls" },
+    );
+  } else if (download && !downloads.length) {
+    for (const zip of buildDeliveryLinks(ready, "").filter((item) => item.source === "iguide" && item.slot)) {
+      downloads.push({ ...zip, label: "iGUIDE original · " + zip.label });
+    }
+  }
   return {
     download,
     photos,

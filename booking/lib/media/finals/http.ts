@@ -11,11 +11,12 @@ import {common,currentFinals,currentFinalsDto,finalObjectResponse,id,record,medi
 import type { R2Storage } from '../storage/r2-core.ts';
 import {inspectMediaObjectKey} from '../storage/keys.ts';
 import type {FinalsUploadDestination} from './browser-upload.ts';
-export type FinalsIdentity = { actorId: string; scope: PhotoFinalsScope; operator: boolean; delivery?: {viewOnly:boolean; requests:boolean} };
+export type FinalsIdentity = { actorId: string; ownerId?:string; scope: PhotoFinalsScope; operator: boolean; delivery?: {viewOnly:boolean; requests:boolean} };
 export type UploadCapability={url:string;headers:Record<string,string>;expiresAt:string};
 export type PackageStatus={status:'pending'|'running'|'retryable'|'needs_attention'};
 export type FinalsRuntime={uploadDestination?:FinalsUploadDestination;readPackageStatus?(releaseId:string,signal?:AbortSignal):Promise<PackageStatus>;budgets?:{totalMs:number};db:FinalsDatabase;env:Readonly<Record<string,string|undefined>>;storage:R2Storage;issueUpload(job:Record<string,unknown>,identity:FinalsIdentity):Promise<UploadCapability>};
 export type FinalsHttpDependencies = {
+ galleryDownload?(runtime:FinalsRuntime,identity:FinalsIdentity,state:Record<string,unknown>,query:URLSearchParams,signal:AbortSignal):Promise<Response>;
  authorize(request: Request, bookingId: string, signal?:AbortSignal): Promise<FinalsIdentity | null>;
  runtime(identity: FinalsIdentity): Promise<FinalsRuntime | null>;
  sameOrigin?(request:Request):Promise<boolean>;
@@ -60,8 +61,11 @@ export function createFinalsHandler(deps: FinalsHttpDependencies) {
     const simulate=identity.operator&&query.has('image')&&query.get('preview')==='1';
     if(simulate)query.delete('preview');
     const proof=simulate||(!identity.operator&&identity.delivery?.viewOnly);
-    if(proof&&(query.has('download')||query.has('review')))return finalsJson({error:'Preview access only.'},403);
+    if(proof&&(query.has('download')||query.has('gallery')||query.has('review')))return finalsJson({error:'Preview access only.'},403);
     const state=await currentFinals(runtime,identity);
+    const arranged=query.has('gallery')||(query.has('download')&&(!identity.operator||query.has('arranged')));
+    if(arranged&&deps.galleryDownload)return await deps.galleryDownload(runtime,identity,state,query,request.signal);
+    if(arranged&&identity.delivery)return finalsJson({error:'Gallery unavailable.'},503);
     const object=await finalObjectResponse(runtime,identity,state,query);
     if(object)return proof?await proofResponse(object):object;
     let dto=currentFinalsDto(state,identity);

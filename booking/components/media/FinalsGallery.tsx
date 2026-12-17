@@ -1,14 +1,21 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Session-bound private images bypass shared optimization. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import PhotoStudio, { type StudioBalance } from "./PhotoStudio";
 import StagingRequests, { type DeliveryContext } from "./StagingRequests";
 import type { StagingRequest } from "../../lib/media/photo-studio/request";
-import { selectionZip } from "../../lib/media/photo-selection";
+import { numberedPhotos } from "../../lib/media/gallery-layout";
 import StageRoom from "./StageRoom";
 import { useSharedGallery } from "./PhotoOrganizer";
 
-type Item = { id: string; url: string; label?: string; original?: string; name?: string };
+type Item = {
+  downloadUrl?: string;
+  id: string;
+  url: string;
+  label?: string;
+  original?: string;
+  name?: string;
+};
 type Saved = { sourceId: string; mode: "stage" | "declutter" };
 type StudioContext = {
   propertyId: string;
@@ -54,12 +61,17 @@ export default function FinalsGallery({
   studio: context,
   delivery,
   onCover,
+  onOrganizing,
+  onResumeAllowed,
 }: {
+  onOrganizing?: (open: boolean) => void;
+  onResumeAllowed?: (allowed: boolean) => void;
   onCover?: (url: string) => void;
   items: Item[];
   studio?: StudioContext;
   delivery?: DeliveryContext;
 }) {
+  const galleryId = useId();
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState<number | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -75,12 +87,10 @@ export default function FinalsGallery({
   const [purpose, choose] = useState<"request" | "download" | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [message, report] = useState("");
-  const [working, setWorking] = useState(false);
+  const [loadedCopies, setLoadedCopies] = useState(false);
   const [preset, setPreset] = useState<StagingRequest>();
   const [roomPreset, setRoomPreset] = useState<StagingRequest>();
   const stage = useRef<HTMLDetailsElement>(null);
-  const task = useRef<AbortController | null>(null);
-  useEffect(() => () => task.current?.abort(), []);
   const balance = usePhotoBalance(
     base && bookingId ? base + "/credits?" + new URLSearchParams({ bookingId }) : null,
   );
@@ -94,6 +104,7 @@ export default function FinalsGallery({
         const reply = await fetch(root + "?" + query, { cache: "no-store", signal: c.signal });
         const value = reply.ok ? await reply.json() : null;
         if (c.signal.aborted) return;
+        setLoadedCopies(reply.status === 404 || Array.isArray(value?.copies));
         const copyRows: unknown[] = Array.isArray(value?.copies) ? value.copies.slice(0, 200) : [];
         const seen = new Set<string>();
         setSaved(
@@ -122,7 +133,6 @@ export default function FinalsGallery({
   const sourcePhotos: (Item & { label: string })[] = items.map((item, index) => ({
     ...item,
     label: "Photo " + (index + 1),
-    name: "photo-" + (index + 1) + ".jpg",
   }));
   if (root && bookingId)
     for (const { sourceId, mode } of saved) {
@@ -139,7 +149,6 @@ export default function FinalsGallery({
         original: sourceId,
         url,
         label: label + " · Photo " + (i + 1),
-        name: (mode === "stage" ? "virtually-staged" : "ai-edited") + "-" + (i + 1) + ".jpg",
       });
     }
   const shared = useSharedGallery(sourcePhotos, {
@@ -148,41 +157,27 @@ export default function FinalsGallery({
     preview: delivery?.preview,
     paused: !!purpose || active !== null,
     onCover,
+    onOrganizing,
   });
-  const photos = shared.visible;
+  const original = shared.ready && !shared.customized && loadedCopies && !saved.length;
+  useEffect(() => onResumeAllowed?.(original), [onResumeAllowed, original]);
+  const downloadUrl = (params: Record<string, string>) =>
+    delivery
+      ? "/api/photo-finals/" +
+        bookingId +
+        "?" +
+        new URLSearchParams({ gallery: delivery.releaseId, ...params })
+      : undefined;
+  const photos = numberedPhotos(shared.visible).map((photo) => ({
+    ...photo,
+    downloadUrl: canSave ? downloadUrl({ single: photo.id }) : undefined,
+  }));
   const start = (value: typeof purpose) => {
     setSelected([]);
     if (value === "request") setFilter("all");
     choose(value);
     report("");
   };
-  async function download() {
-    if (task.current || !canSave || !selected.length) return;
-    const controller = (task.current = new AbortController());
-    setWorking(true);
-    report("Preparing selected photos…");
-    try {
-      const zip = await selectionZip(
-        photos.filter((p) => selected.includes(p.id)).map((p) => ({ url: p.url, name: p.name! })),
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(zip);
-      a.download = "listing-photos.zip";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 45000);
-      start(null);
-    } catch {
-      if (!controller.signal.aborted)
-        report("Couldn’t prepare this ZIP. Check access or try a smaller selection.");
-    } finally {
-      task.current = null;
-      if (!controller.signal.aborted) setWorking(false);
-    }
-  }
   function review(request: StagingRequest) {
     if (request.ids.some((id) => !photos.some((photo) => photo.id === id))) {
       report("Restore the hidden photos in this request before reviewing it.");
@@ -224,16 +219,18 @@ export default function FinalsGallery({
           <div className="flex flex-wrap items-center gap-2">
             {purpose === "download" ? (
               <>
-                <button className={control} disabled={working} onClick={() => start(null)}>
+                <button className={control} onClick={() => start(null)}>
                   Cancel
                 </button>
-                <button
-                  className={control}
-                  disabled={working || !selected.length}
-                  onClick={() => void download()}
+                <a
+                  className={control + " inline-flex items-center aria-disabled:opacity-50"}
+                  aria-disabled={!selected.length}
+                  href={selected.length ? downloadUrl({ pick: selected.join(",") }) : undefined}
+                  target="_blank"
+                  rel="noreferrer"
                 >
                   Download selected ({selected.length})
-                </button>
+                </a>
               </>
             ) : (
               <button className={control} onClick={() => start("download")}>
@@ -259,7 +256,7 @@ export default function FinalsGallery({
         )}
       {purpose === "download" && (
         <p className="text-xs text-realtor-muted">
-          Select up to 50 gallery JPEGs. Use Download files for a full-resolution package.
+          Choose up to 50 photos. Your ZIP keeps the file numbers shown here, in gallery order.
         </p>
       )}
       {message && <p role="status">{message}</p>}
@@ -308,16 +305,16 @@ export default function FinalsGallery({
               return null;
             const checked = selected.includes(item.id);
             const blocked =
-              working ||
-              (!!purpose &&
-                ((!checked && selected.length >= (purpose === "request" ? 5 : 50)) ||
-                  (purpose === "request" && !!item.original)));
+              !!purpose &&
+              ((!checked && selected.length >= (purpose === "request" ? 5 : 50)) ||
+                (purpose === "request" && !!item.original));
             return (
               <button
                 key={item.id}
                 type="button"
                 disabled={blocked}
                 aria-pressed={purpose ? checked : undefined}
+                aria-describedby={canSave && purpose !== "request" ? galleryId + index : undefined}
                 aria-label={
                   purpose
                     ? "Select " + item.label
@@ -344,15 +341,18 @@ export default function FinalsGallery({
                   className="aspect-[3/2] w-full object-cover motion-safe:transition-transform group-hover:scale-105"
                   loading="lazy"
                 />
-                <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-2 pt-6 text-xs font-medium !text-white sm:p-3 sm:pt-9 sm:text-sm">
-                  {item.label}
+                <span
+                  id={galleryId + index}
+                  className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-2 pb-2 pt-6 text-xs font-medium !text-white sm:p-3 sm:pt-9 sm:text-sm"
+                >
+                  {canSave && purpose !== "request" ? item.name : item.label}
                 </span>
                 {purpose && (
                   <span
                     className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-md bg-white text-sm font-bold text-realtor-primary shadow-sm"
                     aria-hidden
                   >
-                    {checked ? selected.indexOf(item.id) + 1 : ""}
+                    {checked ? (purpose === "download" ? "✓" : selected.indexOf(item.id) + 1) : ""}
                   </span>
                 )}
               </button>
@@ -531,10 +531,11 @@ function Preview({
               {canSave && (
                 <a
                   className="inline-flex min-h-11 items-center underline"
-                  download={items[index].name}
-                  href={items[index].url}
+                  href={items[index].downloadUrl}
+                  target="_blank"
+                  rel="noreferrer"
                 >
-                  Download JPEG
+                  Download {items[index].name}
                 </a>
               )}
             </div>

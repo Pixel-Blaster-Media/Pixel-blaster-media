@@ -35,6 +35,7 @@ type Settings = {
   preview?: boolean;
   paused?: boolean;
   onCover?: (url: string) => void;
+  onOrganizing?: (open: boolean) => void;
 };
 function requestSignal(controller: AbortController, ms: number) {
   return typeof AbortSignal.any === "function" && typeof AbortSignal.timeout === "function"
@@ -53,7 +54,7 @@ function responseLayout(data: SavedLayout) {
 }
 
 export function useSharedGallery<T extends GalleryPhoto>(photos: T[], settings: Settings) {
-  const { bookingId, gallery, preview, paused, onCover } = settings;
+  const { bookingId, gallery, preview, paused, onCover, onOrganizing } = settings;
   const url = bookingId
     ? "/api/bookings/" + bookingId + "/photo-layout?" + new URLSearchParams({ gallery })
     : null;
@@ -61,6 +62,7 @@ export function useSharedGallery<T extends GalleryPhoto>(photos: T[], settings: 
   const [failure, setFailure] = useState("");
   const [notice, setNotice] = useState("");
   const [editing, edit] = useState(false);
+  useEffect(() => onOrganizing?.(editing), [onOrganizing, editing]);
   const [attempt, reload] = useState(0);
   const opener = useRef<HTMLButtonElement>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -205,7 +207,7 @@ export function useSharedGallery<T extends GalleryPhoto>(photos: T[], settings: 
         {layout.hidden.length > 0 && !preview && "Open Organize photos to restore them."}
       </p>
     ) : null;
-  return { visible, organizer, trigger, status, ready };
+  return { visible, organizer, trigger, status, ready, customized: !!saved?.revision };
 }
 
 type Drag = { ids: string[]; target: string; after: boolean };
@@ -378,7 +380,8 @@ function Organizer({
             Shared gallery
           </h3>
           <p className="mt-1 max-w-xl text-sm text-realtor-muted">
-            Both of you see saved changes. Hiding keeps the photo in the original ZIP.
+            Both of you see saved changes. Realtor downloads include only visible photos, numbered in this
+            order.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

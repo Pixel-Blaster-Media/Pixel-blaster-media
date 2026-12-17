@@ -1204,7 +1204,13 @@ export async function sendDeliveryReadyEmail(
     if(dto.gallery)dto.gallery.downloads=dto.gallery.downloads.map(link=>({...link,url:appUrl.replace(/\/+$/, '')+link.url}));
     return dto;
   };
-  const incumbentLinks = buildDeliveryLinks(ready, appUrl, { iGuidePhotoLinks: "provider" });
+  // Email links must resolve against the layout at download time. Never put
+  // an unfiltered, signed iGUIDE ZIP (or its credentials) in a new message.
+  const listingUrl = `${appUrl}/portal/${booking.property_id}?booking=${booking.id}`;
+  const incumbentLinks = buildDeliveryLinks(ready, appUrl).filter(link => !(link.source === "iguide" && link.slot));
+  if (ready.some(row => row.source === "iguide" && row.type === "photo_gallery")) {
+    incumbentLinks.push({ category: "photos", source: "iguide", label: "Open photo gallery", url: listingUrl });
+  }
   if ((await resolveFinalsDelivery(incumbentLinks,readFinals)).length === 0) {
     return {
       ok: false,
@@ -1264,11 +1270,10 @@ export async function sendDeliveryReadyEmail(
   if (gate.error || gate.data?.realtor_media_access !== "download" || gate.data.status === "cancelled" ||
       gate.data.iguide_id !== booking.iguide_id || gate.data.iguide_portal_id !== booking.iguide_portal_id)
     return {ok:false,error:"Delivery access changed. Review this booking before sending.",billingWarning};
-  const portalLink = `${appUrl}/portal/${booking.property_id}?booking=${booking.id}`;
   const email = deliveryReadyEmail({
     contactName: booking.profiles.full_name ?? booking.profiles.email,
     streetAddress: booking.properties.street_address,
-    portalLink,
+    portalLink: listingUrl,
     deliverables: deliveryLinks,
     invoiceUrl: routes ? null : invoiceUrl,
     coverUrl,
