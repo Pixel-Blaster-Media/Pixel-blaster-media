@@ -1,12 +1,14 @@
+import TourPreview from "@/components/media/TourPreview";
+import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Box, Download, FileText, Video } from "lucide-react";
+import { ArrowUpRight, Download, FileText, Video } from "lucide-react";
 import {keyedPhotos} from "@/lib/booking/iguide-photo-keys";
 import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
 import type { DeliverySourceCandidate } from "@/lib/booking/delivery-source-policy";
 import type { ListingMedia, MediaLink } from "@/lib/booking/listing-media";
 import type { WorkspaceTabId } from "./BookingWorkspaceTabs";
-import ListingGallery, { MediaImage, PlanGallery, ReleaseWatch } from "./ListingGallery";
+import ListingGallery, { PlanGallery, ReleaseWatch } from "./ListingGallery";
 
 function Links({ items, download = false }: { items: MediaLink[]; download?: boolean }) {
   if (!items.length) return null;
@@ -35,6 +37,7 @@ export default function MediaWorkflow({
   listing,
   linked,
   cancelled,
+  photoDownloads = false,
   packageType,
   incumbent,
   autoHDREnabled,
@@ -49,6 +52,7 @@ export default function MediaWorkflow({
   listing: ListingMedia;
   linked: boolean;
   cancelled: boolean;
+  photoDownloads?: boolean;
   packageType?: string | null;
   incumbent: DeliverySourceCandidate[];
   autoHDREnabled: boolean;
@@ -58,7 +62,7 @@ export default function MediaWorkflow({
   video: ReactNode;
   manualLinks: ReactNode;
 }) {
-  const { photos, previewOnly, photoLinks, floors, pdfs, videos, tours, cover, received } = listing;
+  const { photos, previewOnly, photoLinks, floors, pdfs, videos, tours, received } = listing;
   const kind = listing.packageType ?? packageType;
   const waiting = linked && !received && !cancelled;
   const hasFloors = floors.feet.length > 0 || floors.metres.length > 0;
@@ -92,28 +96,15 @@ export default function MediaWorkflow({
       <>
         <ReleaseWatch waiting={waiting} />
         {tours.length > 0 ? (
-          <section className="studio-panel grid min-w-0 overflow-hidden md:grid-cols-[40%_1fr]">
-            {cover ? (
-              <MediaImage
-                item={{ url: cover, label: "Tour cover" }}
-                className="aspect-[16/10] h-full max-h-72 w-full object-cover"
-              />
-            ) : (
-              <div className="grid min-h-36 place-items-center bg-realtor-primary/5 text-realtor-primary">
-                <Box size={48} strokeWidth={1.4} />
-              </div>
-            )}
-            <div className="flex min-w-0 flex-col items-start justify-center gap-4 p-6">
-              <div>
-                <h2 className="text-xl font-semibold">Virtual tour</h2>
-                <p className="mt-1 text-sm text-realtor-muted">
-                  {tours.some((item) => item.label === "Unbranded tour")
-                    ? "Use the unbranded link when a listing service requires it."
-                    : "Open the tour to review it before delivery."}
-                </p>
-              </div>
+          <section className="studio-panel min-w-0 space-y-4 overflow-hidden p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-xl font-semibold">Virtual tour</h2>
               <Links items={tours} />
             </div>
+            {listing.tourEmbed && <TourPreview src={listing.tourEmbed} share />}
+            {tours.some((item) => item.label === "Unbranded tour") && (
+              <p className="text-sm text-realtor-muted">Use the unbranded link when a listing service requires it.</p>
+            )}
           </section>
         ) : (
           received && (
@@ -146,6 +137,7 @@ export default function MediaWorkflow({
           <h2 className="text-lg font-semibold">Floor plans</h2>
           <Links items={pdfs} />
         </div>
+        <FloorPlanPreview pdfs={pdfs} />
         {hasFloors ? (
           <PlanGallery floors={floors} />
         ) : (
@@ -213,7 +205,12 @@ export default function MediaWorkflow({
         )}
       </div>
       <Links items={photoLinks} />
-      <ListingGallery operator feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
+      {!cancelled && (!photos.length || previewOnly) && (
+        <p className="text-sm text-realtor-muted">
+          Virtual staging and decluttering need individual photos. Connect an iGUIDE gallery to prepare a room or open an approved photo if your studio has AI editing enabled.
+        </p>
+      )}
+      <ListingGallery operator download={photoDownloads} feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
         <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (

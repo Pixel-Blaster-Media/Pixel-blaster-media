@@ -8,6 +8,7 @@ import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
 import { alertStudio, recordActivity, scopeOf, realtorEvent, events } from "@/lib/listing-workflow/activity";
 import { galleryIds, marketingKit } from "@/lib/listing-workflow/gallery";
 import { activeAdmin, layoutFor } from "@/lib/listing-workflow/review";
+import { stagingRequest } from "@/lib/media/photo-studio/iguide-staging";
 import { PHOTO_STUDIO_STYLES } from "@/lib/media/photo-studio/options";
 
 export const dynamic = "force-dynamic";
@@ -99,7 +100,10 @@ async function handle(req: Request, context: { params: Promise<{ bookingId: stri
     if (!staff && !visible.includes(photo)) return conflict();
     const key = { ...filter, photo_id: photo };
     const patch = { revision: randomUUID(), updated_at: new Date().toISOString() };
-    const request = action === "note" && typeof value === "string" ? value.trim() : "";
+    // Requests go to the photographer as a single open edit, never to an AI provider.
+    const request = action === "stage" && gallery === "iguide" && b.allow_staging_requests && !staff
+      ? stagingRequest(value)?.note
+      : action === "note" && typeof value === "string" ? value.trim() : "";
     let write;
     if (staff) {
       if (!revision || action !== "resolve" || (value !== "completed" && value !== "declined"))

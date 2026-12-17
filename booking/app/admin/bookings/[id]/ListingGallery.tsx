@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {usePhotoFeedback,PhotoActions,FeedbackList} from "@/components/media/PhotoFeedback";
+import IGuideStaging, { StagingButton } from "@/components/media/IGuideStaging";
 import { numberedPhotos } from "@/lib/media/gallery-layout";
 import { useSharedGallery } from "@/components/media/PhotoOrganizer";
 import { useRouter } from "next/navigation";
@@ -102,6 +103,7 @@ export default function ListingGallery({
   preview,
   operator=false,
   feedbackEnabled=false,
+  requests = false,
   onCover,
   children,
   plan = false,
@@ -114,6 +116,7 @@ export default function ListingGallery({
   preview?: boolean;
   operator?:boolean;
   feedbackEnabled?:boolean;
+  requests?: boolean;
   onCover?: (url: string) => void;
   children?: ReactNode;
   plan?: boolean;
@@ -124,13 +127,14 @@ export default function ListingGallery({
   const upload = useRef<HTMLDetailsElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, setIndex] = useState(-1);
+  const [staging, setStaging] = useState<string | null>(null);
   const shared = useSharedGallery(
     source.map((p, i) => ({ ...p, id: p.id ?? String(i) })),
     {
       bookingId: !plan && source.length && source.every((p) => p.id) ? bookingId : undefined,
       gallery: "iguide",
       preview,
-      paused: index >= 0,
+      paused: index >= 0 || staging !== null,
       onCover,
       onOrganizing,
     },
@@ -138,6 +142,12 @@ export default function ListingGallery({
   const feedback=usePhotoFeedback(!preview&&feedbackEnabled&&!plan&&source.length?bookingId:undefined,"iguide",operator);
   const items = numberedPhotos(shared.visible);
   const active = items[index] ?? items[0];
+  const stagingAvailable = !!bookingId && !plan && !preview && feedbackEnabled && shared.ready &&
+    !shared.organizer && items.length > 0 && (operator || (requests && feedback.ready));
+  function stagePhoto() {
+    dialog.current?.close();
+    setStaging(active.id);
+  }
   const move = (by: number) => setIndex((n) => (n + by + items.length) % items.length);
   function openUploads() {
     const panel = upload.current;
@@ -150,8 +160,20 @@ export default function ListingGallery({
   }
   return (
     <>
-      {shared.trigger && (
-        <div className="flex flex-wrap items-center justify-end gap-2">{shared.trigger}</div>
+      {(shared.trigger || (stagingAvailable && operator)) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {stagingAvailable && operator && (
+            <StagingButton label="Virtual staging" open={() => setStaging("")} />
+          )}
+          {shared.trigger}
+        </div>
+      )}
+      {stagingAvailable && !operator && (
+        <p className="text-sm text-realtor-muted">Open a photo to request virtual staging from your photographer.</p>
+      )}
+      {stagingAvailable && bookingId && staging !== null && (
+        <IGuideStaging key={bookingId} items={items} bookingId={bookingId} initial={staging}
+          download={download} feedback={feedback} close={() => setStaging(null)} />
       )}
       {shared.status}
       {shared.organizer}
@@ -268,7 +290,12 @@ export default function ListingGallery({
         }}
       >
         {active && index >= 0 && <><MediaImage item={active} className="max-h-[65dvh] w-full object-contain" />
-        <PhotoActions key={active.id} feedback={feedback} item={active}/></>}
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {stagingAvailable && (operator || !feedback.rows.some(r => r.photo_id === active.id && r.status === "open")) && (
+            <StagingButton label={operator ? "Stage this photo" : "Request virtual staging"} open={stagePhoto} />
+          )}
+          <PhotoActions key={active.id} feedback={feedback} item={active}/>
+        </div></>}
         <div className="flex items-center gap-2 pt-2">
           <span className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">
             {index + 1} / {items.length} · {active?.label}

@@ -1,3 +1,4 @@
+import {beforeListingPreview, previewComponents, newPreviews} from "./helpers/listing-preview-boundary.mjs";
 import {beforeIGuideRecovery, recoveryComponents} from "./helpers/iguide-recovery-boundary.mjs";
 import {beforeWorkflow,workflowComponents,beforeDelivery,deliveryComponents} from "./helpers/listing-delivery-boundary.mjs";
 import assert from 'node:assert/strict';
@@ -14,6 +15,10 @@ import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-ga
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
 const read = p => beforeCustomerBookingNoticeUi(p,beforeWebsiteGalleryUi(p,beforeDecemberBookingUi(p,beforeIGuideUpload(p,beforeIGuideRecovery(p)))));
+test('listing viewers and staging surfaces match the reviewed source', () => {
+  for (const path of newPreviews) assert.ok(previewComponents.includes(path), path);
+  for (const path of previewComponents) beforeListingPreview(path);
+});
 test('iGUIDE directory and recovery screens preserve the reviewed source changes', () => {
   for (const path of recoveryComponents) beforeIGuideRecovery(path);
 });
@@ -92,6 +97,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
     // Only the newly themed surfaces verified against the release above.
     .filter(f => !Object.hasOwn(themeChanges, f) || Object.hasOwn(changes, f))
     // The booking upload and setup controls have a separate exact source check above.
+    .filter(f => !newPreviews.includes(f))
     .filter(f => !['app/admin/iguide/TourDirectory.tsx', 'app/admin/iguide/page.tsx'].includes(f))
     .filter(f => !uploadComponents.includes(f))
     .filter(f => !deliveryComponents.includes(f))
