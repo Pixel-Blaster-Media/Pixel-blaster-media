@@ -36,11 +36,6 @@ import {
   type Catalog,
   type CatalogItemRow,
 } from "@/lib/booking/catalog";
-import { buildDeliveryLinks } from "@/lib/booking/delivery-links";
-import { currentListingRow } from "@/lib/booking/listing-media";
-import {resolveFinalsDelivery} from '@/lib/media/finals/delivery';
-import {createProductionFinalsRuntime} from '@/lib/media/finals/production';
-import {currentFinals,currentFinalsDto} from '@/lib/media/finals/application';
 import { createManageToken } from "@/lib/booking/manage-token";
 import { syncRealtorCalendarEventsBestEffort } from "@/lib/booking/realtor-calendar-fanout";
 import { sendEmail } from "@/lib/email/resend";
@@ -48,9 +43,6 @@ import { getOrganizationEmailSettings } from "@/lib/email/settings";
 import {
   bookingGoogleCalendarLink,
   bookingIcsCalendarLink,
-  deliveryReadyEmail,
-  resolveIGuideDeliveryCoverUrl,
-  resolveIGuideDeliveryMeasurements,
   shootConfirmedEmail,
 } from "@/lib/email/templates";
 import {
@@ -87,12 +79,10 @@ import {
   requestInvoiceForBooking,
   refreshInvoiceStatus as refreshInvoiceInQBO,
 } from "@/lib/integrations/quickbooks/invoice";
-import { sendPushBestEffort } from "@/lib/notifications/push";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type {
   BookingStatus,
   DeliverableType,
-  Json,
   ListingWebsiteTemplate,
 } from "@/lib/supabase/database.types";
 
@@ -176,34 +166,6 @@ interface BookingForInvoiceRow {
     phone: string | null;
     brokerage: string | null;
   } | null;
-}
-
-interface BookingForDeliveryEmailRow {
-  iguide_id: string | null;
-  iguide_portal_id: string | null;
-  realtor_media_access: "view" | "download";
-  status: string;
-  id: string;
-  property_id: string;
-  quickbooks_invoice_url: string | null;
-  properties: {
-    street_address: string;
-  } | null;
-  profiles: {
-    email: string;
-    full_name: string | null;
-    delivery_cc_emails: string[] | null;
-  } | null;
-}
-
-interface ReadyDeliverableRow {
-  id: string;
-  type: DeliverableType;
-  url: string;
-  source: string;
-  thumbnail_url: string | null;
-  metadata: Json | null;
-  ready_at: string | null;
 }
 
 interface BookingForListingWebsiteRow {
@@ -1130,213 +1092,28 @@ export async function saveListingWebsite(
 }
 
 export async function sendDeliveryReadyEmail(
-  bookingId: string,
-  extraRecipientsInput = "",
-): Promise<
-  ActionResult & { resent?: boolean; sentAt?: string; recipientCount?: number; billingWarning?: string }
-> {
-  const admin = await requireAdminForBooking(bookingId);
-  if (!admin) return { ok: false, error: "Booking not found." };
-  const service = getServiceSupabase();
-
-  const { data: booking, error: bookingError } = await service
-    .from("bookings")
-    .select(
-      "id, property_id, iguide_id, iguide_portal_id, realtor_media_access, status, quickbooks_invoice_url, properties(street_address), profiles(email, full_name, delivery_cc_emails)",
-    )
-    .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId)
-    .single<BookingForDeliveryEmailRow>();
-
-  if (bookingError || !booking) {
-    return { ok: false, error: "Booking not found." };
-  }
-  if (booking.status === "cancelled" || booking.realtor_media_access !== "download") {
-    return {ok:false,error:"Enable View & download for this booking before sending files."};
-  }
-  if (!booking.properties) {
-    return { ok: false, error: "Booking has no property." };
-  }
-  if (!booking.profiles) {
-    return { ok: false, error: "Booking has no realtor email." };
-  }
-
-  let routes = null;
-  if (process.env.REALTOR_COMMUNICATION_PREFERENCES === "1") {
-    try {
-      const { bookingRoutes } = await import("@/lib/realtors/email-routes");
-      routes = await bookingRoutes(admin.organizationId, booking.id);
-    } catch {
-      return {ok:false, error:"Couldn’t verify delivery recipients. Please refresh and try again."};
-    }
-  }
-  const primaryRecipient = routes?.delivery ?? booking.profiles.email;
-  const { data: existing } = await service
-    .from("booking_notifications")
-    .select("id")
-    .eq("booking_id", booking.id)
-    .eq("kind", "delivery_ready")
-    .eq("recipient_email", primaryRecipient)
-    .maybeSingle<{ id: string }>();
-
-  const { data: deliverables } = await service
-    .from("deliverables")
-    .select("id, type, url, source, thumbnail_url, metadata, ready_at")
-    .eq("organization_id", admin.organizationId)
-    .eq("property_id", booking.property_id)
-    .eq("booking_id", booking.id)
-    .not("ready_at", "is", null)
-    .returns<ReadyDeliverableRow[]>();
-
-  const ready = (deliverables ?? []).filter(
-    (deliverable) =>
-      deliverable.source !== "fotello" &&
-      deliverable.url &&
-      deliverable.url !== "about:blank" &&
-      currentListingRow(deliverable, booking),
-  );
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
-  const finalsIdentity={actorId:admin.userId,operator:true,scope:{organizationId:admin.organizationId,bookingId:booking.id,propertyId:booking.property_id}};
-  const readFinals=async()=>{
-    const runtime=await createProductionFinalsRuntime(finalsIdentity);
-    if(!runtime)return null;
-    const dto=currentFinalsDto(await currentFinals(runtime,finalsIdentity),finalsIdentity);
-    if(dto.gallery)dto.gallery.downloads=dto.gallery.downloads.map(link=>({...link,url:appUrl.replace(/\/+$/, '')+link.url}));
-    return dto;
-  };
-  // Email links must resolve against the layout at download time. Never put
-  // an unfiltered, signed iGUIDE ZIP (or its credentials) in a new message.
-  const listingUrl = `${appUrl}/portal/${booking.property_id}?booking=${booking.id}`;
-  const incumbentLinks = buildDeliveryLinks(ready, appUrl).filter(link => !(link.source === "iguide" && link.slot));
-  if (ready.some(row => row.source === "iguide" && row.type === "photo_gallery")) {
-    incumbentLinks.push({ category: "photos", source: "iguide", label: "Open photo gallery", url: listingUrl });
-  }
-  if ((await resolveFinalsDelivery(incumbentLinks,readFinals)).length === 0) {
-    return {
-      ok: false,
-      error: "No ready deliverables yet. Add iGUIDE links or a video link before sending.",
-    };
-  }
-
-  const extraRecipients = parseRecipientEmails(extraRecipientsInput);
-  const ccRecipients = uniqueEmails([
-    admin.email,
-    ...(booking.profiles.delivery_cc_emails ?? []),
-    ...(routes?.copies ?? []),
-    ...extraRecipients,
-  ]).filter((email) => email.toLowerCase() !== primaryRecipient.toLowerCase());
-
-  // Billing (best-effort): when the company bills after delivery, make sure
-  // a QuickBooks invoice exists and ride the payment link along with the
-  // delivery email. Never block delivery on billing — any failure just
-  // means the email goes out without the pay link, exactly as before.
-  let invoiceUrl: string | null = null;
-  let billingWarning: string | undefined;
-  const emailSettings = await getOrganizationEmailSettings(
-    admin.organizationId,
-  );
-  if (emailSettings.invoiceTiming === "on_delivery") {
-    invoiceUrl = booking.quickbooks_invoice_url;
-    if (!invoiceUrl) {
-      try {
-        const invoiceResult = await createInvoiceForBookingId(
-          booking.id,
-          admin.organizationId,
-        );
-        if (invoiceResult.ok) {
-          invoiceUrl = invoiceResult.invoiceUrl ?? null;
-        } else {
-          billingWarning = 'Media delivery is available; billing needs attention. The invoice was not confirmed.';
-        }
-      } catch {
-        billingWarning = 'Media delivery is available; billing needs attention. The invoice outcome is unresolved.';
-      }
-    }
-  }
-
-  const linkedTours = ready.filter((asset) => asset.source === "iguide" && asset.type === "virtual_tour");
-  const [coverUrl, measurements] = linkedTours.length === 1
-    ? await Promise.all([
-        resolveIGuideDeliveryCoverUrl(linkedTours[0].url, linkedTours[0].thumbnail_url),
-        resolveIGuideDeliveryMeasurements(linkedTours[0].url),
-      ])
-    : [null, null];
-
-  // Re-read after awaited billing and cover lookup, immediately before constructing the email.
-  const deliveryLinks=await resolveFinalsDelivery(incumbentLinks,readFinals);
-  if(!deliveryLinks.length)return {ok:false,error:'No currently confirmed media is available for delivery.',billingWarning};
-  const gate = await service.from("bookings").select("realtor_media_access,status,iguide_id,iguide_portal_id")
-    .eq("organization_id",admin.organizationId).eq("id",booking.id).eq("property_id",booking.property_id).maybeSingle();
-  if (gate.error || gate.data?.realtor_media_access !== "download" || gate.data.status === "cancelled" ||
-      gate.data.iguide_id !== booking.iguide_id || gate.data.iguide_portal_id !== booking.iguide_portal_id)
-    return {ok:false,error:"Delivery access changed. Review this booking before sending.",billingWarning};
-  const email = deliveryReadyEmail({
-    contactName: booking.profiles.full_name ?? booking.profiles.email,
-    streetAddress: booking.properties.street_address,
-    portalLink: listingUrl,
-    deliverables: deliveryLinks,
-    invoiceUrl: routes ? null : invoiceUrl,
-    coverUrl,
-    measurements,
-  });
-
-  const sent = await sendEmail({
-    to: primaryRecipient,
-    ...(ccRecipients.length > 0 ? { cc: ccRecipients } : {}),
-    subject: email.subject,
-    html: email.html,
-    organizationId: admin.organizationId,
-  });
-  if (!sent.ok) return { ok: false, error: "Delivery email could not be sent.", billingWarning };
-  if (sent.skipped) return { ok: false, error: 'Delivery email was skipped because email is not configured. Media access is unchanged.', billingWarning };
-
-  const sentAt = new Date().toISOString();
-  const notificationRows = [primaryRecipient, ...ccRecipients].map(
-    (recipientEmail) => ({
-      booking_id: booking.id,
-      kind: "delivery_ready",
-      recipient_email: recipientEmail,
-      sent_at: sentAt,
-    }),
-  );
-  const { error: notificationError } = await service
-    .from("booking_notifications")
-    .upsert(notificationRows, {
-      onConflict: "booking_id,kind,recipient_email",
-    });
-  if (notificationError) {
-    return {
-      ok: false,
-      error: "The delivery email was sent, but its notification record could not be saved. Investigate before resending.",
-      billingWarning,
-    };
-  }
-
-  await sendPushBestEffort(admin.organizationId, {
-    title: existing ? "Media delivery resent" : "Media delivery sent",
-    body: booking.properties.street_address,
-    url: `/admin/bookings/${booking.id}`,
-    tag: `media-delivery-${booking.id}`,
-  });
-
-  revalidatePath(`/admin/bookings/${bookingId}`);
-  return {
-    ok: true,
-    resent: Boolean(existing),
-    sentAt,
-    recipientCount: notificationRows.length,
-    billingWarning,
-  };
+  bookingId:string, extraRecipientsInput="", approval?:import("@/lib/listing-workflow/queue").Approval,
+) {
+ const admin=await requireAdminForBooking(bookingId);
+ if(!admin||!approval)return {ok:false,error:"Open delivery and review this booking before sending."};
+ if(approval.when && (process.env.LISTING_DELIVERY_AUTOMATION!=="true"||(process.env.CRON_SECRET?.length??0)<32||(process.env.CRON_SECRET?.length??0)>512))
+   return {ok:false,error:"Scheduled delivery is not configured."};
+ try {
+   const {approveDelivery}=await import("@/lib/listing-workflow/queue");
+   const result=await approveDelivery(admin,bookingId,extraRecipientsInput,approval,
+     (id,actor)=>createInvoiceForBookingId(id,actor.organizationId));
+   revalidatePath("/admin/bookings/"+bookingId);
+   return result;
+ }catch{return {ok:false,error:"Refresh to check the delivery status before trying again."};}
 }
 
-function parseRecipientEmails(input: string): string[] {
-  return uniqueEmails(
-    input
-      .split(/[\s,;]+/)
-      .map((email) => email.trim())
-      .filter(Boolean)
-      .filter((email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)),
-  );
+export async function manageScheduledDelivery(bookingId:string,jobId:string,action:"cancel"|"sent"|"unsent"){
+ const admin=await requireAdminForBooking(bookingId);
+ if(!admin)return {ok:false,error:"Booking unavailable."};
+ const {manageDelivery}=await import("@/lib/listing-workflow/queue");
+ const result=await manageDelivery(admin,bookingId,jobId,action);
+ revalidatePath("/admin/bookings/"+bookingId);
+ return result;
 }
 
 function uniqueEmails(emails: string[]): string[] {

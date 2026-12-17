@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import RoomSuggestions from "./RoomSuggestions";
+import { postWorkspace, workspace } from "./PhotoFeedback";
 import { Sparkles } from "lucide-react";
 import { PHOTO_STUDIO_STYLES, ROOM_TYPES } from "@/lib/media/photo-studio/options";
 import type { StagingRequest } from "@/lib/media/photo-studio/request";
@@ -17,6 +19,9 @@ const action =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-realtor-primary/25 bg-white px-4 py-2 text-sm font-semibold text-realtor-primary hover:bg-realtor-primary/5 disabled:opacity-50";
 export default function StagingRequests({
   delivery,
+  visible,
+  preferred,
+  suggest,
   selected,
   items,
   select,
@@ -25,6 +30,9 @@ export default function StagingRequests({
   roomEnabled,
 }: {
   delivery: DeliveryContext;
+  visible: { id: string; url: string }[];
+  preferred?: string;
+  suggest: (ids: string[]) => void;
   selected: string[];
   items: { id: string; url: string }[];
   select: (open: boolean) => void;
@@ -43,6 +51,7 @@ export default function StagingRequests({
   const [room, setRoom] = useState<string>(ROOM_TYPES[0]);
   const [style, setStyle] = useState<string>(PHOTO_STUDIO_STYLES[0]);
   const lock = useRef(false);
+  const [remember, setRemember] = useState(false);
   useEffect(() => {
     if (preview) return;
     const controller = new AbortController();
@@ -76,6 +85,13 @@ export default function StagingRequests({
         return;
       }
       setMessage(operator ? "Request updated." : "Request saved for your photographer. No charge was made.");
+      if (!operator && remember) {
+        try {
+          await postWorkspace(workspace(bookingId), { action: "style", value: style });
+        } catch {
+          setMessage("Request saved. Couldn’t remember the style for next time.");
+        }
+      }
       setOpen(false);
       select(false);
     } catch {
@@ -136,6 +152,7 @@ export default function StagingRequests({
           className={action}
           disabled={preview}
           onClick={() => {
+            if (PHOTO_STUDIO_STYLES.some((s) => s === preferred)) setStyle(preferred!);
             setOpen(true);
             select(true);
             setMessage("");
@@ -147,6 +164,7 @@ export default function StagingRequests({
       )}
       {open && !pending && (
         <div className="space-y-3 rounded-xl border border-realtor-primary/15 bg-realtor-primary/5 p-4">
+          <RoomSuggestions items={visible} anchor={selected[0]} choose={suggest} />
           <p className="font-semibold">Choose one photo or 3–5 angles of the same room below.</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label>
@@ -176,6 +194,10 @@ export default function StagingRequests({
               </select>
             </label>
           </div>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            Remember this style for my listings
+          </label>
           <p className="text-realtor-muted">
             Your photographer will review the request. No payment or automatic edit.
           </p>

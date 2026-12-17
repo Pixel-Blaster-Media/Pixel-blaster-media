@@ -181,6 +181,23 @@ interface PropertiesTable {
   Relationships: [];
 }
 
+type WorkflowScope = { organization_id:string; booking_id:string; property_id:string; owner_id:string };
+export type DeliveryJob = WorkflowScope & {
+  id:string; approved_by:string; fingerprint:string; extras:string[]; due_at:string;
+  updated_at:string; state:"scheduled"|"sending"|"sent"|"check"|"paused"|"cancelled"; detail:string|null;
+};
+export type PhotoFeedback = WorkflowScope & {
+  gallery:string; photo_id:string; favourite:boolean; note:string|null; status:"open"|"completed"|"declined"|null;
+  updated_at:string; revision:string;
+};
+type WorkflowTable<T, K extends keyof T = never> = {
+  Row:T; Insert:Omit<T,K> & Partial<Pick<T,K>>; Update:Partial<T>; Relationships:[];
+};
+type ListingActivity = WorkflowScope & {
+  id:string; actor:"realtor"|"system"|"studio"; message:string; created_at:string; dedupe:string|null;
+};
+type ListingPreferences = {organization_id:string; owner_id:string; colour:string|null; style:string|null};
+
 interface GalleryLayoutTable {
   Row: {
     organization_id: string;
@@ -1379,6 +1396,10 @@ export interface Database {
       bookings: BookingsTable;
       listing_staging_requests: StagingRequestTable;
       listing_gallery_layouts: GalleryLayoutTable;
+      listing_delivery_jobs: WorkflowTable<DeliveryJob,"updated_at">;
+      listing_activity: WorkflowTable<ListingActivity,"id"|"created_at"|"dedupe">;
+      listing_preferences: WorkflowTable<ListingPreferences,"colour"|"style">;
+      listing_photo_feedback: WorkflowTable<PhotoFeedback,"updated_at"|"revision"|"favourite"|"note"|"status">;
       booking_internal_notes: BookingInternalNotesTable;
       deliverables: DeliverablesTable;
       booking_requests: BookingRequestsTable;
@@ -1437,6 +1458,7 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      listing_watch_batch: {Args: Record<never, never>; Returns: {booking_id:string; organization_id:string; admin_id:string}[]};
       booking_email_routes: {
         Args: {p_org:string; p_booking:string};
         Returns: Json;

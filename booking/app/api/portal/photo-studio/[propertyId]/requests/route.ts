@@ -23,6 +23,7 @@ async function handle(req: Request, { params }: { params: Promise<{ propertyId: 
     if (!gallery || gallery.scope.releaseId !== releaseId || (!gallery.operator && !gallery.requests))
       return missing();
     const { organizationId } = gallery.scope;
+    const booking={id:bookingId,organization_id:organizationId,property_id:propertyId,owner_id:gallery.ownerId};
     const db = getServiceSupabase().from("listing_staging_requests");
     if (req.method === "GET") {
       const { data, error } = await db
@@ -65,10 +66,15 @@ async function handle(req: Request, { params }: { params: Promise<{ propertyId: 
         .select("id")
         .maybeSingle();
       if (error || !data) return conflict();
+      const {recordActivity}=await import("@/lib/listing-workflow/activity");
+      await recordActivity(booking,"studio","Staging request "+body.status);
       return finalsJson({ ok: true });
     }
     const selection = parseSelection(body, gallery.sourceIds);
     if (!selection) return finalsJson({ error: "Select one photo or 3–5 angles of the same room." }, 400);
+    const {layoutFor}=await import("@/lib/listing-workflow/review");
+    const {visible}=await layoutFor(booking,gallery.scope.releaseId,gallery.sourceIds);
+    if(!selection.ids.every(id=>visible.includes(id)))return conflict();
     const { error } = await db.insert({
       organization_id: organizationId,
       booking_id: bookingId,
@@ -80,6 +86,10 @@ async function handle(req: Request, { params }: { params: Promise<{ propertyId: 
       style: selection.style,
     });
     if (error) return conflict();
+    const {recordActivity,alertStudio}=await import("@/lib/listing-workflow/activity");
+    const detail=selection.room+" · "+selection.style+" · "+selection.ids.length+" photo"+(selection.ids.length===1?"":"s");
+    await recordActivity(booking,"realtor","Staging requested · "+detail);
+    await alertStudio(booking,"Staging requested",detail,"media").catch(()=>{});
     return finalsJson({ ok: true }, 201);
   } catch {
     return finalsJson({ error: "Staging requests are temporarily unavailable." }, 503);

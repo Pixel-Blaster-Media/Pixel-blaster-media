@@ -307,6 +307,9 @@ test("requesting one or several angles records a bounded selection, never a rend
   let active=null;
   const release=fixture.state.release.id;
   fixture.service={from(table){
+    if(table==="listing_gallery_layouts")return {select(){return this;},match(where){assert.equal(where.gallery,release);return this;},abortSignal(){return this;},async maybeSingle(){return {data:null};}};
+    if(table==="listing_activity")return {async insert(row){assert.equal(row.booking_id,booking);return {error:null};}};
+    if(table==="organization_members")return {select(){return this;},eq(){return this;},in(){return {data:[]}}};
     assert.equal(table,"listing_staging_requests");
     let patch,match=true;
     return {select(){return this},eq(k,v){match&&=active?.[k]===v;return this},

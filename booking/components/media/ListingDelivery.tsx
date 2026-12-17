@@ -107,7 +107,7 @@ export default async function ListingDelivery({
         key={[booking.id, gallery?.releaseId, download, booking.allow_staging_requests].join(":")}
         bookingId={booking.id}
         propertyId={booking.property_id}
-        address={booking.properties.street_address}
+        address={[booking.unit_number && "Unit "+booking.unit_number,booking.properties.street_address].filter(Boolean).join(" · ")}
         location={[booking.properties.city, booking.properties.postal_code].filter(Boolean).join(" ")}
         media={assets}
         measurements={

@@ -5,6 +5,7 @@ import PhotoStudio, { type StudioBalance } from "./PhotoStudio";
 import StagingRequests, { type DeliveryContext } from "./StagingRequests";
 import type { StagingRequest } from "../../lib/media/photo-studio/request";
 import { numberedPhotos } from "../../lib/media/gallery-layout";
+import { usePhotoFeedback, PhotoActions, FeedbackList } from "./PhotoFeedback";
 import StageRoom from "./StageRoom";
 import { useSharedGallery } from "./PhotoOrganizer";
 
@@ -72,6 +73,11 @@ export default function FinalsGallery({
   delivery?: DeliveryContext;
 }) {
   const galleryId = useId();
+  const feedback = usePhotoFeedback(
+    delivery?.preview ? undefined : delivery?.bookingId,
+    delivery?.releaseId ?? "",
+    !!delivery?.operator,
+  );
   const [filter, setFilter] = useState("all");
   const [active, setActive] = useState<number | null>(null);
   const [generation, setGeneration] = useState(0);
@@ -172,6 +178,7 @@ export default function FinalsGallery({
     ...photo,
     downloadUrl: canSave ? downloadUrl({ single: photo.id }) : undefined,
   }));
+  const originals = photos.filter((p) => !p.original);
   const start = (value: typeof purpose) => {
     setSelected([]);
     if (value === "request") setFilter("all");
@@ -242,6 +249,16 @@ export default function FinalsGallery({
       </div>
       {shared.status}
       {shared.organizer}
+      {!shared.organizer && !purpose && shared.ready && (
+        <FeedbackList
+          feedback={feedback}
+          items={photos}
+          open={(i) => {
+            setPreset(undefined);
+            setActive(i);
+          }}
+        />
+      )}
       {!shared.organizer &&
         photos.length > 0 &&
         saved.length > 0 &&
@@ -268,6 +285,9 @@ export default function FinalsGallery({
           <StagingRequests
             delivery={delivery}
             items={items}
+            visible={originals}
+            suggest={setSelected}
+            preferred={feedback.style}
             selected={selected}
             select={(open) => start(open ? "request" : null)}
             review={review}
@@ -275,7 +295,7 @@ export default function FinalsGallery({
             roomEnabled={!!studio?.roomEnabled && !!studio.presetsOnly && items.length >= 3}
           />
         )}
-      {studio?.presetsOnly && studio.roomEnabled && items.length >= 3 && (
+      {studio?.presetsOnly && studio.roomEnabled && (delivery ? originals : items).length >= 3 && (
         <details
           hidden={!!shared.organizer}
           ref={stage}
@@ -288,7 +308,7 @@ export default function FinalsGallery({
             <StageRoom
               key={roomPreset?.id}
               {...studio}
-              items={items}
+              items={delivery ? originals : items}
               preset={roomPreset}
               onCopySaved={() => setGeneration((n) => n + 1)}
             />
@@ -347,6 +367,14 @@ export default function FinalsGallery({
                 >
                   {canSave && purpose !== "request" ? item.name : item.label}
                 </span>
+                {!purpose && feedback.rows.some((r) => r.photo_id === item.id && r.favourite) && (
+                  <span
+                    aria-label="Favourite"
+                    className="absolute right-2 top-2 rounded-full bg-white px-2 py-1 text-sm text-realtor-primary"
+                  >
+                    ♥
+                  </span>
+                )}
                 {purpose && (
                   <span
                     className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-md bg-white text-sm font-bold text-realtor-primary shadow-sm"
@@ -362,6 +390,7 @@ export default function FinalsGallery({
           <Preview
             items={photos}
             initial={active}
+            feedback={feedback}
             studio={studio}
             canSave={!!canSave}
             preset={preset}
@@ -383,9 +412,11 @@ function Preview({
   studio,
   onCopySaved,
   canSave,
+  feedback,
   preset,
 }: {
   canSave: boolean;
+  feedback: ReturnType<typeof usePhotoFeedback>;
   preset?: StagingRequest;
   items: Item[];
   initial: number;
@@ -431,7 +462,7 @@ function Preview({
         if (e.target === e.currentTarget) close();
       }}
       onKeyDown={(e) => {
-        if (editing) return;
+        if (editing || e.currentTarget.querySelector("dialog[open]")) return;
         if (e.key === "Tab") {
           const buttons = Array.from(
             e.currentTarget.querySelectorAll<HTMLElement>("button:not([disabled]),a[href]"),
@@ -462,7 +493,7 @@ function Preview({
       }}
       className={
         "m-auto w-[min(100%,1100px)] max-w-full rounded-md border border-slate-300 bg-slate-50 text-slate-900 backdrop:bg-slate-950/70 " +
-        (editing ? "overflow-y-auto realtor-theme" : "overflow-hidden")
+        (editing ? "overflow-y-auto realtor-theme" : "overflow-y-auto")
       }
       style={{
         maxHeight: "100dvh",
@@ -540,6 +571,7 @@ function Preview({
               )}
             </div>
           )}
+          <PhotoActions key={items[index].id} feedback={feedback} item={items[index]} />
           <nav aria-label="Photo controls" className="flex shrink-0 justify-between gap-2">
             <button className={control} onClick={() => move(index - 1)}>
               Previous photo

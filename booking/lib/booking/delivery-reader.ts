@@ -11,12 +11,13 @@ export async function deliveryBooking(viewer: Viewer, bookingId: string) {
   const { data, error } = await db
     .from("bookings")
     .select(
-      "id,owner_id,organization_id,property_id,status,realtor_media_access,allow_staging_requests,iguide_id,iguide_portal_id,properties(id,owner_id,street_address,city,postal_code)",
+      "id,owner_id,organization_id,property_id,status,realtor_media_access,allow_staging_requests,unit_number,iguide_id,iguide_portal_id,properties(id,owner_id,street_address,city,postal_code)",
     )
     .eq("organization_id", viewer.organizationId)
     .eq("id", bookingId)
     .maybeSingle<
       DeliveryBooking & {
+        unit_number: string | null;
         properties: {
           id: string;
           owner_id: string;

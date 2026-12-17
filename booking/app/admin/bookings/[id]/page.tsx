@@ -12,12 +12,8 @@ import {
   isCancellable,
   nextBookingStatuses,
 } from "@/lib/booking/booking-status";
-import {
-  buildDeliveryLinks,
-  metadataString,
-  type DeliveryLink,
-  type DeliveryLinkCategory,
-} from "@/lib/booking/delivery-links";
+import { metadataString } from "@/lib/booking/delivery-links";
+import DeliveryDesk from "./DeliveryDesk";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import {
   imageUrlOrNull,
@@ -41,7 +37,6 @@ import { listBookingAutoenhanceBatches } from "@/lib/integrations/autoenhance/wo
 import { isPhotoEditingProviderEnabled } from "@/lib/integrations/provider-enablement";
 import {
   getServerSupabase,
-  getServiceSupabase,
 } from "@/lib/supabase/server";
 import type {
   BookingStatus,
@@ -54,7 +49,6 @@ import type {
 import CancelBookingButton from "../CancelBookingButton";
 import InternalShootNotesEditor from "../../internal-shoot-notes/InternalShootNotesEditor";
 import BookingActions, {
-  DeliveryEmailPanel,
   ManualLinksPanel,
 } from "./BookingActions";
 import BookingWorkspaceTabs, {
@@ -137,10 +131,6 @@ interface IGuideJobRow {
   work_order_id: string | null;
   default_view_id: string | null;
   match_source: string;
-}
-
-interface BookingNotificationRow {
-  sent_at: string;
 }
 
 interface ListingWebsiteRow {
@@ -252,21 +242,13 @@ export default async function BookingDetailPage({
   if (bookErr || !booking) notFound();
 
   // Every read below depends on a verified booking, but not on another panel.
-  const [privateShootNotes, { data: deliveryNotification }, vendorContacts, vendorInvites, notices] =
+  const [privateShootNotes, vendorContacts, vendorInvites, notices] =
     await Promise.all([
       activeTabId === "details" ? loadBookingInternalNote({
         organizationId: admin.organizationId,
         bookingId: booking.id,
         actorId: admin.userId,
       }) : { notes: null, revision: 0 },
-      activeTabId === "delivery" ? getServiceSupabase()
-        .from("booking_notifications")
-        .select("sent_at")
-        .eq("booking_id", booking.id)
-        .eq("kind", "delivery_ready")
-        .order("sent_at", { ascending: false })
-        .limit(1)
-        .maybeSingle<BookingNotificationRow>() : { data: null },
       loadVendorContacts(admin.organizationId),
       getVendorInvitePanelData(admin.organizationId, booking).catch(() => null),
       loadLifecycleNotices(booking.id),
@@ -274,9 +256,6 @@ export default async function BookingDetailPage({
 
   const property = booking.properties;
   const profile = booking.profiles;
-  const deliveryRoutes = activeTabId === "delivery" && process.env.REALTOR_COMMUNICATION_PREFERENCES === "1"
-    ? await (await import("@/lib/realtors/email-routes")).bookingRoutes(admin.organizationId, booking.id)
-    : null;
   const selectedCatalogItemIds = selectedCatalogIdsForBooking(
     booking,
     catalog,
@@ -310,16 +289,6 @@ export default async function BookingDetailPage({
   const linked = Boolean(booking.iguide_portal_id || booking.iguide_id);
   const packageType =
     iguideJob?.iguide_id === booking.iguide_portal_id ? iguideJob?.package_type : null;
-  const deliveryLinks = buildDeliveryLinks(
-    readyDeliverables.map((deliverable) => ({
-      id: deliverable.id,
-      type: deliverable.type,
-      source: deliverable.source,
-      url: deliverable.url,
-      metadata: deliverable.metadata,
-    })),
-    process.env.NEXT_PUBLIC_APP_URL ?? "",
-  );
   const fullAddress = [
     property?.street_address,
     booking.unit_number ? `Unit ${booking.unit_number}` : null,
@@ -577,31 +546,13 @@ export default async function BookingDetailPage({
         }
         delivery={
           <>
-            <SectionIntro
-              eyebrow="Delivery"
-              title="Send the media"
-              body="Preview links, add extra recipients, and resend the email."
-            />
-            {booking.realtor_media_access !== "download" || booking.status === "cancelled" ? (
-              <p className="studio-panel p-4 text-sm">File delivery is paused. To send files, choose View &amp; download in Realtor access on an active booking.</p>
-            ) : <DeliveryEmailPanel
-              bookingId={booking.id}
-              deliveryEmailSentAt={deliveryNotification?.sent_at ?? null}
-              primaryRecipientEmail={deliveryRoutes?.delivery ?? profile?.email ?? null}
-              primaryRecipientName={profile?.full_name ?? null}
-              savedCcEmails={[
-                ...(profile?.delivery_cc_emails ?? []),
-                ...(deliveryRoutes?.copies ?? []),
-              ]}
-              adminEmail={admin.email}
-            />}
+            <DeliveryDesk bookingId={booking.id} organizationId={admin.organizationId} actorId={admin.userId} />
             {profile?.internal_notes || profileMemorySummary.length ? (
               <AgentNotesReminder
                 notes={profile?.internal_notes ?? null}
                 memory={profileMemorySummary}
               />
             ) : null}
-            <DeliveryLinksPanel links={deliveryLinks} />
           </>
         }
         details={
@@ -877,84 +828,6 @@ function AgentNotesReminder({
       ) : null}
     </div>
   );
-}
-
-function DeliveryLinksPanel({ links }: { links: DeliveryLink[] }) {
-  const groups = groupDeliveryLinks(links);
-  const totalLinks = groups.reduce((sum, group) => sum + group.links.length, 0);
-  return (
-    <Panel title="Delivery preview">
-      {links.length > 0 ? (
-        <div className="space-y-3">
-          <div className="rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
-            <p className="text-sm font-semibold text-realtor-text">
-              {totalLinks} delivery link{totalLinks === 1 ? "" : "s"} ready
-            </p>
-            <p className="mt-1 text-xs text-realtor-muted">
-              These are grouped the same way the realtor sees them in their
-              portal media kit and delivery email.
-            </p>
-          </div>
-          {groups.map((group) => (
-            <div key={group.category}>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-realtor-primary">
-                {group.title}
-              </p>
-              <ul className="mt-1 space-y-1">
-                {group.links.map((link) => (
-                  <li key={`${link.label}:${link.url}`}>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener"
-                      className="block truncate text-xs text-realtor-text/90 underline decoration-white/20 hover:text-realtor-primary"
-                    >
-                      {link.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-realtor-muted">
-          Delivery links will appear here once video, iGUIDE, or manual links
-          are ready.
-        </p>
-      )}
-    </Panel>
-  );
-}
-
-function groupDeliveryLinks(links: DeliveryLink[]): Array<{
-  category: DeliveryLinkCategory;
-  title: string;
-  links: DeliveryLink[];
-}> {
-  const titles: Record<DeliveryLinkCategory, string> = {
-    photos: "Photos",
-    tour: "Virtual tour",
-    floor_plans: "Floor plans",
-    video: "Video",
-    tools: "Tools",
-    other: "Other",
-  };
-  const order: DeliveryLinkCategory[] = [
-    "photos",
-    "tour",
-    "floor_plans",
-    "video",
-    "tools",
-    "other",
-  ];
-  return order
-    .map((category) => ({
-      category,
-      title: titles[category],
-      links: links.filter((link) => link.category === category),
-    }))
-    .filter((group) => group.links.length > 0);
 }
 
 function SummaryStat({ label, value }: { label: string; value: string }) {

@@ -1,3 +1,4 @@
+import {recordActivity} from "@/lib/listing-workflow/activity";
 import { getCurrentUserResult } from "@/lib/auth/current-user";
 import { deliveryBooking, readDeliveryRows } from "@/lib/booking/delivery-reader";
 import { readyMedia } from "@/lib/booking/realtor-media";
@@ -97,6 +98,8 @@ async function handle(req: Request, { params }: { params: Promise<{ bookingId: s
     const { data, error } = await write.select("revision").maybeSingle();
     if (error?.code === "23505" || (!error && !data)) return changed();
     if (error || !data) throw Error();
+    await recordActivity(booking,auth.profile.role==="admin"?"studio":"realtor",
+      "Gallery layout saved · "+(order.length-hidden.length)+" visible · "+hidden.length+" hidden");
     return finalsJson({ order, hidden, revision: data.revision });
   } catch {
     return finalsJson({ error: "Couldn’t reach the shared gallery. Try again." }, 503);

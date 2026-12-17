@@ -1,5 +1,6 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Private photos must bypass the shared optimizer. */
+import RoomSuggestions from "./RoomSuggestions";
 import {useEffect, useRef, useState} from "react";
 import {ArrowLeftRight, Check, CheckCircle2, Download, Images, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 import {ROOM_DESCRIPTIONS, ROOM_TYPES, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
@@ -212,6 +213,7 @@ function RoomSession({propertyId, bookingId, items, fixturePreview: sample, exam
         <p className="font-semibold">{plan ? "Room photos" : limit === 3 ? "Select 3 angles" : "Select 3–" + limit + " angles"}</p>
         <p className="text-stone-600" aria-live="polite">{plan ? approved.length + " of " + ids.length + " approved" : ids.length + " of " + limit + " selected"}</p>
       </div>
+      {!plan&&!sample&&<RoomSuggestions items={items} anchor={ids[0]} choose={next=>{setIds(next);setConsent(false);show(next[0]);}}/>}
       <div className="grid max-h-72 grid-cols-5 gap-1.5 overflow-y-auto p-1 sm:gap-3" aria-label="Room photos">
         {display.map(({id, url}) => {
           const chosen = plan ? selected === id : ids.includes(id);

@@ -14,7 +14,21 @@ export const maxDuration=300;
 export const dynamic='force-dynamic';
 const handler=createFinalsHandler({
  sameOrigin:finalsRequestSameOrigin,
- galleryDownload:finalsDownload,
+ async galleryDownload(runtime,identity,state,query,signal){
+  const response=await finalsDownload(runtime,identity,state,query,signal);
+  // Include direct links opened from delivery email. Only count authorized
+  // requests, never assume the browser finished saving a large ZIP.
+  if(response.ok && !identity.operator){
+   const {scope,actorId}=identity;
+   const pkg=Array.isArray(state.packages)?state.packages.find(p=>p.id===query.get("download")):null;
+   const event=pkg?(pkg.package_type==="mls_zip"?"mls":"full"):"gallery";
+   after(async()=>{
+    const {realtorEvent}=await import("@/lib/listing-workflow/activity");
+    await realtorEvent({id:scope.bookingId,owner_id:actorId,property_id:scope.propertyId,organization_id:scope.organizationId},event);
+   });
+  }
+  return response;
+ },
  allowRoom:roomStagingConfigured,
  allowOperatorStudio:ident=>listingStudioApprovedGallery(ident.scope)&&isListingStudioPilot({organizationId:ident.scope.organizationId,userId:ident.actorId}),
  async authorize(_request,bookingId,signal){

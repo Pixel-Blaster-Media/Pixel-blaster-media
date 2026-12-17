@@ -2,6 +2,7 @@
 /* eslint-disable @next/next/no-img-element -- These private URLs and the signed-in download route must bypass image optimization. */
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import {usePhotoFeedback,PhotoActions,FeedbackList} from "@/components/media/PhotoFeedback";
 import { numberedPhotos } from "@/lib/media/gallery-layout";
 import { useSharedGallery } from "@/components/media/PhotoOrganizer";
 import { useRouter } from "next/navigation";
@@ -99,6 +100,8 @@ export default function ListingGallery({
   items: source,
   bookingId,
   preview,
+  operator=false,
+  feedbackEnabled=false,
   onCover,
   children,
   plan = false,
@@ -109,6 +112,8 @@ export default function ListingGallery({
   items: (MediaLink & { id?: string })[];
   bookingId?: string;
   preview?: boolean;
+  operator?:boolean;
+  feedbackEnabled?:boolean;
   onCover?: (url: string) => void;
   children?: ReactNode;
   plan?: boolean;
@@ -130,6 +135,7 @@ export default function ListingGallery({
       onOrganizing,
     },
   );
+  const feedback=usePhotoFeedback(!preview&&feedbackEnabled&&!plan&&source.length?bookingId:undefined,"iguide",operator);
   const items = numberedPhotos(shared.visible);
   const active = items[index] ?? items[0];
   const move = (by: number) => setIndex((n) => (n + by + items.length) % items.length);
@@ -149,6 +155,7 @@ export default function ListingGallery({
       )}
       {shared.status}
       {shared.organizer}
+      {!shared.organizer&&shared.ready&&<FeedbackList feedback={feedback} items={items} open={i=>{setIndex(i);dialog.current?.showModal();}}/>}
       <div
         className={
           "grid min-w-0 gap-3 sm:grid-cols-2 sm:gap-4 " +
@@ -210,6 +217,7 @@ export default function ListingGallery({
                       : "object-cover transition-transform duration-300 motion-safe:group-hover:scale-105")
                   }
                 />
+                {!plan&&feedback.rows.some(r=>r.photo_id===item.id&&r.favourite)&&<span aria-label="Favourite" className="absolute right-2 top-2 rounded-full bg-white px-2 py-1 text-sm text-realtor-primary">♥</span>}
                 {!plan && (
                   <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-7 text-xs font-medium !text-white sm:px-4 sm:pb-3 sm:pt-9 sm:text-sm">
                     {savePhotos && download ? item.name : item.label}
@@ -259,7 +267,8 @@ export default function ListingGallery({
           if (items.length > 1 && e.key === "ArrowLeft") move(-1);
         }}
       >
-        {active && index >= 0 && <MediaImage item={active} className="max-h-[70dvh] w-full object-contain" />}
+        {active && index >= 0 && <><MediaImage item={active} className="max-h-[65dvh] w-full object-contain" />
+        <PhotoActions key={active.id} feedback={feedback} item={active}/></>}
         <div className="flex items-center gap-2 pt-2">
           <span className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">
             {index + 1} / {items.length} · {active?.label}

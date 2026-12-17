@@ -118,7 +118,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },
   };
   for (const name of ['booking/booking-status', 'booking/listing-media', 'booking/delivery-links', 'booking/media-images', 'realtors/memory', 'booking/services', 'integrations/iguide/photo-downloads']) dependencies['@/lib/' + name] = pure(name);
-  for (const name of ['BookingActions', 'BookingWorkspaceTabs', 'AutoenhanceSection', 'EditBookingForm', 'IGuideSection', 'InvoiceSection', 'ListingWebsiteSection', 'MediaWorkflow', 'RescheduleBookingForm', 'VideoLinksSection']) dependencies['./' + name] = { default: Empty, DeliveryEmailPanel: Empty, ManualLinksPanel: Empty };
+  for (const name of ['DeliveryDesk', 'BookingActions', 'BookingWorkspaceTabs', 'AutoenhanceSection', 'EditBookingForm', 'IGuideSection', 'InvoiceSection', 'ListingWebsiteSection', 'MediaWorkflow', 'RescheduleBookingForm', 'VideoLinksSection']) dependencies['./' + name] = { default: Empty, DeliveryEmailPanel: Empty, ManualLinksPanel: Empty };
   dependencies['../CancelBookingButton'] = dependencies['../../internal-shoot-notes/InternalShootNotesEditor'] = { default: Empty };
   return { calls, run: tab => loadSource('app/admin/bookings/[id]/page.tsx', dependencies).default({ params: Promise.resolve({ id: 'sample' }), searchParams: Promise.resolve({ tab }) }) };
 }
@@ -129,7 +129,7 @@ for (const [tab, expected] of [
   ['tours', ['iguide_jobs', 'portal']], ['virtual-tours', ['iguide_jobs', 'portal']],
   ['videos', []], ['plans', ['iguide_jobs']], ['floor-plans', ['iguide_jobs']],
   ['info', ['catalog', 'private-notes']],
-  ['website', ['listing_websites']], ['delivery', ['service', 'booking_notifications']],
+  ['website', ['listing_websites']], ['delivery', []],
 ]) test(`booking ${tab} loads only its required optional data`, async () => {
   const h = detailHarness(); await h.run(tab);
   assert.equal(h.calls[0], 'auth');
@@ -151,7 +151,7 @@ test('Today streams useful booking content while weather remains unresolved', as
     '@/lib/booking/internal-shoot-notes-server': { loadBookingInternalNotes: async () => new Map() },
     './actions': { loadTodayCommandPreferences: async () => ({}) }, './weather': { loadShootWeather: () => waiting },
     '../AdminPageHeading': { default: ({ title }) => React.createElement('h1', null, title) },
-    '../internal-shoot-notes/InternalShootNotesEditor': { default: Empty }, './DailyAIBriefPanel': { default: Empty }, './OfflineTodaySnapshot': { default: Empty },
+    '../internal-shoot-notes/InternalShootNotesEditor': { default: Empty }, '../delivery/DeliverySummary': {default: Empty}, './DailyAIBriefPanel': { default: Empty }, './OfflineTodaySnapshot': { default: Empty },
   };
   for (const name of ['booking/booking-status', 'booking/availability', 'booking/services', 'realtors/memory']) dependencies['@/lib/' + name] = pure(name);
   const tree = await loadSource('app/admin/today/page.tsx', dependencies).default();

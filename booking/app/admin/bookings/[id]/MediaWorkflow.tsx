@@ -213,7 +213,7 @@ export default function MediaWorkflow({
         )}
       </div>
       <Links items={photoLinks} />
-      <ListingGallery items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
+      <ListingGallery operator feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
         <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (

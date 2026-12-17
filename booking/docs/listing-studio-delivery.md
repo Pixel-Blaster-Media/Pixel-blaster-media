@@ -1,5 +1,7 @@
 # Booking photos and realtor delivery
 
+See [From booking to delivery](listing-workflow.md) for the package checklist, scheduling, activity, photo feedback, suggested room groups, marketing exports and the latest migration.
+
 This private build brings iGUIDE delivery and the photo studio into the same booking. It supersedes the realtor editing pilot described in [the original rollout notes](listing-studio-client-rollout.md). Paid editing is reserved for the approved studio administrator. Production activation is still pending.
 
 ## Photographer workflow

@@ -1,14 +1,16 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Session-bound media cannot pass through a shared optimizer. */
-import { useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, Files, LockKeyhole, MapPin, X } from "lucide-react";
 import ListingGallery, { PlanGallery } from "@/app/admin/bookings/[id]/ListingGallery";
 import CopyLinkButton from "@/app/portal/[propertyId]/CopyLinkButton";
 import type { RealtorMedia } from "@/lib/booking/realtor-media";
 import type { MediaLink } from "@/lib/booking/listing-media";
+import { postWorkspace, workspace } from "./PhotoFeedback";
 import ResumableDownload from "./ResumableDownload";
 import FinalsGallery from "./FinalsGallery";
 
+const MarketingKit = lazy(() => import("./MarketingKit"));
 type Props = {
   bookingId: string;
   propertyId: string;
@@ -61,9 +63,28 @@ export default function DeliveryView({
   const [firstUpload, setFirstUpload] = useState("");
   const [firstIGuide, setFirstIGuide] = useState("");
   const { download, photos, photoLinks, videos, tours, pdfs, floors, website, downloads, embed } = media;
+  useEffect(() => {
+    if (preview) return;
+    const opened = () => {
+      if (document.visibilityState === "visible")
+        void postWorkspace(workspace(bookingId), { action: "event", event: "open" }).catch(() => {});
+    };
+    opened();
+    document.addEventListener("visibilitychange", opened);
+    return () => document.removeEventListener("visibilitychange", opened);
+  }, [bookingId, preview]);
   const packages = downloads.filter((file) =>
     file.source === "iguide" ? !photos.length || !!firstIGuide : !items.length || !!firstUpload,
   );
+  const picked = packages.filter((p) => p.source === "pixel_release");
+  const primary = picked.length ? picked : packages;
+  const mls = primary.find((p) => p.slot === "photos_mls" || p.url.endsWith("size=mls"));
+  const full = primary.find((p) => p.slot === "photos_full_res" || p.url.endsWith("size=gallery"));
+  const unbranded = tours.find((t) => t.label === "Unbranded tour");
+  const portalFile = (url: string) =>
+    preview && (url.includes("?download=") || url.startsWith("/api/iguide/download?"))
+      ? url + "&arranged=1"
+      : url;
   const plans = floors.feet.length + floors.metres.length;
   const tabs = [
     {
@@ -75,6 +96,11 @@ export default function DeliveryView({
     { id: "tours", label: "Virtual tours", show: tours.length || embed },
     { id: "plans", label: "Floor plans", show: plans + pdfs.length },
     { id: "website", label: "Website", show: website },
+    {
+      id: "marketing",
+      label: "Marketing kit",
+      show: download && (items.length || (!media.previewOnly && photos.length)),
+    },
   ].filter((t) => t.show);
   const active = tabs.some((t) => t.id === chosen) ? chosen : tabs[0]?.id;
   const cover = firstUpload || firstIGuide || (!items.length && !photos.length ? media.cover : null);
@@ -83,7 +109,29 @@ export default function DeliveryView({
     download && !!(packages.length || pdfs.length || files.length || photoLinks.length || plans);
   const showDownloads = () => dialog.current?.showModal();
   return (
-    <main className="min-w-0 space-y-5">
+    <main
+      className="min-w-0 space-y-5"
+      onClickCapture={(e) => {
+        if (preview || !download || !(e.target instanceof Element)) return;
+        const href = e.target.closest("a")?.getAttribute("href");
+        if (!href || href.startsWith("/api/photo-finals/")) return;
+        const pkg = packages.find((p) => p.url === href);
+        const event = pkg
+          ? pkg.slot === "photos_mls" || href.endsWith("size=mls")
+            ? "mls"
+            : "full"
+          : [...pdfs, ...floors.feet, ...floors.metres].some((p) => p.url === href)
+            ? "plans"
+            : files.some((f) => f.url === href)
+              ? "video"
+              : href.includes("?gallery=") ||
+                  href.includes("iguide-photos?single=") ||
+                  photoLinks.some((p) => p.url === href)
+                ? "gallery"
+                : null;
+        if (event) void postWorkspace(workspace(bookingId), { action: "event", event }).catch(() => {});
+      }}
+    >
       <header className="relative isolate overflow-hidden rounded-2xl bg-[#123a40]">
         {cover && coverError !== cover && (
           <img
@@ -134,6 +182,59 @@ export default function DeliveryView({
           )}
         </div>
       </header>
+      {download && !editing && (mls || full || unbranded || pdfs.length > 0 || plans > 0 || website) && (
+        <section
+          aria-label="Get ready to list"
+          className="rounded-2xl border border-realtor-primary/15 bg-white px-4 py-4 sm:px-5"
+        >
+          <h2 className="text-lg font-semibold tracking-tight">Get ready to list</h2>
+          {(mls || full) && (
+            <p className="mt-1 text-sm text-realtor-muted">
+              {picked.length || (!media.previewOnly && photos.length)
+                ? "Saved order · Hidden photos excluded · MLS size is provisional."
+                : "Original iGUIDE archive · Provider order and filenames."}
+            </p>
+          )}
+          <div className="mt-3 flex flex-wrap items-stretch gap-2 max-sm:[&>*]:w-full">
+            {mls && (
+              <a
+                className={button + " !bg-realtor-primary !text-white"}
+                href={portalFile(mls.url)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Download size={16} />
+                MLS photos · ZIP
+              </a>
+            )}
+            {full && (
+              <a className={button} href={portalFile(full.url)} target="_blank" rel="noreferrer">
+                <Download size={16} />
+                Full size · ZIP
+              </a>
+            )}
+            {unbranded && <CopyLinkButton url={unbranded.url} label="Copy unbranded tour" />}
+            {pdfs.length === 1 ? (
+              <a className={button} href={pdfs[0].url} target="_blank" rel="noreferrer">
+                <Download size={16} />
+                Floor plans
+              </a>
+            ) : (
+              (pdfs.length > 1 || plans > 0) && (
+                <button type="button" className={button} onClick={() => setChosen("plans")}>
+                  Choose floor plans
+                </button>
+              )
+            )}
+            {website && (
+              <a className={button} href={website} target="_blank" rel="noreferrer">
+                <ArrowUpRight size={16} />
+                View website
+              </a>
+            )}
+          </div>
+        </section>
+      )}
       {tabs.length ? (
         <nav
           aria-label="Listing media"
@@ -191,6 +292,7 @@ export default function DeliveryView({
             </h2>
             <ListingGallery
               items={photos}
+              feedbackEnabled={!media.previewOnly}
               bookingId={bookingId}
               preview={preview}
               onCover={setFirstIGuide}
@@ -212,6 +314,14 @@ export default function DeliveryView({
           </div>
         )}
       </section>
+      {active === "marketing" &&
+        (editing ? (
+          <p>Save or cancel your gallery changes before making a kit.</p>
+        ) : (
+          <Suspense fallback={<p>Preparing marketing kit…</p>}>
+            <MarketingKit bookingId={bookingId} address={address} location={location} preview={preview} />
+          </Suspense>
+        ))}
       {active === "videos" && (
         <section className="space-y-4">
           <h2 className="text-xl font-semibold">Videos</h2>
@@ -296,21 +406,21 @@ export default function DeliveryView({
                     endpoint={"/api/photo-finals/" + bookingId + "/resume"}
                     identity={resumable.identity}
                     packageId={id}
+                    onBegin={
+                      preview
+                        ? undefined
+                        : () => {
+                            void postWorkspace(workspace(bookingId), {
+                              action: "event",
+                              event: d.slot === "photos_mls" ? "mls" : "full",
+                            }).catch(() => {});
+                          }
+                    }
                     packageType={d.slot === "photos_mls" ? "web" : "originals"}
                     label={d.label}
                   />
                 ) : (
-                  <a
-                    key={d.url}
-                    className={button}
-                    target="_blank"
-                    rel="noreferrer"
-                    href={
-                      preview && (id || d.url.startsWith("/api/iguide/download?"))
-                        ? d.url + "&arranged=1"
-                        : d.url
-                    }
-                  >
+                  <a key={d.url} className={button} target="_blank" rel="noreferrer" href={portalFile(d.url)}>
                     <Download size={16} />
                     {d.label}
                   </a>

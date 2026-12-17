@@ -177,6 +177,11 @@ function setup() {
     "@/lib/media/finals/manifest": { UUID },
   });
   const route = loadSource("app/api/bookings/[bookingId]/photo-layout/route.ts", {
+    "@/lib/listing-workflow/activity": {recordActivity:async(b,actor,message)=>{
+      assert.equal(b.id,bookingId);
+      assert.equal(actor,profile.role==="admin"?"studio":"realtor");
+      assert.match(message,/Gallery layout saved/);
+    }},
     "@/lib/auth/current-user": {
       getCurrentUserResult: async () => (profile ? { kind: "active", profile } : { kind: "missing" }),
     },

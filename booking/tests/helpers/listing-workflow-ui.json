@@ -1,0 +1,74 @@
+{
+  "app/admin/bookings/[id]/BookingActions.tsx": {
+    "added": false,
+    "sha": "1663bcbd707b7fc50c741f8ebad85b6e85def4ecb4b40a6538fbf16a7fd48c91"
+  },
+  "app/admin/bookings/[id]/DeliveryApproval.tsx": {
+    "added": true,
+    "sha": "5488845cc06d8dff67f781ab319b495d00d2946314fc463ef4a7170aafe9b54d"
+  },
+  "app/admin/bookings/[id]/DeliveryDesk.tsx": {
+    "added": true,
+    "sha": "c902cf0e74b30c0c4dfe3ae0e7d34cf472d89cf1fc28c65e050777fdd6dde488"
+  },
+  "app/admin/bookings/[id]/ListingGallery.tsx": {
+    "added": false,
+    "sha": "e0d28f187f9e11977e8e2ad2534ed9adc8dee28ca8ad57c318d462978ea4c4d6"
+  },
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": {
+    "added": false,
+    "sha": "7f5ceee76aa9c704e9915c6bfbeb51bbd27d1fc4f9cf8c2f3aa4274a6754c79b"
+  },
+  "app/admin/bookings/[id]/page.tsx": {
+    "added": false,
+    "sha": "45ef9966f00725499f0c24cea73818f9e51b28c49e6c4cb63a6c68efd4da28a6"
+  },
+  "app/admin/delivery/DeliverySummary.tsx": {
+    "added": true,
+    "sha": "b5ffe56b057d57b759ef4822818bf58449a62e77b6992ca6c9cf40f24540bac8"
+  },
+  "app/admin/delivery/page.tsx": {
+    "added": true,
+    "sha": "e1910b9151b7ba38149ccb083aeba88daddf3619f3a5e2a53f116acbea93224d"
+  },
+  "app/admin/today/page.tsx": {
+    "added": false,
+    "sha": "f43df6304848a791c054781d6329cdec98b7ce0b54e14eed8211fc3f7dfd03d0"
+  },
+  "components/media/DeliveryView.tsx": {
+    "added": false,
+    "sha": "d34676363ab39137e8c572deb970157638d0904b055d43cafc886d1feaf02c6b"
+  },
+  "components/media/FinalsGallery.tsx": {
+    "added": false,
+    "sha": "8051dfca1b475ab9f04edf79c35928964315e2395cd8ae213a80057ab07f1657"
+  },
+  "components/media/ListingDelivery.tsx": {
+    "added": false,
+    "sha": "f9b6ee197b156265c486970999be4785f60af95de6650954ca56a53a0e19b1fd"
+  },
+  "components/media/MarketingKit.tsx": {
+    "added": true,
+    "sha": "4b62ce6f2e0edfdaf2bb6aab63db10d9d6c2212ad473b29c7e6f280144be262e"
+  },
+  "components/media/PhotoFeedback.tsx": {
+    "added": true,
+    "sha": "11edec0641f88f0d841251685f16062f629578cce6bd787ea2e297dd55edcf88"
+  },
+  "components/media/ResumableDownload.tsx": {
+    "added": false,
+    "sha": "8ee7e6d0f25f046fa4fb604a775eaf585763ea5eab3baa08dda3c5769a9a0852"
+  },
+  "components/media/RoomSuggestions.tsx": {
+    "added": true,
+    "sha": "13f39efcfa98686aa6cb0859a10cab763d76c6a0d6099515048d282ee90b6489"
+  },
+  "components/media/StageRoom.tsx": {
+    "added": false,
+    "sha": "c796ad681bc8c7ed16b61e40b80f4232961a41a8ea3a2e9d0e98ccb27b889ac2"
+  },
+  "components/media/StagingRequests.tsx": {
+    "added": false,
+    "sha": "2852a6290dcb89c0b66783d88138e9ac23a2680bf6e9ccd1662bf55b7c278c31"
+  }
+}
