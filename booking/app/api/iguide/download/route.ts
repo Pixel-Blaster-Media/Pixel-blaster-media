@@ -142,7 +142,9 @@ async function fetchIGuideDownload(url: URL): Promise<Response> {
   try {
     const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
     const response = await fetch(url, {
-      headers: { Accept: "*/*" },
+      // iGUIDE compresses PDFs when offered gzip. Request the original bytes
+      // so strict content length and binary signature checks still apply.
+      headers: { Accept: "*/*", "Accept-Encoding": "identity" },
       cache: "no-store",
       redirect: "manual",
       signal,

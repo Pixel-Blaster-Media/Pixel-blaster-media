@@ -370,8 +370,12 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
     {
       AbortSignal,
       Response,
-      fetch: async (u) => {
+      fetch: async (u, init) => {
+        assert.equal(init.headers["Accept-Encoding"], "identity");
+        assert.equal(init.redirect, "manual");
         requests.push(String(u));
+        if (String(u).endsWith(".pdf"))
+          return new Response("%PDF-fixture", { headers: { "content-type": "application/pdf" } });
         return new Response("sample", { headers: { "content-type": "image/jpeg" } });
       },
     },
@@ -382,6 +386,15 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
   assert.equal(result.status, 200);
   assert.deepEqual(requests, [target + "?accessToken=fixture"]);
   assert.equal(result.headers.get("cache-control"), "private, no-store");
+  for (const file of [rich.pdfImperial, rich.pdfMetric]) {
+    const pdf = await route.GET({
+      nextUrl: new URL("https://local.invalid/api/iguide/download?url=" + encodeURIComponent(file)),
+    });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+    assert.equal(await pdf.text(), "%PDF-fixture");
+  }
+  assert.deepEqual(requests, [target + "?accessToken=fixture", rich.pdfImperial, rich.pdfMetric]);
   user.role = "realtor";
   for (const file of [rich.galleryZip, rich.pdfImperial]) {
     const denied = await route.GET({
@@ -391,7 +404,7 @@ test("an authenticated floor image refresh requests the exact unit and floor, wi
   }
   assert.equal(
     requests.length,
-    1,
+    3,
     "view only cannot fetch a package or document using an old link",
   );
 });
