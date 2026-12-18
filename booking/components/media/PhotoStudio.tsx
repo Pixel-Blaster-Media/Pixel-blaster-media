@@ -3,6 +3,7 @@
 
 import {useEffect, useRef, useState} from "react";
 import {PHOTO_STUDIO_STYLES as styles, ROOM_DESCRIPTIONS, ROOM_TYPES, STYLE_DETAILS, type Room, type RoomExample, type Style} from "../../lib/media/photo-studio/options";
+import {IGUIDE_IMAGE_MODEL, IGUIDE_IMAGE_PROVIDER} from "../../lib/media/photo-studio/iguide-model";
 import {ArrowLeftRight, Check, Download, GalleryHorizontalEnd, LoaderCircle, RotateCcw, WandSparkles} from "lucide-react";
 
 const MAX_JPEG = 3_000_000;
@@ -266,7 +267,11 @@ function Studio({propertyId, bookingId, iguideUrl, fixturePreview, example, init
           : {jpeg: await toBase64(original.file)};
       const response = await fetch(editorUrl, {
         method: "POST",
-        headers: {"Content-Type": "application/json", ...(presetsOnly && {"X-Listing-Studio-Request": crypto.randomUUID()})},
+        headers: {
+          "Content-Type": "application/json",
+          ...(presetsOnly && {"X-Listing-Studio-Request": crypto.randomUUID()}),
+          ...(presetsOnly && iguideUrl && {"X-Listing-Studio-Consent": IGUIDE_IMAGE_MODEL}),
+        },
         body: JSON.stringify({
           source, mode, style: mode === "stage" ? style : null,
           ...(presetsOnly && mode === "stage" ? {room} : {}),
@@ -408,7 +413,7 @@ function Studio({propertyId, bookingId, iguideUrl, fixturePreview, example, init
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
             {iguideUrl
-              ? "I have permission to send this photo through Vercel AI Gateway to OpenAI. Each attempt uses one credit, even if rendering fails."
+              ? <>I have permission to send this photo through Vercel AI Gateway to {IGUIDE_IMAGE_PROVIDER}. Each attempt uses one credit, even if rendering fails.</>
               : "I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails."}
           </label>}
           <CreditBalance balance={balance}/>

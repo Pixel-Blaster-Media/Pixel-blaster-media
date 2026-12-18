@@ -7,6 +7,7 @@ import {
   reserveListingStudioUse,
 } from "@/lib/listing-studio/pilot";
 import { createPhotoStudioHandler } from "@/lib/media/photo-studio/http";
+import { IGUIDE_IMAGE_MODEL } from "@/lib/media/photo-studio/iguide-model";
 import { editIGuidePhoto } from "@/lib/media/photo-studio/provider";
 import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
 
@@ -32,6 +33,14 @@ async function handle(req: Request, context: Context) {
     if (!(await finalsRequestSameOrigin(req))) return unavailable(403);
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
       return unavailable(415);
+    if (req.headers.get("X-Listing-Studio-Consent") !== IGUIDE_IMAGE_MODEL)
+      return Response.json(
+        {
+          error:
+            "The image provider changed. Reload the page and review permissions. No credit was used.",
+        },
+        { status: 409, headers },
+      );
   } else if (
     req.headers.get("sec-fetch-site") &&
     req.headers.get("sec-fetch-site") !== "same-origin"

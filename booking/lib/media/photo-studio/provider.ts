@@ -1,4 +1,5 @@
 import "server-only";
+import { IGUIDE_IMAGE_MODEL } from "./iguide-model";
 import { boundedPhotoBytes, PHOTO_STUDIO_MODEL } from "./core";
 
 export async function editListingStudioPhoto(key: string, jpeg: Buffer, prompt: string, reference: Buffer | undefined, projectId: string) {
@@ -22,12 +23,9 @@ export async function editListingStudioPhoto(key: string, jpeg: Buffer, prompt: 
 // dedicated, expiring Gateway key only exists on the server.
 export async function editIGuidePhoto(key: string, jpeg: Buffer, prompt: string) {
   const form = new FormData();
-  form.set("model", "openai/gpt-image-2");
+  form.set("model", IGUIDE_IMAGE_MODEL);
   form.set("prompt", prompt);
-  form.set("quality", "medium");
-  form.set("size", "auto");
   form.set("n", "1");
-  form.set("output_format", "jpeg");
   form.set("image", new Blob([new Uint8Array(jpeg)], {type:"image/jpeg"}), "room.jpg");
   const response = await fetch("https://ai-gateway.vercel.sh/v1/images/edits", {
     method: "POST", headers: {Authorization: "Bearer " + key}, body: form,

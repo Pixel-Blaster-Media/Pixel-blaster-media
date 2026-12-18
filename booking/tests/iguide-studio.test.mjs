@@ -185,7 +185,7 @@ function setup(used = 0) {
     f,
   );
   f.get = (suffix = "") => routes.exports.GET(new Request(base + suffix), params);
-  f.post = (value = payload, key = uid(), site = origin) =>
+  f.post = (value = payload, key = uid(), site = origin, consent = "spacexai/grok-imagine-image") =>
     routes.exports.POST(
       new Request(base, {
         method: "POST",
@@ -194,6 +194,7 @@ function setup(used = 0) {
           origin: site,
           "content-type": "application/json",
           "X-Listing-Studio-Request": key,
+          ...(consent && { "X-Listing-Studio-Consent": consent }),
         },
       }),
       params,
@@ -224,7 +225,8 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
   assert.equal(headers.Authorization, "Bearer " + f.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY);
   assert.equal(redirect, "error");
   assert.equal(cache, "no-store");
-  assert.equal(body.get("model"), "openai/gpt-image-2");
+  assert.equal(body.get("model"), "spacexai/grok-imagine-image");
+  assert.deepEqual([...body.keys()].sort(), ["image", "model", "n", "prompt"]);
   assert.equal(body.get("n"), "1");
   assert.equal(body.get("image").name, "room.jpg");
   assert.equal(
@@ -301,6 +303,16 @@ test("no unconfirmed edits, raw inputs, hidden or foreign selections, or cross-o
   ]) {
     const r = await f.post({ ...payload, ...overrides });
     assert.ok([400, 404, 413, 422].includes(r.status));
+  }
+  assert.equal(f.quota.size + f.downloads.length + f.edits.length, 0);
+});
+
+test("older editors and mismatched provider consent cannot start a render", async () => {
+  const f = setup();
+  for (const value of ["", "openai/gpt-image-2", "unknown-provider"]) {
+    const r = await f.post(payload, uid(), origin, value);
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /No credit was used/);
   }
   assert.equal(f.quota.size + f.downloads.length + f.edits.length, 0);
 });
