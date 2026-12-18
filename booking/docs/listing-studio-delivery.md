@@ -4,6 +4,14 @@ See [From booking to delivery](listing-workflow.md) for the package checklist, s
 
 This private build brings iGUIDE delivery and the photo studio into the same booking. It supersedes the realtor editing pilot described in [the original rollout notes](listing-studio-client-rollout.md). Paid editing is reserved for the approved studio administrator. Production activation is still pending.
 
+## Virtual staging from iGUIDE
+
+In an approved booking, open **Photos → Virtual staging** and choose a visible iGUIDE photo. Select a room and style or choose **Declutter**. Confirm permission to send the image through Vercel AI Gateway for OpenAI processing. Select **Generate preview** once. Compare the result against the original and check all fixed features and visible condition before downloading the labelled JPEG. Leaving the editor discards the preview. Nothing is added to the realtor gallery. **Prepare a ZIP** still works for multiple angles without using the image service.
+
+The iGUIDE trial is off by default. A reviewer must authorize the photographer, gallery, provider terms and spending limit. In production only, set `LISTING_STUDIO_PILOT_USERS` to the single organization and administrator UUIDs separated by a colon and `LISTING_STUDIO_APPROVED_GALLERY` to the organization, booking and property UUIDs separated by colons. Set `LISTING_STUDIO_IGUIDE_TRIAL` to a JSON object with `organizationId`, `userId`, `ownerId`, `propertyId`, `bookingId`, `portalId`, `deliveryId`, `galleryDigest` and `expiresAt`. Use the lowercase SHA-256 of the approved iGUIDE gallery’s ordered HTTPS image URLs joined with LF, with no trailing LF. Use a UTC ISO expiry within 30 days. A changed list requires a new review. Hidden photos, preview media, cancelled bookings and view-only access are excluded.
+
+Use a dedicated expiring, nonrenewing budgeted key for `LISTING_STUDIO_IGUIDE_GATEWAY_KEY`. Verify the private, nonexpiring quota bucket and conditional writes before configuring the existing `LISTING_STUDIO_R2_*` credentials and `LISTING_STUDIO_QUOTA_ACK`. Never share credentials with storage for original photos. This path needs no Finals or saved-copy switches. The ten permanent organization-wide photo slots include previous uses and failed attempts once reserved. Gateway accounting is separate and can lag. A budget does not guarantee an exact final bill. The app sends the normalized image and a preset prompt, without the address, account fields or original metadata. Review provider retention terms before enrollment. For immediate shutdown revoke the dedicated key, then remove the trial configuration and redeploy. Keep the usage markers.
+
 ## Photographer workflow
 
 1. Open a booking and choose **Photos → Add photos**. Upload finished JPEGs. Select the photographs, put them in the right order, and use **Save review order**, **Approve selected finals** and **Prepare private packages**. Check that the gallery is ready. An uploaded draft stays private until the release is ready.
@@ -42,7 +50,7 @@ The order applies to the grid and gallery preview. The first visible approved up
 
 The Virtual tours tab frames the linked, released iGUIDE and keeps the original tour links. The photographer and authorized download recipients can copy its embed URL or iframe code. In Floor plans, open each page, switch measurements and zoom in. The viewer uses the booking site's signed-in PDF route. Other providers' links remain links. View-only recipients can see supplied watermarked floor images but never receive PDF files.
 
-## Production rollout
+## Production rollout for uploaded finals
 
 1. Review the database migration ledger and backup. Apply only missing migrations in order, including `20261214200013_photo_finals_legacy_organization.sql` before `20261217174500_listing_delivery.sql`, followed by `20261217182500_shared_gallery_layouts.sql`. The generated `supabase/setup.sql` is for empty databases. Check an existing and a new booking, owner access, cancellation, another realtor, and a second organization before opening access.
 2. Complete the [Finished Photos production verification](../PHOTO_FINALS_PRODUCTION.md), including the unresolved private storage cleanup and conditional write checks. Verify private storage, the real browser upload origin, authenticated reads, package preparation and recovery. Keep activation switches off until those checks pass. Use the exact approved organization, booking and property in `PHOTO_FINALS_ALLOWED_SCOPES`.
@@ -50,4 +58,4 @@ The Virtual tours tab frames the linked, released iGUIDE and keeps the original 
 4. Configure the dedicated private copy store and independent receipt key described in `lib/media/photo-studio/gallery-r2.ts`. Enable `LISTING_STUDIO_SAVE_COPIES` for reviewed edits and `LISTING_STUDIO_STAGE_ROOM` for multiple angles after verifying retention and receipts. The pilot allows ten photo attempts across the organization, including previous attempts. Each attempted angle consumes a slot, even if the provider later fails.
 5. With permission to use the images, verify one real shoot from upload through realtor login, view-only proofs, download, a staged result, labels, and a withdrawal. Check local MLS rules before publishing. Validate the real iGUIDE release webhook separately. No live release, external mail, billing or paid edit was initiated for these local tests.
 
-To pause paid edits, disable `LISTING_STUDIO_CLIENT_PHOTOS`. Leave the private gallery and copy store enabled to keep approved copies readable. Turn off staging requests separately for the shoot. Cancel or withdraw a gallery only when access to it should end.
+To pause paid edits of uploaded finals, disable `LISTING_STUDIO_CLIENT_PHOTOS`. Leave the private gallery and copy store enabled to keep approved copies readable. Turn off staging requests separately for the shoot. Cancel or withdraw a gallery only when access to it should end.
