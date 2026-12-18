@@ -285,58 +285,54 @@ function ShootCard({
   );
 
   return (
-    <li className="studio-shoot-card">
+    <li className="studio-shoot-card min-w-0 [overflow-wrap:anywhere]">
       <details className="group" open={defaultOpen}>
-        <summary className="relative flex cursor-pointer list-none items-start gap-3 md:justify-between [&::-webkit-details-marker]:hidden">
-          <div className="min-w-0 flex-1">
-            <p className="pr-28 text-xs font-semibold uppercase tracking-wider text-realtor-primary md:pr-0">
+        <summary className="min-w-0 cursor-pointer list-none [overflow-wrap:anywhere] [&::-webkit-details-marker]:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
               {booking.scheduled_at ? formatTime(booking.scheduled_at) : "No time"}
-              {booking.scheduled_ends_at
-                ? `-${formatTime(booking.scheduled_ends_at)}`
-                : ""}
+              {booking.scheduled_ends_at ? `–${formatTime(booking.scheduled_ends_at)}` : ""}
             </p>
-            <h2 className="mt-1 pr-28 text-lg font-semibold text-realtor-text md:pr-0">
-              {addressLine || "Unknown address"}
-            </h2>
-            <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-realtor-muted">
-              <span>
-                {[property?.city, property?.postal_code].filter(Boolean).join(" ")}
+            <div className="flex max-w-full flex-wrap items-center gap-1.5">
+              <span
+                className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${status.pill}`}
+              >
+                {status.label}
               </span>
-              {weather}
-            </p>
+              <span className="rounded-full border border-realtor-primary/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-realtor-muted group-open:hidden">
+                Open
+              </span>
+              <span className="hidden rounded-full border border-realtor-primary/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-realtor-muted group-open:inline">
+                Close
+              </span>
+            </div>
           </div>
-          <div className="absolute right-0 top-0 flex items-center gap-2 md:static">
-            <span
-              className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${status.pill}`}
-            >
-              {status.label}
-            </span>
-            <span className="rounded-full border border-realtor-primary/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-realtor-muted group-open:hidden">
-              Open
-            </span>
-            <span className="hidden rounded-full border border-realtor-primary/15 bg-white px-2 py-0.5 text-[10px] font-semibold text-realtor-muted group-open:inline">
-              Close
-            </span>
-          </div>
+          <h2 className="mt-1 text-lg font-semibold text-realtor-text">
+            {addressLine || "Unknown address"}
+          </h2>
+          <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm text-realtor-muted">
+            <span>{[property?.city, property?.postal_code].filter(Boolean).join(" ")}</span>
+            {weather}
+          </p>
         </summary>
 
-      <div className="mt-4 grid gap-3 md:grid-cols-2">
-        <div className="rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
+      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="min-w-0 rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
             Realtor
           </p>
-          <div className="mt-1 flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-realtor-text">
+          <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0 flex-[1_1_9rem]">
+              <p className="text-sm font-semibold text-realtor-text">
                 {profile?.full_name ?? profile?.email ?? "Unknown"}
               </p>
               {profile?.brokerage ? (
-                <p className="truncate text-xs text-realtor-muted">
+                <p className="text-xs text-realtor-muted">
                   {profile.brokerage}
                 </p>
               ) : null}
             </div>
-            <div className="flex shrink-0 gap-1.5">
+            <div className="flex max-w-full flex-wrap gap-1.5 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">
               {profile?.phone ? (
                 <a
                   href={`tel:${profile.phone}`}
@@ -357,15 +353,15 @@ function ShootCard({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
+        <div className="min-w-0 rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
             Services
           </p>
-          <div className="mt-1 flex items-start justify-between gap-3">
-            <p className="min-w-0 text-sm text-realtor-text">
+          <div className="mt-1 flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 flex-[1_1_9rem] text-sm text-realtor-text">
               {services.length ? services.join(", ") : "No services listed"}
             </p>
-            <div className="flex shrink-0 gap-1.5">
+            <div className="flex max-w-full flex-wrap gap-1.5 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center">
               {fullAddress ? (
                 <a
                   href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
@@ -394,7 +390,7 @@ function ShootCard({
         <p className="text-xs font-semibold uppercase tracking-wider text-realtor-primary">
           AI shoot brief
         </p>
-        <ul className="mt-2 grid gap-2 text-sm text-realtor-muted md:grid-cols-2">
+        <ul className="mt-2 grid grid-cols-1 gap-2 text-sm text-realtor-muted md:grid-cols-2">
           {briefItems.map((item) => (
             <li key={item} className="flex gap-2">
               <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-realtor-primary" />
@@ -416,7 +412,16 @@ function ShootCard({
       </div>
       ) : null}
 
-      <div className="mt-4 flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2 [&>a]:inline-flex [&>a]:min-h-11 [&>a]:items-center [&>a]:justify-center">
+        {["confirmed", "shot", "editing"].includes(booking.status) && (
+          <Link
+            href={`/admin/bookings/${booking.id}?tab=tours#iguide`}
+            prefetch={false}
+            className="rounded-full bg-realtor-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-realtor-primary/90"
+          >
+            Upload iGUIDE
+          </Link>
+        )}
         <Link
           href={`/admin/bookings/${booking.id}`}
           className="rounded-full border border-realtor-primary/20 bg-white px-3 py-1.5 text-xs text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
@@ -457,7 +462,7 @@ function ShootCard({
         </div>
       ) : null}
       </details>
-      <div className="studio-shoot-footer"><span>{services.join(" · ") || "Services not set"}</span><Link href={`/admin/bookings/${booking.id}`}>Open booking →<span className="sr-only"> {addressLine}</span></Link></div>
+      <div className="studio-shoot-footer flex-wrap"><span>{services.join(" · ") || "Services not set"}</span><Link href={`/admin/bookings/${booking.id}`}>Open booking →<span className="sr-only"> {addressLine}</span></Link></div>
     </li>
   );
 }

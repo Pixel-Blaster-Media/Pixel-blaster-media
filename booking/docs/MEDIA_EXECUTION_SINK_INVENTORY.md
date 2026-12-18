@@ -187,8 +187,9 @@ This inventory is a discovery artifact. It changes no runtime behavior and delet
 
 | Surface | Access | Data and effects |
 | --- | --- | --- |
-| `app/admin/bookings/[id]/IGuideScan.tsx` and `lib/integrations/iguide/stitch-file.ts` | Admin booking, optional scan controls | Check a local TAR header and upload only to signed iGUIDE S3 parts. No client-supplied target or processed tour ID is trusted. |
+| `app/admin/bookings/[id]/IGuideScan.tsx` and `lib/integrations/iguide/stitch-file.ts` | Admin booking, optional scan controls | Check a local TAR header, hash each part and send it through the booking transfer service to signed iGUIDE S3 storage. No client-supplied target or processed tour ID is trusted. |
 | `app/api/admin/iguide/scan/[bookingId]/route.ts` and `lib/integrations/iguide/stitch.ts` | Same-origin, verified organization admin, exact booking-created job | An encrypted transfer record on the existing job covers a pending upload. Compare the current job revision before discarding or submitting. Submission requires confirmation and can incur fees. |
+| `lib/integrations/iguide/stitch-ticket.ts` and `supabase/functions/iguide-stitch-part/relay.ts` | Server-authorized, short-lived Ed25519 ticket for one part | Verify the allowed origin, signature, length, byte digest and exact signed storage destination. Forward only a bounded PUT with no redirects, cookies or file storage. |
 | `lib/integrations/iguide/stitch-storage.ts` | iGUIDE work order permit | Starts one multipart transfer, signs numbered parts and validates sizes from the storage service. Discard aborts only that incomplete transfer. Never deletes a completed scan. |
 | `app/admin/bookings/[id]/IGuideSetup.tsx` and `lib/integrations/iguide/setup.ts` | Private booking setup, review and confirmation | Allowlisted package, view, access and contact parameters. Direct reports and Portal presets start off. Never accepts client-defined webhooks or paid extras. |
 | `lib/integrations/iguide/portal-client.ts` | Operator team and branding lookup | Restrict banner queries to this provider organization. The create action validates the selected banner again. |

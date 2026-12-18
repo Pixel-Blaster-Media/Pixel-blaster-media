@@ -10,7 +10,13 @@ const studioChanges = {
   "components/media/IGuideStaging.tsx": "0a2f395cfcdd18e0d889b74add5a0d2504389bf117a42493bb3f812bac80f37a",
   "components/media/PhotoStudio.tsx": "b98031b577b1563f62892a3a59a467ae246393116e2c60a19b70a7805a8a901b"
 };
-export const previewComponents = [...new Set([...Object.keys(hashes), ...Object.keys(studioChanges)])];
+const scanChanges = {
+  "app/admin/today/page.tsx": "36f482aab3c069ba26b764b96dc6a1edb9634267949282c0f9fc5b3441aa031c",
+  "app/admin/bookings/[id]/IGuideScan.tsx": "df1e91ae8b01f13ec17f95c9fbaac1bf1a919f9851bec4adf77480e1a4716128",
+  "app/admin/bookings/[id]/IGuideSetup.tsx": "07b9f17df0134ca91c514fc6c3a9d57ec6c32d9cab57d8d7190955ae196fe5f9",
+  "app/admin/bookings/[id]/IGuideSection.tsx": "58d6566570c2bf1b43ba64148eacafbbf3ff485dfcd372f9e88b3a5160f71595"
+};
+export const previewComponents = [...new Set([...Object.keys(hashes), ...Object.keys(studioChanges), ...Object.keys(scanChanges)])];
 
 export const newPreviews = [
   "components/media/TourPreview.tsx",
@@ -21,6 +27,10 @@ export const newPreviews = [
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
   let source = readFileSync(new URL(path, root), "utf8");
+  if (Object.hasOwn(scanChanges, path)) {
+    assert.equal(createHash("sha256").update(source).digest("hex"), scanChanges[path], path);
+    source = execFileSync("git", ["show", "f74f8687a6c087a31605d5057ee9ff60792220e9:booking/" + path], { cwd: root, encoding: "utf8" });
+  }
   if (Object.hasOwn(studioChanges, path)) {
     assert.equal(createHash("sha256").update(source).digest("hex"), studioChanges[path], path);
     source = execFileSync("git", ["show", "4cbb6db29f8c08ca10fafda3449a31204629e95b:booking/" + path], { cwd: root, encoding: "utf8" });
