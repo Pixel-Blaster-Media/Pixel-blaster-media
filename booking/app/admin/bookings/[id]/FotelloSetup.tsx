@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ChevronDown, CornerDownRight, Upload } from "lucide-react";
-import { changeBoundary } from "@/lib/integrations/fotello/brackets";
+import { changeBoundary, describeGroups } from "@/lib/integrations/fotello/brackets";
 import {
   defaults,
   groupSizes,
@@ -45,8 +45,8 @@ export function EditSetup({
           <h4 className="font-semibold">
             {files.length} files · {groups.length} {groups.length === 1 ? "edit" : "edits"}
           </h4>
-          <p className="text-sm text-realtor-muted">
-            Sorted by filename. Check the groups before uploading.
+          <p aria-live="polite" className="mt-1 text-sm font-medium text-realtor-primary">
+            {describeGroups(groups)}
           </p>
         </div>
         <button
@@ -107,7 +107,7 @@ export function EditSetup({
       {preset === "auto" && (
         <p className="text-sm text-realtor-muted">
           {suggested.some((n) => n > 1)
-            ? "Suggested from camera time and exposure. Unmatched files are singles."
+            ? "Grouped by capture time and exposure. Check the singles and brackets below."
             : "No clear brackets detected. Each file is a separate edit unless you group it."}
         </p>
       )}
@@ -119,7 +119,7 @@ export function EditSetup({
       <div className="overflow-hidden rounded-lg border border-realtor-primary/15">
         <div className="flex flex-wrap justify-between gap-2 bg-realtor-bg px-3 py-2 text-xs font-semibold">
           <span>Review groups</span>
-          <span>One edit per group</span>
+          <span>Sorted by filename</span>
         </div>
         <ol className="max-h-64 divide-y overflow-auto" aria-label="Photo groups">
           {files.map((file, i) => (
@@ -134,7 +134,16 @@ export function EditSetup({
                   <CornerDownRight aria-hidden size={15} className="ml-1 text-realtor-muted" />
                 )}
               </span>
-              <span className="min-w-0 flex-1 break-all py-3">{file.name}</span>
+              <span className="min-w-0 flex-1 break-all py-2">
+                {starts.has(i) && (
+                  <span className="block text-xs font-semibold text-realtor-primary">
+                    {groups[starts.get(i)! - 1] === 1
+                      ? "Single"
+                      : "HDR · " + groups[starts.get(i)! - 1] + " exposures"}
+                  </span>
+                )}
+                {file.name}
+              </span>
               {!!i && (
                 <button
                   className="min-h-11 text-xs font-semibold underline"
@@ -179,6 +188,11 @@ export function EditSetup({
           </p>
         )}
       </details>
+      {settings.exteriorSky && !settings.automations && settings.shotType !== "interior" && (
+        <p className="text-sm text-realtor-muted">
+          Exterior sky replacement is on, including for drone photos. Change it above to keep the original sky.
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

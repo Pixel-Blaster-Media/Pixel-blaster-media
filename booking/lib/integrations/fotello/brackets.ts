@@ -1,4 +1,14 @@
 export type Capture = { time: number; ev: number; camera: string };
+
+export function describeGroups(groups: number[]) {
+  const singles = groups.filter((size) => size === 1).length;
+  const brackets = groups.length - singles;
+  return [
+    singles && singles + (singles === 1 ? " single photo" : " single photos"),
+    brackets && brackets + (brackets === 1 ? " HDR set" : " HDR sets"),
+  ].filter(Boolean).join(" · ");
+}
+
 export function suggestBrackets(tags: (Capture | null)[]) {
   // An odd, evenly spaced exposure series taken in a single burst. If exposure
   // compensation or camera time is missing, leave the files as singles.

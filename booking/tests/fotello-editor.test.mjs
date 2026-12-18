@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { DEFAULT_ORGANIZATION_ID } from "../lib/organizations/default.ts";
 import { fotelloMode } from "../lib/integrations/fotello/access.ts";
-import { suggestBrackets, changeBoundary } from "../lib/integrations/fotello/brackets.ts";
+import { suggestBrackets, changeBoundary, describeGroups } from "../lib/integrations/fotello/brackets.ts";
 import {
   canSend,
   defaults,
@@ -15,7 +15,7 @@ import {
 } from "../lib/integrations/fotello/editor.ts";
 import { runEditor, conflict } from "../lib/integrations/fotello/workflow.ts";
 import { fotelloV1 } from "../lib/integrations/fotello/v1.ts";
-import { putFile } from "../lib/integrations/fotello/browser.ts";
+import { inspectFiles, putFile } from "../lib/integrations/fotello/browser.ts";
 
 const source = (i) => ({
   name: "image" + i + ".ARW",
@@ -146,6 +146,85 @@ test("HDR suggestions require a consistent burst, and can be split or joined wit
   assert.deepEqual(groupSizes(8, 3), [3, 3, 2]);
   assert.deepEqual(changeBoundary([3, 2], 1), [1, 2, 2]);
   assert.deepEqual(changeBoundary([1, 2, 2], 1), [3, 2]);
+});
+// Tiny TIFF containers with the three EXIF fields used by the browser.
+function rawFixture(name, camera, second, ev) {
+  const bytes = Buffer.alloc(160);
+  bytes.write("II");
+  bytes.writeUInt16LE(42, 2);
+  bytes.writeUInt32LE(8, 4);
+  function field(offset, tag, type, length, value) {
+    bytes.writeUInt16LE(tag, offset);
+    bytes.writeUInt16LE(type, offset + 2);
+    bytes.writeUInt32LE(length, offset + 4);
+    bytes.writeUInt32LE(value, offset + 8);
+  }
+  bytes.writeUInt16LE(2, 8);
+  field(10, 0x0110, 2, camera.length + 1, 40);
+  bytes.write(camera, 40);
+  field(22, 0x8769, 4, 1, 60);
+  bytes.writeUInt16LE(2, 60);
+  field(62, 0x9003, 2, 20, 100);
+  bytes.write("2026:01:01 11:00:" + String(second).padStart(2, "0"), 100);
+  field(74, 0x9204, 10, 1, 124);
+  bytes.writeInt32LE(ev, 124);
+  bytes.writeInt32LE(1, 128);
+  return new File([bytes], name);
+}
+test("the file picker sorts, reads exposure metadata and rejects duplicates before upload", async () => {
+  const signal = new AbortController().signal;
+  const drone = rawFixture("DJI_2.DNG", "FC8282", 15, 0);
+  const files = [
+    rawFixture("PBM11.ARW", "ILCE-7M4", 12, 2),
+    rawFixture("PBM9.ARW", "ILCE-7M4", 11, 0),
+    drone,
+    rawFixture("PBM10.ARW", "ILCE-7M4", 11, -2),
+    rawFixture("DJI_1.DNG", "FC8282", 1, 0),
+  ];
+  const result = await inspectFiles(files, signal, () => {});
+  assert.deepEqual(result.items.map((x) => x.name), [
+    "DJI_1.DNG", "DJI_2.DNG", "PBM9.ARW", "PBM10.ARW", "PBM11.ARW",
+  ]);
+  assert.deepEqual(result.suggested, [1, 1, 3]);
+  assert.equal(result.byHash.get(result.items[1].hash), drone);
+  const copy = new File([drone], "copy.DNG");
+  await assert.rejects(inspectFiles([drone, copy], signal, () => {}), /duplicates/);
+});
+test("mixed drone singles and Sony brackets remain separate through all 13 submissions", async () => {
+  const tags = [
+    { camera: "FC8282", time: 1000, ev: 0 },
+    { camera: "FC8282", time: 240000, ev: 0 },
+    ...Array.from({ length: 11 }, (_, i) =>
+      [0, -2, 2].map((ev, j) => ({ camera: "ILCE-7M4", time: i * 18000 + j * 500, ev })),
+    ).flat(),
+  ];
+  const groups = suggestBrackets(tags);
+  assert.deepEqual(groups, [1, 1, ...Array(11).fill(3)]);
+  assert.equal(describeGroups(groups), "2 single photos · 11 HDR sets");
+  assert.equal(describeGroups([1]), "1 single photo");
+  assert.equal(describeGroups([3]), "1 HDR set");
+  const mixed = tags.map((_, i) => ({
+    ...source(i + 1),
+    name: i < 2 ? "DJI_" + i + ".DNG" : "PBM" + i + ".ARW",
+  }));
+  const f = fixture();
+  await f.call({ ...draft, files: mixed, groups });
+  const receipts = [];
+  for (const { hash } of mixed) {
+    await f.call({ op: "ticket", hash });
+    const { uploadId } = f.read().batch.files.find((file) => file.hash === hash);
+    receipts.push(uploadId);
+    await f.call({ op: "uploaded", hash, uploadId });
+  }
+  assert.equal(f.calls.length, 35);
+  await assert.rejects(f.call({ ...send, confirmCharges: false }), /fees/);
+  for (let i = 0; i <= groups.length; i++) await f.call(send);
+  await assert.rejects(f.call(send), /fees/);
+  assert.deepEqual(f.calls.filter(([op]) => op === "create"), [["create", name]]);
+  const edits = f.calls.filter(([op]) => op === "enhance");
+  assert.deepEqual(edits.map(([, , ids]) => ids.length), groups);
+  assert.deepEqual(edits.flatMap(([, , ids]) => ids), receipts);
+  assert.ok(edits.every(([, id, , settings]) => id === listing && settings.shotType === "auto"));
 });
 test("no edit without all correct uploads and explicit fee approval for the current address", async () => {
   const f = fixture();

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useFinalsDirty } from "@/components/media/FinalsNavigationOwner";
 import { action, inspectFiles, putFile } from "@/lib/integrations/fotello/browser";
+import { describeGroups } from "@/lib/integrations/fotello/brackets";
 import {
   canSend,
   EditorError,
@@ -232,6 +233,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
   return (
     <section
       aria-label="Fotello editing"
+      aria-busy={!!busy}
       className="min-w-0 space-y-4 rounded-xl border border-realtor-primary/15 bg-white p-4 sm:p-5"
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -292,7 +294,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
               <div className="min-w-0">
                 <h4 className="font-semibold">Edit this shoot</h4>
                 <p className={text}>
-                  Choose RAW, JPEG or TIFF files. Review your HDR groups before sending.
+                  Choose RAW, JPEG or TIFF files together. Review single photos and HDR sets before sending.
                 </p>
               </div>
               <div className="flex w-full flex-wrap gap-2 sm:w-auto">
@@ -388,7 +390,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
               max={listing ? shots.length : batch.files.length}
             />
             <p className={text}>
-              {shots.length} {shots.length === 1 ? "photo" : "photos"} ·{" "}
+              {describeGroups(shots.map((shot) => shot.count))} ·{" "}
               <span className="capitalize">{batch.settings.style}</span> ·{" "}
               {batch.settings.shotType === "auto" ? "Automatic detection" : batch.settings.shotType}
               {processing && " · Checking progress automatically"}
@@ -451,8 +453,12 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
                     />
                     <span>
                       {listing ? "I approve the remaining " : "I approve one new listing and "}
-                      {waiting} {waiting === 1 ? "edit" : "edits"}. Fotello may use credits or
-                      charge my account. Nothing is sent to the realtor.
+                      {waiting} {waiting === 1 ? "edit" : "edits"}.{" "}
+                      {!listing && "Fotello uses one listing credit. "}
+                      {listing
+                        ? "Edits over the plan limit may cost extra."
+                        : "Pay-as-you-go charges may apply if I have no credits or exceed my plan limit."}{" "}
+                      Nothing goes to the realtor.
                     </span>
                   </label>
                   <button
@@ -492,7 +498,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
                   key={i}
                 >
                   <span>
-                    #{i + 1} · {s.count} {s.count === 1 ? "file" : "files"}
+                    #{i + 1} · {s.count === 1 ? "Single" : "HDR · " + s.count + " files"}
                   </span>
                   {s.status === "completed" ? (
                     <button
@@ -522,8 +528,8 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
           )}
           {counts && (
             <p className="text-sm font-semibold">
-              {counts.processed} of {counts.total} photos available
-              {counts.processed < counts.total
+              {counts.processed} of {Math.max(counts.total, shots.length)} photos available
+              {counts.processed < Math.max(counts.total, shots.length)
                 ? ". Some files are missing. Check Fotello before delivery."
                 : "."}
             </p>
@@ -539,7 +545,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
                 Review edits
               </button>
             )}
-            {(!batch || ready > 0) && (
+            {(!batch || (ready > 0 && !processing && !session.claim && !canSend(session))) && (
               <button
                 type="button"
                 className={secondary}

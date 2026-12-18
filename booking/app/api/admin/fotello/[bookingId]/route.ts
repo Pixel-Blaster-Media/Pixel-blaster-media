@@ -68,7 +68,7 @@ export async function POST(
     ]);
     if (address.error || journal.error) throw new Error("Studio unavailable");
     if (!address.data) return unavailable();
-    if (!key) throw new EditorError("Connect Fotello in Settings first.", 503);
+    if (!key) throw new EditorError("Your studio needs a Fotello API key before it can send photos.", 503);
     const name = [
       address.data.street_address,
       booking.unit_number ? "Unit " + booking.unit_number : "",

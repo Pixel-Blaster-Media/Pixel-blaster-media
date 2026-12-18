@@ -9,7 +9,8 @@ export async function inspectFiles(
   if (!chosen.length || chosen.length > MAX_FILES)
     throw new EditorError("Choose up to " + MAX_FILES + " originals at once.");
   chosen.forEach((file) => validateFile(file.name, file.size));
-  const { parse } = await import("exifr");
+  // The default API is shared by the browser ESM and Node CommonJS builds.
+  const { parse } = (await import("exifr")).default;
   const items: Source[] = [];
   const tags: (Capture | null)[] = [];
   const byHash = new Map<string, File>();
