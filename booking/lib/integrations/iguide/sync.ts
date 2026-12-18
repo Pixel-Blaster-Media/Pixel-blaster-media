@@ -21,6 +21,7 @@ import { isIGuidePhotoZipUrl, type IGuidePhotoZipKind } from "./photo-downloads"
 import {
   getAssetUrls,
   getPublishedAlias,
+  getPublishedGallery,
   hasPortalCredentials,
   type IGuideMediaUrls,
   type IGuideReadyEvent,
@@ -93,6 +94,8 @@ interface ReadyEventMatch {
  *      source and keeps us on supported endpoints.
  *   2. The viewer.data API provides individual gallery photos and can
  *      also refresh a published tour saved by alias before the webhook.
+ *   3. A linked job can use the public default view's ordered gallery
+ *      from the Portal if the viewer rejects the photo request.
  *
  * Idempotent — the (source, external_id) unique index dedupes re-syncs.
  */
@@ -324,6 +327,15 @@ async function persistFromAssetUrls({
     }
   }
   const view = await fetchIGuideRESO(alias, { organizationId });
+  const viewerDenied = view.status === 401 || view.status === 403;
+  let photoUrls = view.ok && view.data ? photoUrlsFromRESO(view.data, alias) : [];
+  // RESO can reject an otherwise valid connection with viewer.data enabled.
+  // A successful but empty RESO gallery may be intentional. Respect it.
+  const galleryProvided = media.galleryFrontImage || media.galleryZip ||
+    media.galleryLowResZip || media.galleryLowRes || media.galleryMlsZip;
+  if (viewerDenied && galleryProvided) {
+    photoUrls = await getPublishedGallery(portalId, alias, { organizationId });
+  }
   const rows = buildDeliverableRowsFromMedia({
     bookingId: booking.id,
     propertyId: booking.property_id,
@@ -331,7 +343,7 @@ async function persistFromAssetUrls({
     portalId,
     media,
     event,
-    photoUrls: view.data ? photoUrlsFromRESO(view.data, alias) : [],
+    photoUrls,
   });
   const { data: stillLinked, error: linkError } = await getServiceSupabase()
     .from("bookings")
@@ -353,11 +365,15 @@ async function persistFromAssetUrls({
     };
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
-  const guidance = view.status === 401 || view.status === 403
-    ? "Individual photos couldn’t refresh. Check the iGUIDE token’s viewer.data permission."
-    : !view.ok && (media.galleryFrontImage || media.galleryZip)
-      ? "Individual photos couldn’t refresh. Existing photos are unchanged. Try syncing again later."
-      : undefined;
+  const hasGallery = rows.some((row) => row.type === "photo_gallery");
+  let guidance: string | undefined;
+  if (viewerDenied && !photoUrls.length) {
+    guidance = "iGUIDE denied access to the photo feed. Check the published gallery and viewer.data access, then sync again. Existing photos are unchanged.";
+  } else if (hasGallery && !photoUrls.length) {
+    guidance = view.ok
+      ? "iGUIDE returned no individual photos. Check that this tour’s gallery is published, then sync again."
+      : "Individual photos couldn’t refresh. Existing photos are unchanged. Try syncing again later.";
+  }
   return { ok: true, upserts, portalId, alias, guidance };
 }
 

@@ -203,3 +203,69 @@ test('accepted asset/job are checkpointed before wait; wait failure retains iden
     assert.deepEqual(h.events, ['allocating', 'permit', 'accepted', 'put', 'process', 'processing', 'wait']);
   } finally { h.restore(); }
 });
+
+test('iGUIDE streams large gallery ZIPs with backpressure and no provider tokens in headers', async () => {
+  const route = load('app/api/iguide/download/route.ts', {
+    '@/lib/auth/require-user': {}, '@/lib/supabase/server': {}, '@/lib/integrations/iguide/portal-client': {},
+    'next/server': { NextResponse: Response },
+  });
+  const original = globalThis.fetch;
+  // Reuse the same synthetic block to exercise a full-size transfer with bounded memory.
+  const size = 130_630_160;
+  const block = new Uint8Array(256 * 1024);
+  let offset = 0;
+  globalThis.fetch = async (_, options) => {
+    assert.equal(options.redirect, 'manual');
+    return new Response(new ReadableStream({
+      pull(controller) {
+        if (!offset) { controller.enqueue(Uint8Array.of(80)); offset++; }
+        else if (offset === 1) { controller.enqueue(Uint8Array.of(75,3,4)); offset += 3; }
+        else if (offset < size) {
+          const next = block.subarray(0, Math.min(block.length, size - offset));
+          controller.enqueue(next);
+          offset += next.length;
+        } else controller.close();
+      },
+    }), { headers: { 'content-type':'application/zip', 'content-length':String(size), 'x-ignore':'private' } });
+  };
+  try {
+    const response = await route.fetchIGuideDownload(new URL('https://youriguide.com/sample/doc/gallery_en.zip'));
+    assert.equal(response.status, 200);
+    assert.ok(offset < size / 2);
+    assert.equal(response.headers.get('content-length'), String(size));
+    assert.equal(response.headers.get('x-ignore'),null);
+    let received=0;
+    for await (const chunk of response.body) received+=chunk.length;
+    assert.equal(received,size);
+  } finally { globalThis.fetch = original; }
+});
+
+test('gallery transfers enforce signatures, sizes, cancellation and deadlines', async () => {
+  const { streamIGuideGallery } = load('lib/integrations/iguide/bounded-media.ts');
+  const signature = Uint8Array.of(80,75,3,4);
+  const timeout=AbortSignal.timeout(3000);
+  function archive(body,headers={}) {
+    return new Response(body,{headers:{'content-type':'application/zip',...headers}});
+  }
+  for(const invalid of [
+    archive('<html>'),archive(signature,{'content-encoding':'gzip'}),
+    archive(signature,{'content-length':'999999999'}),archive(signature,{'content-type':'text/html'}),
+    archive(Uint8Array.of(80,75)),archive(Uint8Array.of(80,75,3,4,6),{'content-length':'4'}),
+  ]) await assert.rejects(streamIGuideGallery(invalid,timeout));
+  const short=await streamIGuideGallery(archive(signature,{'content-length':'14'}),timeout);
+  await assert.rejects(short.arrayBuffer(), /Incomplete/);
+  for(const cancel of ['client','deadline']) {
+    let cancelled=false;
+    const controller=new AbortController();
+    const response=await streamIGuideGallery(archive(new ReadableStream({
+      start(out){out.enqueue(signature);},cancel(){cancelled=true;},
+    })),controller.signal);
+    if(cancel==='client') await response.body.cancel();
+    else {
+      const reading=response.arrayBuffer();
+      controller.abort();
+      await assert.rejects(reading);
+    }
+    assert.equal(cancelled,true);
+  }
+});

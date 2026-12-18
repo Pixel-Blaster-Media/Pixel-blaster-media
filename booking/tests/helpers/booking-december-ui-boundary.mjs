@@ -1,3 +1,4 @@
+import { beforeStudioLists } from "./studio-lists.mjs";
 import { beforeSpeedUi } from "./booking-speed-ui-boundary.mjs";
 import {beforeDelivery} from "./listing-delivery-boundary.mjs";
 import assert from "node:assert/strict";
@@ -9,6 +10,9 @@ export const accessChanges = JSON.parse(readFileSync(new URL("./booking-access-u
 export const themeChanges = JSON.parse(readFileSync(new URL("./booking-theme-ui-delta.json", import.meta.url), "utf8"));
 const editorialChanges = JSON.parse(readFileSync(new URL("./booking-editorial-ui-delta.json", import.meta.url), "utf8"));
 function beforeEditorialUi(path, source) {
+  if (path === "app/layout.tsx" || path === "app/admin/realtors/RealtorProfileCard.tsx") {
+    source = beforeStudioLists(path, source);
+  }
   for (const [candidate, prior] of editorialChanges[path] ?? []) {
     assert.equal(source.split(candidate).length - 1, 1, "exact editorial change in " + path);
     source = source.replace(candidate, () => prior);

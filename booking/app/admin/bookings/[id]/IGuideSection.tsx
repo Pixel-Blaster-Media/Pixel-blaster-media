@@ -165,9 +165,11 @@ export default function IGuideSection({
       }
       if (res.portalId) setPortalId(res.portalId);
       if (res.alias) setSavedId(res.alias);
-      setOkMessage(
-        `Media refreshed${res.address ? ` for ${res.address}` : ""}. ${res.guidance ?? ""}`.trim(),
-      );
+      if (res.guidance) {
+        setError("Partial sync. " + res.guidance);
+        return;
+      }
+      setOkMessage(`Media refreshed${res.address ? ` for ${res.address}` : ""}.`);
     });
   }
 
@@ -277,7 +279,11 @@ export default function IGuideSection({
       }
       if (synced.portalId) setPortalId(synced.portalId);
       if (synced.alias) setSavedId(synced.alias);
-      setOkMessage(`Tour linked and media refreshed. ${synced.guidance ?? ""}`.trim());
+      if (synced.guidance) {
+        setError("Tour linked. " + synced.guidance);
+        return;
+      }
+      setOkMessage("Tour linked and media refreshed.");
     });
   }
 

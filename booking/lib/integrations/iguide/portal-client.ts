@@ -19,7 +19,7 @@ import type { Banner, Person, Package, Industry } from "./setup";
  * Each organization supplies its own API Token (Portal UI → Settings → API
  * Management → API Tokens tab). Scopes used by the full workflow:
  *
- *   - iguide.read   – asset URLs, editors, work-order status
+ *   - iguide.read   – asset URLs, published view galleries, editors, work-order status
  *   - viewer.data  – published gallery photos and measurements via RESO
  *   - iguide.events – re-fetch the ready event payload on demand
  *   - iguide.write  – create an iGUIDE from a booking
@@ -522,6 +522,92 @@ export async function getPublishedAlias(iguideId: string, scope: PortalScope): P
     (view) => isRecord(view) && view.isDefault === true && view.isLocked === true,
   )) return null;
   return typeof data.alias === "string" && /^[a-z0-9_-]{3,128}$/i.test(data.alias) ? data.alias : null;
+}
+
+// The Portal omits false flags. Reject any positive or malformed restriction,
+// and independently verify public access below. Expiry is inclusive in UTC.
+function currentDefaultView(view: Record<string, unknown>): boolean {
+  return (
+    view.isDefault === true &&
+    (view.isLocked === undefined || view.isLocked === false) &&
+    (view.isProtected === undefined || view.isProtected === false) &&
+    [view.viewers, view.viewersPublic].every(
+      (list) => list === undefined || (Array.isArray(list) && list.length === 0),
+    ) &&
+    typeof view.expiresAt === "string" &&
+    Number.isFinite(Date.parse(view.expiresAt)) &&
+    new Date(view.expiresAt).toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10)
+  );
+}
+
+/**
+ * The authenticated Portal's /views/:id returns the ordered selection of
+ * photos. The parent iGuide can contain additional, unpublished uploads.
+ * Only use the view list, on the exact published default view for this job.
+ */
+export async function getPublishedGallery(
+  iguideId: string,
+  alias: string,
+  scope: PortalScope,
+): Promise<string[]> {
+  if (!scope.organizationId || !/^ig[A-Za-z0-9]{4,32}$/.test(iguideId) || !/^[a-z0-9_-]{3,128}$/i.test(alias)) return [];
+  try {
+    const signal = mediaSignal(7000);
+    const options = { signal, redirect: "error" } as const;
+    const job = await portalFetch<unknown>(`/iguides/${iguideId}`, options, scope);
+    const tour = job.data;
+    if (!job.ok || !isRecord(tour) || tour.id !== iguideId || tour.alias !== alias ||
+        !Array.isArray(tour.views) || !Array.isArray(tour.images)) return [];
+    const defaults = tour.views.filter((v) => isRecord(v) && v.isDefault === true);
+    const selected = defaults[0];
+    if (defaults.length !== 1 || !currentDefaultView(selected) ||
+        typeof selected.id !== "string" || !/^v[A-Za-z0-9]{4,32}$/.test(selected.id)) return [];
+
+    const result = await portalFetch<unknown>(`/views/${selected.id}`, options, scope);
+    const view = result.data;
+    if (!result.ok || !isRecord(view) || view.id !== selected.id || !currentDefaultView(view) ||
+        !isRecord(view.iguide) || view.iguide.id !== iguideId || view.iguide.alias !== alias ||
+        !Array.isArray(view.images) || !view.images.length) return [];
+
+    const available = new Set(tour.images.filter(isRecord).map((image) => image.name));
+    const names = new Set<string>();
+    for (const image of view.images) {
+      // Fail the whole read on an unexpected name instead of losing photos on refresh.
+      if (!isRecord(image) || typeof image.name !== "string" ||
+          !/^[a-zA-Z0-9]{12}\.jpg$/.test(image.name) || !available.has(image.name)) return [];
+      names.add(image.name);
+    }
+
+    // Use the public full-size media format from docs.youriguide.com/reso.
+    // Never send a Portal token, follow a sign-in redirect or trust a file from
+    // another host. Check availability without fetching any image bodies.
+    const base = `https://youriguide.com/${alias}/`;
+    const publicOptions = {
+      ...options,
+      headers: { "Accept-Encoding": "identity", "User-Agent": "PixelBlasterMedia-Booking/1.0" },
+      cache: "no-store",
+      credentials: "omit",
+    } as const;
+    const status = await fetch(base + "data/status", publicOptions);
+    if (status.status !== 200) {
+      void status.body?.cancel().catch(() => {});
+      return [];
+    }
+    const bytes = await readProviderBytes(status, { signal, maxBytes: 4096, decodedJson: true });
+    const state: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!isRecord(state) || state.status !== "ready") return [];
+    const urls = [...names].map((name) => base + "f/" + name);
+    const checks = await Promise.all(
+      [...new Set([urls[0], urls[urls.length - 1]])].map(async (url) => {
+        const head = await fetch(url, { ...publicOptions, method: "HEAD" });
+        return head.status === 200 && /^image\/jpeg(?:;|$)/i.test(head.headers.get("content-type") ?? "");
+      }),
+    );
+    return checks.every(Boolean) ? urls : [];
+  } catch {
+    // A failed secondary read must leave the existing gallery and ZIPs usable.
+    return [];
+  }
 }
 
 /**

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
-import { Bot, CalendarDays, Camera, Inbox, LogOut, MoreHorizontal, Search, Settings, SunMedium, UsersRound, ScanLine } from "lucide-react";
+import { Bot, CalendarDays, Camera, Inbox, LogOut, MoreHorizontal, Search, Settings, SunMedium, UsersRound } from "lucide-react";
 
 const navigation = [
   { href: "/admin/today", label: "Today", icon: SunMedium },
@@ -51,7 +51,6 @@ export default function AdminWorkspace({ name, logoUrl, signOutAction, children 
       <p className="studio-nav-label">Studio tools</p>
       <nav aria-label="Studio tools">
         {assistant}
-        <Link href="/admin/iguide" aria-current={active("/admin/iguide") ? "page" : undefined}><ScanLine aria-hidden="true" size={20} />iGUIDE</Link>
         <Link href="/admin/settings" aria-current={active("/admin/settings") ? "page" : undefined}><Settings aria-hidden="true" size={20} />Settings</Link>
       </nav>
       <div className="studio-sidebar-footer">{signOut}</div>
@@ -60,12 +59,14 @@ export default function AdminWorkspace({ name, logoUrl, signOutAction, children 
       <header className="studio-topbar">
         <div className="studio-mobile-brand">{brand}</div>
         <p className="studio-breadcrumb">Workspace <span aria-hidden="true">/</span> <strong>{section}</strong></p>
-        <form action="/admin/bookings" role="search" className="studio-global-search">
-          <Search aria-hidden="true" size={18} /><label className="sr-only" htmlFor="studio-search">Find a booking by address or realtor</label>
-          <input id="studio-search" name="q" type="search" placeholder="Find a booking…" />
-          <input type="hidden" name="filter" value="all" />
-          <button type="submit" aria-label="Search bookings">↵</button>
-        </form>
+        {pathname !== "/admin/bookings" && (
+          <form action="/admin/bookings" role="search" className="studio-global-search">
+            <Search aria-hidden="true" size={18} /><label className="sr-only" htmlFor="studio-search">Find a booking by address or realtor</label>
+            <input id="studio-search" name="q" type="search" placeholder="Find a booking…" />
+            <input type="hidden" name="filter" value="all" />
+            <button type="submit" aria-label="Search bookings">↵</button>
+          </form>
+        )}
       </header>
       <div id="studio-content" tabIndex={-1} className="studio-content">{children}</div>
     </div>
@@ -76,7 +77,6 @@ export default function AdminWorkspace({ name, logoUrl, signOutAction, children 
         <div className="studio-more-menu">
           <Link href="/admin/inbox"><Inbox aria-hidden="true" size={20} />Inbox</Link>
           {assistant}
-          <Link href="/admin/iguide"><ScanLine aria-hidden="true" size={20} />iGUIDE</Link>
           <Link href="/admin/settings"><Settings aria-hidden="true" size={20} />Settings</Link>
           {signOut}
         </div>

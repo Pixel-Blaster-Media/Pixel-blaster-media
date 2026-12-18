@@ -1,7 +1,11 @@
 import Link from "next/link";
-import { parseAdminSearchCursor, type BookingSearchCursor } from "@/lib/booking/admin-search-cursor";
+import { CalendarDays, ChevronRight, Search } from "lucide-react";
 
-import { BUSINESS_TZ } from "@/lib/booking/availability";
+import {
+  parseAdminSearchCursor,
+  type BookingSearchCursor,
+} from "@/lib/booking/admin-search-cursor";
+import { BUSINESS_TZ, businessDateTimeLocalToUtc } from "@/lib/booking/availability";
 import { BOOKING_STATUSES, isCancellable } from "@/lib/booking/booking-status";
 import { labelForService } from "@/lib/booking/services";
 import { requireAdmin } from "@/lib/auth/require-admin";
@@ -11,15 +15,15 @@ import type { BookingStatus, Database } from "@/lib/supabase/database.types";
 import AdminPageHeading from "../AdminPageHeading";
 import CancelBookingButton from "./CancelBookingButton";
 
-
 export const metadata = { title: "Bookings" };
 export const dynamic = "force-dynamic";
 
 interface BookingRow {
-  _cursor: BookingSearchCursor;
+  _cursor?: BookingSearchCursor;
   id: string;
   status: BookingStatus;
   scheduled_at: string | null;
+  unit_number?: string | null;
   services: string[];
   created_at: string;
   properties: { street_address: string; city: string | null } | null;
@@ -27,8 +31,9 @@ interface BookingRow {
 }
 
 const FILTERS: { id: "active" | "all" | BookingStatus; label: string }[] = [
+  { id: "all", label: "All statuses" },
   { id: "active", label: "Active" },
-  { id: "all", label: "All" },
+  { id: "requested", label: "Requested" },
   { id: "confirmed", label: "Confirmed" },
   { id: "shot", label: "Shot" },
   { id: "editing", label: "Editing" },
@@ -36,168 +41,297 @@ const FILTERS: { id: "active" | "all" | BookingStatus; label: string }[] = [
   { id: "cancelled", label: "Cancelled" },
 ];
 
-export default async function BookingsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ filter?: string; q?: string; after?: string }>;
-}) {
-  const params = await searchParams;
-  const filter = (FILTERS.find((f) => f.id === params.filter)?.id ??
-    "active") as (typeof FILTERS)[number]["id"];
-  const search = (params.q ?? "").trim();
+const VIEWS = [
+  { id: "recent", label: "Recent", href: "/admin/bookings" },
+  { id: "agenda", label: "Agenda", href: "/admin/bookings?view=agenda" },
+  { id: "all", label: "All bookings", href: "/admin/bookings?filter=all" },
+] as const;
 
+const dateKey = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BUSINESS_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+const clock = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  hour: "numeric",
+  minute: "2-digit",
+});
+const dateLabel = new Intl.DateTimeFormat("en-US", {
+  timeZone: BUSINESS_TZ,
+  weekday: "long",
+  month: "short",
+  day: "numeric",
+});
+
+function dayLabel(iso: string, today: string) {
+  const date = new Date(iso);
+  const key = dateKey.format(date);
+  // Compare local calendar dates, even across a 23 or 25 hour day.
+  const distance = (Date.parse(key) - Date.parse(today)) / 86400000;
+  const relative =
+    distance === 0 ? "Today" : distance === 1 ? "Tomorrow" : distance === -1 ? "Yesterday" : null;
+  const year = key.slice(0, 4) === today.slice(0, 4) ? "" : `, ${key.slice(0, 4)}`;
+  return `${relative ? relative + " · " : ""}${dateLabel.format(date)}${year}`;
+}
+
+type Params = { view?: string; filter?: string; q?: string; after?: string };
+
+export default async function BookingsPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
+  const search = typeof params.q === "string" ? params.q.trim() : "";
+  // A search always covers the archive, including unscheduled and cancelled work.
+  const view =
+    search || params.filter || params.view === "all"
+      ? "all"
+      : params.view === "agenda"
+        ? "agenda"
+        : "recent";
+  const filter = FILTERS.find((f) => f.id === params.filter)?.id ?? "all";
+  const after = parseAdminSearchCursor(params.after, "booking");
   const admin = await requireAdmin();
   const supabase = await getServerSupabase();
-  const after = parseAdminSearchCursor(params.after, "booking");
-  const args: Database["public"]["Functions"]["admin_booking_search"]["Args"] = {
-    p_organization_id: admin.organizationId, p_query: search, p_filter: filter, p_after: after,
-  };
-  // SSR 0.5 loses RPC inference; args remain checked against Database.
-  const { data, error } = await supabase.rpc("admin_booking_search", args as never);
-  const rows = (data ?? []) as unknown as BookingRow[];
-  const hasMore = rows.length > 50;
-  const window = rows.slice(0, 50);
-  const bookings = window;
-  const nextParams = new URLSearchParams({ filter, q: search, after: JSON.stringify(window.at(-1)?._cursor ?? null) });
+  const now = new Date();
+  const today = dateKey.format(now);
+  const start = businessDateTimeLocalToUtc(`${today}T00:00`)?.toISOString();
+  if (!start) return <p role="alert">Could not load the schedule.</p>;
 
-  if (error) {
+  const loadRows = async () => {
+    if (view === "all") {
+      const args: Database["public"]["Functions"]["admin_booking_search"]["Args"] = {
+        p_organization_id: admin.organizationId,
+        p_query: search,
+        p_filter: filter,
+        p_after: after,
+      };
+      // SSR 0.5 loses RPC inference; args remain checked against Database.
+      return supabase.rpc("admin_booking_search", args as never);
+    }
+
+    const ascending = view === "agenda";
+    const schedule = supabase
+      .from("bookings")
+      .select(
+        "id, status, scheduled_at, unit_number, services, created_at, properties!inner(street_address, city), profiles!inner(full_name, email)",
+      )
+      .eq("organization_id", admin.organizationId)
+      .eq("properties.organization_id", admin.organizationId)
+      .eq("profiles.organization_id", admin.organizationId)
+      .neq("status", "cancelled");
+    if (ascending) schedule.gte("scheduled_at", start);
+    else schedule.lte("scheduled_at", now.toISOString());
+    // Use only the validated timestamp and UUID. Preserve SQL microseconds for ties.
+    if (after?.scheduled_at) {
+      const op = ascending ? "gt" : "lt";
+      schedule.or(
+        `scheduled_at.${op}.${after.scheduled_at},and(scheduled_at.eq.${after.scheduled_at},id.${op}.${after.id})`,
+      );
+    }
+    return schedule.order("scheduled_at", { ascending }).order("id", { ascending }).limit(51);
+  };
+
+  const [{ data, error }, unscheduled] = await Promise.all([
+    loadRows(),
+    view === "all"
+      ? null
+      : supabase
+          .from("bookings")
+          .select("id", { head: true, count: "exact" })
+          .eq("organization_id", admin.organizationId)
+          .eq("status", "requested")
+          .is("scheduled_at", null),
+  ]);
+  if (error)
     return (
-      <p className="text-sm text-red-700">
+      <p role="alert" className="text-sm text-red-700">
         Could not load bookings: {error.message}
       </p>
     );
+
+  const rows = (data ?? []) as unknown as BookingRow[];
+  const bookings = rows.slice(0, 50);
+  const last = bookings.at(-1);
+  const firstParams = new URLSearchParams(view === "all" ? { filter } : { view });
+  if (search) firstParams.set("q", search);
+  const nextParams = new URLSearchParams(firstParams);
+  if (last) nextParams.set("after", JSON.stringify(last._cursor ?? scheduleCursor(last)));
+
+  const groups = new Map<string, BookingRow[]>();
+  for (const booking of bookings) {
+    const heading =
+      view !== "all" && booking.scheduled_at ? dayLabel(booking.scheduled_at, today) : "";
+    if (!groups.has(heading)) groups.set(heading, []);
+    groups.get(heading)!.push(booking);
   }
 
   return (
-    <div className="space-y-4">
+    <div className="studio-index">
       <AdminPageHeading
         eyebrow="Work queue"
         title="Bookings"
-        meta={
-          filter === "active"
-            ? `${bookings.length} active job${bookings.length === 1 ? "" : "s"} shown`
-            : `${bookings.length} job${bookings.length === 1 ? "" : "s"} shown`
-        }
         actions={
-          <Link
-            href="/admin/calendar"
-            className="tap-target inline-flex items-center rounded-full border border-realtor-primary/15 px-3 py-2 text-xs font-semibold text-realtor-text transition hover:border-realtor-primary/40"
-          >
-            Open calendar
+          <Link href="/admin/calendar" className="studio-link">
+            <CalendarDays size={17} aria-hidden="true" /> Calendar
           </Link>
         }
       />
-
-      <section className="studio-booking-search">
-        <form className="flex min-w-0 gap-2" action="/admin/bookings">
-          <input type="hidden" name="filter" value={filter} />
-          <label className="sr-only" htmlFor="booking-search">
-            Search bookings
-          </label>
+      <nav className="studio-views" aria-label="Booking views">
+        {VIEWS.map((tab) => (
+          <Link key={tab.id} href={tab.href} aria-current={view === tab.id ? "page" : undefined}>
+            {tab.label}
+          </Link>
+        ))}
+      </nav>
+      <form
+        className="studio-find"
+        action="/admin/bookings"
+        role="search"
+        key={`${view}-${filter}-${search}`}
+      >
+        <label className="studio-find-field">
+          <Search size={18} aria-hidden="true" />
+          <span className="sr-only">Search bookings by address, realtor or service</span>
           <input
             id="booking-search"
             name="q"
+            type="search"
             defaultValue={search}
-            placeholder="Search bookings..."
-            className="min-h-11 min-w-0 flex-1 rounded-full border border-realtor-primary/15 bg-white/65 px-4 text-sm text-realtor-text outline-none transition placeholder:text-realtor-muted focus:border-realtor-primary/45"
+            placeholder={filter === "all" ? "Search all bookings" : "Address, realtor or service"}
           />
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="submit"
-              className="min-h-11 rounded-full bg-realtor-primary px-5 text-sm font-semibold text-white transition hover:bg-realtor-primary/90"
-            >
-              Search
-            </button>
-            {search ? (
-              <Link
-                href={`/admin/bookings?filter=${filter}`}
-                className="inline-flex min-h-11 items-center rounded-full border border-realtor-primary/15 px-4 text-sm font-semibold text-realtor-muted transition hover:border-realtor-primary/40 hover:text-realtor-primary"
-              >
-                Clear
-              </Link>
-            ) : null}
-          </div>
-        </form>
-        <nav aria-label="Booking status filters" className="mt-3 flex gap-1 overflow-x-auto pb-1 text-xs">
-          {FILTERS.map((f) => (
-            <Link
-              key={f.id}
-              href={bookingHref(f.id, search)}
-              aria-current={f.id === filter ? "page" : undefined}
-              className={
-                "tap-target shrink-0 rounded-full border px-3 py-1.5 transition " +
-                (f.id === filter
-                  ? "border-realtor-primary bg-realtor-primary/15 text-realtor-primary"
-                  : "border-realtor-primary/15 text-realtor-muted hover:border-realtor-primary/40 hover:text-realtor-primary")
-              }
-            >
-              {f.label}
-            </Link>
-          ))}
-        </nav>
-      </section>
-
-      <nav aria-label="Job result pages" className="flex gap-4 text-sm text-realtor-primary">
-        <span>Up to 50 results per page · priority and schedule order</span>
-        {after ? <Link href={bookingHref(filter, search)}>First page</Link> : null}
-        {hasMore ? <Link href={`/admin/bookings?${nextParams}`}>Next page</Link> : null}
-      </nav>
-      {bookings && bookings.length > 0 ? (
-        <section aria-label="Bookings" className="studio-bookings-list">
-          <div className="studio-booking-columns" aria-hidden="true"><span>Property</span><span>Realtor &amp; services</span><span>Scheduled</span><span>Status</span><span>Actions</span></div>
-          <ul>
-            {bookings.map((booking) => (
-              <BookingListItem key={booking.id} booking={booking} />
+        </label>
+        {view === "all" ? (
+          <select aria-label="Booking status" name="filter" defaultValue={filter}>
+            {FILTERS.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
             ))}
-          </ul>
+          </select>
+        ) : (
+          <input type="hidden" name="filter" value="all" />
+        )}
+        <button type="submit" className="studio-primary">
+          Search
+        </button>
+      </form>
+      <div className="studio-list-caption">
+        <p>
+          {view === "recent"
+            ? "Past shoots, newest first"
+            : view === "agenda"
+              ? "Today and upcoming shoots"
+              : `${bookings.length} ${filter === "active" ? "active " : ""}booking${bookings.length === 1 ? "" : "s"} shown`}
+        </p>
+        {search || filter !== "all" ? (
+          <Link href="/admin/bookings?filter=all">Clear filters</Link>
+        ) : null}
+        {unscheduled?.count ? (
+          <Link href="/admin/bookings?filter=active">{unscheduled.count} to schedule →</Link>
+        ) : null}
+      </div>
+      {after ? (
+        <Link className="studio-link" href={`/admin/bookings?${firstParams}`}>
+          ← First page
+        </Link>
+      ) : null}
+      {bookings.length ? (
+        <section aria-label="Bookings">
+          {[...groups].map(([heading, entries]) => (
+            <div key={heading} className="shoot-day">
+              {heading && <h2>{heading}</h2>}
+              <ul>
+                {entries.map((booking) => (
+                  <BookingListItem key={booking.id} booking={booking} showDate={view === "all"} />
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
       ) : (
-        <p className="rounded-2xl border border-dashed border-realtor-primary/15 bg-realtor-surface/60 px-4 py-8 text-center text-sm text-realtor-muted">
-          {search
-            ? `No jobs matched "${search}".`
-            : filter === "active"
-              ? "No active jobs need attention."
-              : "No jobs in this view."}
-        </p>
+        <div className="studio-empty">
+          <p>
+            {search
+              ? `No bookings matched “${search}”.`
+              : view === "recent"
+                ? "No past shoots yet."
+                : view === "agenda"
+                  ? "No shoots on the schedule."
+                  : "No bookings in this view."}
+          </p>
+          <Link
+            className="studio-link"
+            href={view === "recent" ? "/admin/bookings?view=agenda" : "/admin/bookings?filter=all"}
+          >
+            {view === "recent" ? "See agenda" : "View all bookings"} →
+          </Link>
+        </div>
       )}
+      {rows.length > 50 ? (
+        <nav aria-label="Job result pages">
+          <Link className="studio-link" href={`/admin/bookings?${nextParams}`}>
+            {view === "recent" ? "Older shoots" : view === "agenda" ? "Later shoots" : "Next page"}{" "}
+            →
+          </Link>
+        </nav>
+      ) : null}
     </div>
   );
 }
 
-function BookingListItem({ booking }: { booking: BookingRow }) {
+function scheduleCursor(row: BookingRow): BookingSearchCursor {
+  return { id: row.id, scheduled_at: row.scheduled_at, created_at: row.created_at, priority: 1 };
+}
+
+function BookingListItem({ booking, showDate }: { booking: BookingRow; showDate: boolean }) {
   const property = booking.properties;
   const profile = booking.profiles;
-  const meta = BOOKING_STATUSES[booking.status];
-
+  const at = booking.scheduled_at && new Date(booking.scheduled_at);
+  const address = [
+    property?.street_address || "Address not set",
+    booking.unit_number && `Unit ${booking.unit_number}`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+  const services = booking.services.map(labelForService).join(", ");
   return (
     <li className="studio-booking-row">
-      <Link href={`/admin/bookings/${booking.id}`}>
-        <strong>{property?.street_address ?? "Address not set"}</strong>
-        <small>{property?.city ?? "City not set"}</small>
+      <Link href={`/admin/bookings/${booking.id}`} prefetch={false} className="shoot-entry">
+        <span className="shoot-entry-time">
+          {at ? (
+            <time dateTime={booking.scheduled_at!}>
+              {showDate && (
+                <span>
+                  {at.toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    timeZone: BUSINESS_TZ,
+                  })}
+                </span>
+              )}
+              {clock.format(at)}
+            </time>
+          ) : (
+            "Needs scheduling"
+          )}
+        </span>
+        <span className="shoot-property">
+          <strong>{address}</strong>
+          {property?.city && <span>{property.city}</span>}
+        </span>
+        <span className="shoot-client">
+          {profile?.full_name || profile?.email || "Unknown realtor"}
+          {services && <span>{services}</span>}
+        </span>
+        <span className="shoot-status" data-status={booking.status}>
+          {BOOKING_STATUSES[booking.status]?.label ?? booking.status}
+        </span>
+        <ChevronRight className="shoot-chevron" aria-hidden="true" size={18} />
       </Link>
-      <div><span>{profile?.full_name ?? profile?.email ?? "Unknown realtor"}</span><small>{booking.services.map(labelForService).join(", ") || "Services not set"}</small></div>
-      <div>{booking.scheduled_at ? <time dateTime={booking.scheduled_at}>{formatBookingDate(booking.scheduled_at)}</time> : "Needs scheduling"}</div>
-      <div><span className={`inline-block rounded border px-2 py-1 text-[11px] font-semibold ${meta.pill}`}>{meta.label}</span></div>
-      <div className="studio-booking-actions">
-        <Link href={`/admin/bookings/${booking.id}`} aria-label={`Open booking for ${property?.street_address ?? "unknown address"}`}>Open →</Link>
-        {isCancellable(booking.status) ? <CancelBookingButton bookingId={booking.id} label="Cancel" compact /> : null}
-      </div>
+      {showDate && isCancellable(booking.status) && (
+        <CancelBookingButton bookingId={booking.id} label="Cancel" compact />
+      )}
     </li>
   );
-}
-
-function bookingHref(filter: (typeof FILTERS)[number]["id"], search: string) {
-  const params = new URLSearchParams({ filter });
-  if (search) params.set("q", search);
-  return `/admin/bookings?${params.toString()}`;
-}
-
-
-
-function formatBookingDate(iso: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: BUSINESS_TZ,
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(iso));
 }

@@ -1,3 +1,4 @@
+import { beforeStudioLists } from "./helpers/studio-lists.mjs";
 import {beforeListingPreview, previewComponents, newPreviews} from "./helpers/listing-preview-boundary.mjs";
 import {beforeIGuideRecovery, recoveryComponents} from "./helpers/iguide-recovery-boundary.mjs";
 import {beforeWorkflow,workflowComponents,beforeDelivery,deliveryComponents} from "./helpers/listing-delivery-boundary.mjs";
@@ -80,7 +81,7 @@ test('booking access changes preserve every other byte from the published releas
 test('phone requests preserve every other byte of the realtor search and profile list', () => {
   const file = 'app/admin/realtors/page.tsx';
   const cwd = new URL('..', import.meta.url);
-  let source = readFileSync(new URL(file, cwd), 'utf8');
+  let source = beforeStudioLists(file, readFileSync(new URL(file, cwd), 'utf8'));
   const delta = JSON.parse(readFileSync(new URL('./helpers/realtor-phone-inbox-ui-delta.json', import.meta.url), 'utf8'));
   for (const [addition, previous] of delta) {
     assert.equal(source.split(addition).length, 2);

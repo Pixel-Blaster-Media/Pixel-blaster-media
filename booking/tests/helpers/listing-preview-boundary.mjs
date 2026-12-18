@@ -1,3 +1,4 @@
+import { beforeStudioLists } from "./studio-lists.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -27,6 +28,9 @@ export const newPreviews = [
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
   let source = readFileSync(new URL(path, root), "utf8");
+  if (path.startsWith("app/admin/") && !path.startsWith("app/admin/realtors/")) {
+    source = beforeStudioLists(path, source);
+  }
   if (Object.hasOwn(scanChanges, path)) {
     assert.equal(createHash("sha256").update(source).digest("hex"), scanChanges[path], path);
     source = execFileSync("git", ["show", "f74f8687a6c087a31605d5057ee9ff60792220e9:booking/" + path], { cwd: root, encoding: "utf8" });
