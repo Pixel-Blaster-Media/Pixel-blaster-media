@@ -2,10 +2,12 @@
 
 ## On shoot day
 
-1. Open the listing in **Admin → Bookings → Virtual tours** and choose **Set up iGUIDE**. Check the address, unit, realtor, package and property type. Tap **Review iGUIDE**, then **Create iGUIDE** once. Use this on shoot day because iGUIDE can delete a tour after two weeks without scan data.
-2. In PLANIX, finish or export the project as usual. Turn off the camera after exporting and use reliable Wi-Fi or cellular data. In **Projects**, tap **⋯ → Publish to Portal**. Sign into the same Portal account and select the existing iGUIDE for this property. Verify the address, unit and tour. If the tour is missing, check the account and work order before doing anything else.
-3. Keep the phone awake and PLANIX open until the project moves to **Uploaded**. Return to **Virtual tours → Check upload status**. A status check only reads the work order. Allow about ten minutes for a new upload to register.
-4. When iGUIDE publishes, its per-tour `ready` callback identifies the booking. Check **Virtual tours**, **Floor plans** and **Photos**. Add any missing finished photographs under **Photos → Add photos**. Existing delivery and visibility rules still apply. A completed job with a delayed notification has a manual **Sync from iGUIDE** option.
+1. Choose **Today → Upload iGUIDE** or open **Bookings → Virtual tours**. This opens the correct booking without creating a tour or starting an upload. If a job is already linked, check its status and use it only if it is still waiting for this scan.
+2. For a new job, choose **Set up iGUIDE**, check the address, unit, realtor, package and property type, then tap **Review iGUIDE**. Choose one method below. iGUIDE fees may apply. Empty jobs can expire after two weeks.
+3. **PLANIX app** is the default for a project on the phone or camera. Tap **Create iGUIDE for PLANIX** once. This creates the linked job. In PLANIX, go to **Projects → ⋯ → Publish to Portal**. Sign in to the same account, choose **Existing** and match the address and unit. Keep the phone awake and PLANIX open on a reliable connection until the project shows **Uploaded**.
+4. **From Files** is for an exported Stitch `.tar`. Choose the file on the review screen, then tap **Create iGUIDE & continue to upload**. Selecting a file keeps it in this tab. Verify the linked job and filename, then tap **Upload to this booking**. When the transfer finishes, check the confirmation and tap **Submit for processing** once. Do not also publish the project from PLANIX.
+5. Return to **Check upload status**. This only reads the work order. Allow about ten minutes for a new upload to register. If the tour is missing or the result is uncertain, check the account and work order before doing anything else.
+6. When iGUIDE publishes, its per-tour `ready` callback identifies the booking. Check **Virtual tours**, **Floor plans** and **Photos**. Add any missing finished photographs under **Photos → Add photos**. Existing delivery and visibility rules still apply. A completed job with a delayed notification has a manual **Sync from iGUIDE** option.
 
 Already created the iGUIDE in PLANIX? Tap **Choose existing iGUIDE** on an unlinked booking and verify the address and account. Do not create another tour. Selecting an independently created tour saves the link and tries a sync. If publishing is still pending, sync again once the tour is ready. This path does not register a new account-wide notification subscription.
 
@@ -60,7 +62,11 @@ Direct report emails, prepublication bypass and operator presets start off. A di
 
 ## Optional upload of an exported Stitch TAR
 
-Leave `IGUIDE_STITCH_UPLOAD=false` for the app workflow. For a private direct-upload trial confirm the account has `iguide.process` and permits multipart transfers. Confirm iGUIDE's storage accepts cross-origin PUT requests from the intended booking origin. Use a separate secret `IGUIDE_STITCH_KEY_HEX` containing 32 random bytes encoded as 64 hex characters, held only by the server. Keep the key stable until transfers finish. Enable the flag only for that trial.
+PLANIX works independently of the optional file transfer. The iGUIDE account needs `iguide.process` and multipart permissions for file submission. Use a separate server-only `IGUIDE_STITCH_KEY_HEX` containing 32 random bytes encoded as 64 hex characters. Keep this key stable until transfers finish.
+
+Deploy `supabase/functions/iguide-stitch-part` in the booking Supabase project. This function uses its own per-part authorization with `verify_jwt=false`. Set the verifier in `index.ts` to the base64url-encoded raw Ed25519 public key corresponding to `stitchSigningKey` in `lib/integrations/iguide/stitch-ticket.ts`. Update both sides together when rotating. Verify the allowed booking origins, browser preflight and rejection of unsigned requests before enabling `IGUIDE_STITCH_UPLOAD=true` on that deployment.
+
+The authenticated booking route signs a short-lived ticket binding a single part's length, SHA-256 digest and exact presigned destination. The transfer service verifies it before forwarding the bytes to the permitted iGUIDE storage path. It keeps no copy of the files. Never log request bodies, signed URLs or tickets. Direct browser PUT access to the provider's storage is unnecessary.
 
 Use a real exported Stitch `.tar` accessible from Files or Downloads. Choose the file on the correct booking, keep the tab open, and verify the filename and property before confirming **Submit for processing**. Processing can incur fees. Never upload a second copy after publishing from PLANIX. Local validation checks file type, size and TAR header only. The provider validates scan contents.
 

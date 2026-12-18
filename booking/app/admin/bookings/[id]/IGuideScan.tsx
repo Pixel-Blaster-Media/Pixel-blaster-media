@@ -6,10 +6,11 @@ import { checkStitchFile, SCAN_PART } from "@/lib/integrations/iguide/stitch-fil
 type Upload = { nonce: string; size: number };
 type Props = {
   bookingId: string;
-  address: string;
   tour: string;
   order: string;
   status: string;
+  initialFile?: File;
+  checkingOrder?: boolean;
   onActivity: (active: boolean, submitted?: boolean) => void;
 };
 const solid =
@@ -19,14 +20,22 @@ const secondary =
 const sizeLabel = (n: number) => (n / (1024 * 1024)).toFixed(1) + " MB";
 class ScanError extends Error {}
 
-export default function IGuideScan({ bookingId, address, tour, order, status, onActivity }: Props) {
+export default function IGuideScan({
+  bookingId,
+  tour,
+  order,
+  status,
+  initialFile,
+  checkingOrder,
+  onActivity,
+}: Props) {
   const [step, setStep] = useState(status);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [transfer, setTransfer] = useState<Upload | null>(null);
   const [sent, setSent] = useState(0);
   const [confirmed, setConfirmed] = useState(false);
-  const [file, setFile] = useState<File | null>(null);
+  const [file, setFile] = useState<File | null>(initialFile ?? null);
   const running = useRef(false);
   const paused = useRef(false);
   const live = useRef(true);
@@ -92,7 +101,10 @@ export default function IGuideScan({ bookingId, address, tour, order, status, on
     for (let offset = sent; offset < file.size; offset += SCAN_PART) {
       if (!live.current || paused.current) return;
       const part = offset / SCAN_PART + 1;
-      const { url } = await ask("sign", { nonce: tx.nonce, part });
+      const bytes = file.slice(offset, offset + SCAN_PART);
+      const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await bytes.arrayBuffer()));
+      const digest = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+      const { url, ticket } = await ask("sign", { nonce: tx.nonce, part, digest });
       const target = new URL(url);
       if (
         !/^https:\/\/s3\.[a-z]{2}-[a-z]+-\d\.amazonaws\.com$/.test(target.origin) ||
@@ -102,18 +114,23 @@ export default function IGuideScan({ bookingId, address, tour, order, status, on
       )
         throw new ScanError("Unexpected destination. Reload this booking.");
       if (!live.current || paused.current) return;
-      const bytes = file.slice(offset, offset + SCAN_PART);
-      const res = await fetch(url, {
-        method: "PUT",
+      const relay = new URL(
+        "/functions/v1/iguide-stitch-part",
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+      );
+      const res = await fetch(relay, {
+        method: "POST",
+        headers: { "X-iGUIDE-Part": ticket },
         credentials: "omit",
         referrerPolicy: "no-referrer",
         redirect: "error",
-        body: bytes,
+        // Keep the presigned URL out of access logs and request headers.
+        body: new Blob([url, "\n", bytes], { type: "application/octet-stream" }),
         signal: AbortSignal.timeout(180000),
       });
       if (!res.ok)
         throw new ScanError(
-          "This part did not upload. Retry it or discard the unfinished transfer.",
+          "This part did not upload. Resume to retry it or discard the unfinished transfer.",
         );
       setSent(offset + bytes.size);
     }
@@ -164,24 +181,24 @@ export default function IGuideScan({ bookingId, address, tour, order, status, on
       aria-label="iGUIDE scan"
       className="min-w-0 space-y-3 rounded-xl border border-realtor-primary/20 bg-white p-4 text-sm text-realtor-text"
     >
-      <div>
-        <h3 className="text-base font-semibold">Upload iGUIDE scan</h3>
-        <p className="break-words font-medium">{address}</p>
-        <p className="break-all text-xs text-realtor-muted">
-          Tour {tour} · Work order {order}
-        </p>
-      </div>
       {step === "created" && (
         <>
           <p>
-            Select the original Stitch TAR from Files or Downloads. Keep this page open during the
-            transfer.
+            {file
+              ? "Check the file and address before uploading. Keep this page open."
+              : "Choose the original Stitch .tar from Files or Downloads."}
           </p>
-          <label className="block font-semibold">
-            Scan file
+          {file && (
+            <p role="status" className="break-all font-semibold">
+              {file.name} · {sizeLabel(file.size)}
+            </p>
+          )}
+          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-xl border border-realtor-primary/25 px-4 py-2 font-semibold text-realtor-primary focus-within:ring-2">
+            {file ? "Change file" : "Choose scan file"}
             <input
               type="file"
-              className="mt-2 block min-h-11 w-full min-w-0 max-w-full text-xs font-normal file:mr-2 file:min-h-11 file:rounded-lg file:border-0 file:px-3"
+              accept=".tar,application/x-tar"
+              className="sr-only"
               disabled={busy}
               onChange={(e) => {
                 const next = e.target.files?.[0];
@@ -189,21 +206,17 @@ export default function IGuideScan({ bookingId, address, tour, order, status, on
               }}
             />
           </label>
-          {file && (
-            <p className="break-all text-xs">
-              {file.name} · {sizeLabel(file.size)}
-            </p>
-          )}
           <button
-            className={solid}
+            className={solid + " block w-full"}
             type="button"
-            disabled={!file || busy}
+            disabled={!file || busy || checkingOrder}
             onClick={() => void run(upload)}
           >
             Upload to this booking
           </button>
           <p className="text-xs text-realtor-muted">
-            Your scan goes to iGUIDE. You’ll confirm processing separately.
+            Your scan passes through our secure transfer service to iGUIDE. You’ll confirm
+            processing separately.
           </p>
         </>
       )}

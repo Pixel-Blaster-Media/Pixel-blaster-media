@@ -3,7 +3,7 @@
 import IGuideSetup from "./IGuideSetup";
 import { formatAddress, type Order, type Setup } from "@/lib/integrations/iguide/setup";
 import IGuideScan from "./IGuideScan";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import {
   createIGuideForBooking,
@@ -73,6 +73,28 @@ export default function IGuideSection({
   const [preparing, startPreparing] = useTransition();
   const [checking, startChecking] = useTransition();
   const [fileActive, setFileActive] = useState(false);
+  const [fromFiles, setFromFiles] = useState(false);
+  const [preparedFile, setPreparedFile] = useState<File>();
+  const panel = useRef<HTMLDivElement>(null);
+  // A Today shortcut can point inside the collapsed controls for a released tour.
+  useEffect(() => {
+    const reveal = () => {
+      if (window.location.hash !== "#iguide" || !panel.current) return;
+      const disclosure = panel.current.closest("details");
+      if (disclosure) disclosure.open = true;
+      panel.current.focus({ preventScroll: true });
+      panel.current.scrollIntoView({ block: "start" });
+    };
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, [bookingId]);
+  useEffect(() => {
+    if (created || setup) {
+      panel.current?.focus({ preventScroll: true });
+      panel.current?.scrollIntoView({ block: "start" });
+    }
+  }, [created, setup]);
   const [submittedHere, setSubmittedHere] = useState(false);
   const [checked, setChecked] = useState<keyof typeof checkLabels | null>(null);
   const [saving, startSaving] = useTransition();
@@ -164,7 +186,7 @@ export default function IGuideSection({
     });
   }
 
-  function onCreate(order: Order) {
+  function onCreate(order: Order, selected?: File) {
     if (creating || !setup) return;
     setError(null);
     setOkMessage(null);
@@ -178,6 +200,12 @@ export default function IGuideSection({
         setSetup(null);
         if (res.portalId) {
           setPortalId(res.portalId);
+          const file =
+            fileUpload && scanAddress && res.workOrderId && order.values.type !== "photos"
+              ? selected
+              : undefined;
+          setPreparedFile(file);
+          setFromFiles(!!file);
           setCreated({
             tour: res.portalId,
             order: res.workOrderId ?? "",
@@ -249,9 +277,7 @@ export default function IGuideSection({
       }
       if (synced.portalId) setPortalId(synced.portalId);
       if (synced.alias) setSavedId(synced.alias);
-      setOkMessage(
-        `Tour linked and media refreshed. ${synced.guidance ?? ""}`.trim(),
-      );
+      setOkMessage(`Tour linked and media refreshed. ${synced.guidance ?? ""}`.trim());
     });
   }
 
@@ -278,6 +304,8 @@ export default function IGuideSection({
     phase &&
     !cancelled &&
     phase !== "ready";
+  const waiting = phase === "created" && (!checked || checked === "waiting");
+  const showFile = fileUpload && (fileActive || phase !== "created" || (waiting && fromFiles));
   function onCheck() {
     if (!portalId || !order) return;
     startChecking(async () => {
@@ -305,10 +333,13 @@ export default function IGuideSection({
     return (
       <div
         id="iguide"
-        className="min-w-0 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-3 sm:p-4"
+        ref={panel}
+        tabIndex={-1}
+        className="min-w-0 scroll-mt-24 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-3 sm:p-4"
       >
         <IGuideSetup
           setup={setup}
+          fileUpload={!!fileUpload && !!scanAddress}
           bookingId={bookingId}
           busy={creating}
           error={error}
@@ -323,7 +354,9 @@ export default function IGuideSection({
   return (
     <div
       id="iguide"
-      className="space-y-4 rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-4"
+      ref={panel}
+      tabIndex={-1}
+      className="min-w-0 scroll-mt-24 space-y-4 [overflow-wrap:anywhere] rounded-2xl border border-realtor-primary/20 bg-realtor-primary/5 p-4"
     >
       {linkedScan && (
         <section className="min-w-0 space-y-3" aria-label="Linked PLANIX project">
@@ -334,7 +367,32 @@ export default function IGuideSection({
           <p className="break-all text-xs text-realtor-muted">
             Tour {portalId} · Work order {order}
           </p>
-          {!fileActive && phase === "created" && (!checked || checked === "waiting") && (
+          {!fileActive && waiting && fileUpload && (
+            <div className="space-y-2">
+              <h3 className="font-semibold">Upload your scan</h3>
+              <p className="text-sm text-realtor-muted">
+                Use one method only. Already uploaded? Check the status below.
+              </p>
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-realtor-primary/5 p-1">
+                {["PLANIX app", "From Files"].map((name, index) => (
+                  <button
+                    key={name}
+                    type="button"
+                    disabled={checking}
+                    aria-pressed={fromFiles === (index === 1)}
+                    className="min-h-11 rounded-lg px-2 text-sm font-semibold aria-pressed:bg-realtor-primary aria-pressed:text-white"
+                    onClick={() => {
+                      setFromFiles(index === 1);
+                      if (!index) setPreparedFile(undefined);
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {!fileActive && waiting && !showFile && (
             <div className="space-y-2 rounded-xl border border-realtor-primary/15 bg-white p-4 text-sm text-realtor-text">
               <h3 className="font-semibold">Upload once in PLANIX</h3>
               <ol className="list-decimal space-y-2 pl-5">
@@ -355,6 +413,29 @@ export default function IGuideSection({
                 Empty jobs expire after two weeks.
               </p>
             </div>
+          )}
+          {showFile && (
+            <IGuideScan
+              initialFile={
+                created?.tour === portalId && created.order === order && phase === "created"
+                  ? preparedFile
+                  : undefined
+              }
+              checkingOrder={checking}
+              key={portalId + ":" + order + ":" + phase}
+              bookingId={bookingId}
+              tour={portalId}
+              order={order}
+              status={phase}
+              onActivity={(active, submitted) => {
+                setFileActive(active);
+                setPreparedFile(undefined);
+                if (submitted) {
+                  setSubmittedHere(true);
+                  setChecked("received");
+                }
+              }}
+            />
           )}
           <p className="text-sm text-realtor-muted">
             When iGUIDE releases the tour, we’ll import the available media into this booking. You
@@ -383,35 +464,6 @@ export default function IGuideSection({
               Sync from iGUIDE
             </button>
           )}
-          {fileUpload &&
-            (fileActive || phase !== "created" || !checked || checked === "waiting") && (
-              <details
-                open={phase !== "created"}
-                className="min-w-0 rounded-xl border border-realtor-primary/15 bg-white/70 p-3"
-              >
-                <summary className="cursor-pointer py-2 text-sm font-semibold text-realtor-text">
-                  {phase === "created" ? "Have an exported TAR file?" : "Website upload"}
-                </summary>
-                <p className="mb-3 text-xs text-realtor-muted">
-                  Only use file upload if you haven’t already sent this scan through PLANIX.
-                </p>
-                <IGuideScan
-                  key={portalId + ":" + order + ":" + phase}
-                  bookingId={bookingId}
-                  address={linkedAddress}
-                  tour={portalId}
-                  order={order}
-                  status={phase}
-                  onActivity={(active, submitted) => {
-                    setFileActive(active);
-                    if (submitted) {
-                      setSubmittedHere(true);
-                      setChecked("received");
-                    }
-                  }}
-                />
-              </details>
-            )}
         </section>
       )}
       {portalId && /^ig[A-Za-z0-9]{4,32}$/.test(portalId) && !cancelled && (
@@ -451,7 +503,7 @@ export default function IGuideSection({
                 : job && !hasLink
                   ? "An iGUIDE work order already exists. Check your Portal before changing the link."
                   : scanAddress && canCreate
-                    ? "Start here before uploading in PLANIX. Already have a tour? Choose it below."
+                    ? "Set up a job, then upload your scan. Already created one? Choose the existing iGUIDE below."
                     : portalApiConfigured
                       ? "Choose a tour or paste its link. Sync refreshes available media."
                       : "Connect iGUIDE in Settings → Integrations to create a tour."}
@@ -601,7 +653,8 @@ export default function IGuideSection({
                 </p>
               ) : savedId ? (
                 <p className="text-amber-700">
-                  Linked by tour URL. Choose the existing iGUIDE or paste its Portal ID for all available formats.
+                  Linked by tour URL. Choose the existing iGUIDE or paste its Portal ID for all
+                  available formats.
                 </p>
               ) : null}
               {job ? (

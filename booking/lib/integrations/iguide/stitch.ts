@@ -4,6 +4,7 @@ import type { AdminContext } from "@/lib/auth/require-admin";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { emptyStitchOrder, processStitch, requestStitchPermit } from "./portal-client";
+import { signStitchPart } from "./stitch-ticket";
 import { validScanSize, SCAN_PART } from "./stitch-file";
 import { stitchStore, validStitchPermit, type Transfer } from "./stitch-storage";
 
@@ -229,7 +230,7 @@ async function submit(admin: Admin, s: Scan, t: Transfer, store: ReturnType<type
 
 export async function scanOperation(admin: Admin, booking: string, body: unknown) {
   if (!scanEnabled() || !body || typeof body !== "object" || Array.isArray(body)) return changed;
-  const { op, tour, order, nonce, part, size, confirm } = body as Record<string, unknown>;
+  const { op, tour, order, nonce, part, size, confirm, digest } = body as Record<string, unknown>;
   const s = await load(admin, booking);
   if (!s || s.tour !== tour || s.order !== order) return changed;
   if (op === "start" && typeof size === "number") return begin(admin, s, size);
@@ -259,9 +260,15 @@ export async function scanOperation(admin: Admin, booking: string, body: unknown
       typeof part === "number" &&
       Number.isInteger(part) &&
       part > 0 &&
-      part <= Math.ceil(t.size / SCAN_PART)
-    )
-      return { ok: true as const, url: await store.sign(t, part) };
+      part <= Math.ceil(t.size / SCAN_PART) &&
+      typeof digest === "string" &&
+      /^[a-f0-9]{64}$/.test(digest)
+    ) {
+      const url = await store.sign(t, part);
+      const length = Math.min(SCAN_PART, t.size - (part - 1) * SCAN_PART);
+      const ticket = signStitchPart(url, length, digest, process.env.IGUIDE_STITCH_KEY_HEX!);
+      return { ok: true as const, url, ticket };
+    }
     if (op === "submit" && confirm === true) return await submit(admin, s, t, store);
     return changed;
   } finally {

@@ -16,6 +16,7 @@ import {
   type Person,
   type Setup,
 } from "@/lib/integrations/iguide/setup";
+import { checkStitchFile } from "@/lib/integrations/iguide/stitch-file";
 import { listIGuideTeam } from "./actions";
 
 const box = "min-w-0 rounded-xl border border-realtor-primary/15 bg-white p-3 sm:p-4";
@@ -68,7 +69,7 @@ function Toggle({
 }
 function Row({ name, children }: { name: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-0.5 py-2 sm:grid-cols-[9rem_1fr]">
+    <div className="grid min-w-0 grid-cols-1 gap-0.5 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
       <dt className="text-sm text-realtor-muted">{name}</dt>
       <dd className="min-w-0 whitespace-pre-wrap break-words text-sm font-semibold">{children}</dd>
     </div>
@@ -175,6 +176,7 @@ export default function IGuideSetup({
   busy,
   error,
   onCancel,
+  fileUpload,
   onSubmit,
 }: {
   setup: Setup;
@@ -182,13 +184,33 @@ export default function IGuideSetup({
   busy: boolean;
   error: string | null;
   onCancel: () => void;
-  onSubmit: (order: Order) => void;
+  fileUpload: boolean;
+  onSubmit: (order: Order, file?: File) => void;
 }) {
   const [v, setValues] = useState<FormValues>(setup.initial);
   const [edit, setEdit] = useState(!v.address.streetNumber);
   const [brand, setBrand] = useState(setup.branding === "choose" || setup.branding === "missing");
   const [more, setMore] = useState(false);
   const [review, setReview] = useState(false);
+  const [fromFiles, setFromFiles] = useState(false);
+  const [scan, setScan] = useState<File>();
+  const [checkingFile, setCheckingFile] = useState(false);
+  const fileReview = review && fileUpload && v.type !== "photos" && fromFiles;
+  async function chooseFile(next?: File) {
+    setScan(undefined);
+    setProblem("");
+    if (!next) return;
+    setCheckingFile(true);
+    try {
+      const issue = await checkStitchFile(next);
+      if (issue) setProblem(issue);
+      else setScan(next);
+    } catch {
+      setProblem("Couldn’t read the scan. Download the export to Files and select it again.");
+    } finally {
+      setCheckingFile(false);
+    }
+  }
   const [problem, setProblem] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
   function patch(p: Partial<FormValues>) {
@@ -212,6 +234,8 @@ export default function IGuideSetup({
     .filter(Boolean)
     .join(" · ");
   function step(next: boolean) {
+    setFromFiles(false);
+    setScan(undefined);
     setReview(next);
     setProblem("");
     requestAnimationFrame(() => {
@@ -231,10 +255,18 @@ export default function IGuideSetup({
       step(true);
       return;
     }
-    onSubmit({ revision: setup.revision, values: v, banner, confirmed: true });
+    if (checkingFile || (fileReview && !scan)) return;
+    // The file stays on this device. Only the serializable order goes to the create action.
+    onSubmit(
+      { revision: setup.revision, values: v, banner, confirmed: true },
+      fileReview ? scan : undefined,
+    );
   }
   return (
-    <fieldset disabled={busy} className="min-w-0 space-y-3 text-realtor-text">
+    <fieldset
+      disabled={busy || checkingFile}
+      className="m-0 w-full min-w-0 space-y-3 p-0 text-realtor-text [overflow-wrap:anywhere]"
+    >
       <div className="flex items-center justify-between gap-2">
         <h2 tabIndex={-1} ref={title} className="min-w-0 text-xl font-semibold outline-none">
           {review ? "Review iGUIDE" : "New iGUIDE"}
@@ -288,11 +320,72 @@ export default function IGuideSetup({
             {v.remember && <Row name="Remember">Save these choices for future bookings</Row>}
             <Row name="Booking sync">On · This booking</Row>
           </dl>
+          {v.type === "photos" ? (
+            <p className="mt-3 text-sm">This creates a photo gallery. No scan is needed.</p>
+          ) : (
+            <fieldset className="mt-3 w-full min-w-0 space-y-2 border-t border-realtor-primary/15 pt-3">
+              <legend className="pr-2 text-base font-semibold">Upload your scan</legend>
+              {fileUpload && (
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-realtor-primary/5 p-1">
+                  {["PLANIX app", "From Files"].map((name, index) => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={fromFiles === (index === 1)}
+                      className="min-h-11 rounded-lg px-2 text-sm font-semibold aria-pressed:bg-realtor-primary aria-pressed:text-white"
+                      onClick={() => {
+                        if ((index === 1) === fromFiles) return;
+                        setFromFiles(index === 1);
+                        setProblem("");
+                        setScan(undefined);
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {fileReview ? (
+                <>
+                  <p className="text-sm">
+                    Choose the exported Stitch .tar file for this address. It stays on your device
+                    until you tap Upload.
+                  </p>
+                  <label className="block min-w-0 text-sm font-semibold">
+                    Scan file
+                    <input
+                      type="file"
+                      accept=".tar,application/x-tar"
+                      className="mt-1 block min-h-11 w-full min-w-0 max-w-full text-xs font-normal file:mr-2 file:min-h-11 file:rounded-lg file:border-0 file:px-3"
+                      onChange={(e) => {
+                        void chooseFile(e.target.files?.[0]);
+                      }}
+                    />
+                  </label>
+                  <p role="status" className="text-sm">
+                    {checkingFile
+                      ? "Checking file…"
+                      : scan
+                        ? scan.name + " · " + (scan.size / 1048576).toFixed(1) + " MB"
+                        : ""}
+                  </p>
+                  <p className={hint}>
+                    Next, create the job and upload your file. You’ll confirm processing separately.
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm leading-relaxed">
+                  Create the job here, then open{" "}
+                  <strong>PLANIX → Projects → ⋯ → Publish to Portal</strong>. Choose{" "}
+                  <strong>Existing</strong> and match the address and unit. This button only creates
+                  the job.
+                </p>
+              )}
+            </fieldset>
+          )}
           <p className="mt-3 text-sm text-realtor-muted">
-            {v.type === "photos"
-              ? "This creates a photo gallery without a scan."
-              : "After creation, choose this existing job in PLANIX."}{" "}
-            iGUIDE fees may apply.
+            iGUIDE fees may apply. If this job already exists, go back and choose the existing
+            iGUIDE.
           </p>
         </div>
       ) : (
@@ -611,8 +704,21 @@ export default function IGuideSetup({
           {problem || error}
         </p>
       )}
-      <button type="button" className={action} disabled={busy} onClick={proceed}>
-        {busy ? "Creating…" : review ? "Create iGUIDE" : "Review iGUIDE"}
+      <button
+        type="button"
+        className={action}
+        disabled={busy || checkingFile || (fileReview && !scan)}
+        onClick={proceed}
+      >
+        {busy
+          ? "Creating…"
+          : !review
+            ? "Review iGUIDE"
+            : v.type === "photos"
+              ? "Create iGUIDE gallery"
+              : fileReview
+                ? "Create iGUIDE & continue to upload"
+                : "Create iGUIDE for PLANIX"}
       </button>
     </fieldset>
   );

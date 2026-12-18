@@ -9,6 +9,7 @@ import { loadSource } from "./helpers/source-module.mjs";
 
 const lib = "lib/integrations/iguide/";
 const file = loadSource(lib + "stitch-file.ts", {}, { TextDecoder });
+const tickets = loadSource(lib + "stitch-ticket.ts", { "node:crypto": crypto });
 const storage = loadSource(
   lib + "stitch-storage.ts",
   {
@@ -254,6 +255,7 @@ function setup(linked = true) {
     "./portal-client": portal,
     "./stitch-storage": { ...storage, stitchStore: () => store },
     "./stitch-file": file,
+    "./stitch-ticket": tickets,
     "node:crypto": crypto,
   };
   const globals = { crypto, process: { env }, Response, Request };
@@ -418,8 +420,12 @@ test("staged upload is private, only original operator can sign, submit requires
   assert.equal((await f.post("recover")).status, 409);
   f.admin = actor;
   assert.equal((await f.post("recover")).nonce, nonce);
-  assert.equal((await f.post("sign", { nonce, part: 3 })).status, 409);
-  assert.equal((await f.post("sign", { nonce, part: 2 })).status, 200);
+  const digest = "ab".repeat(32);
+  assert.equal((await f.post("sign", { nonce, part: 3, digest })).status, 409);
+  assert.equal((await f.post("sign", { nonce, part: 2 })).status, 409);
+  const last = await f.post("sign", { nonce, part: 2, digest });
+  assert.equal(last.status, 200);
+  assert.match(last.ticket, /^v1\.\d{13}\.1536\./);
   const submit = () => f.post("submit", { nonce, confirm: true });
   assert.equal((await f.post("submit", { nonce })).status, 409);
   f.ready = false;
