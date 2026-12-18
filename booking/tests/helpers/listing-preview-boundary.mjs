@@ -8,7 +8,7 @@ const previous = "0a0341e12af7560d38d237fa759204452b9e4a3e";
 const hashes = JSON.parse(readFileSync(new URL("./listing-preview-ui.json", import.meta.url), "utf8"));
 const studioChanges = {
   "components/media/IGuideStaging.tsx": "35e28ad5a7d875c9536d4f397192a638cfb0a1699581c56a5310f4c83438f1bb",
-  "components/media/PhotoStudio.tsx": "6a3933af730142ab02979ba3888bf397b67f84d239965b48ed4d6f81600b73a5"
+  "components/media/PhotoStudio.tsx": "6afed155ab49ad0b5e829cecbf1f031a80633cf3922c227b2893afb5d6792e56"
 };
 export const previewComponents = [...new Set([...Object.keys(hashes), ...Object.keys(studioChanges)])];
 
