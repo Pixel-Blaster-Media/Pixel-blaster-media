@@ -7,7 +7,7 @@ export { PHOTO_STUDIO_STYLES } from "./options";
 export const PHOTO_STUDIO_UPLOAD_BYTES = 3_000_000;
 export const PHOTO_STUDIO_SOURCE_BYTES = 32 * 1024 * 1024;
 export const PHOTO_STUDIO_MAX_PIXELS = 48_000_000;
-export const PHOTO_STUDIO_MODEL = "gpt-image-2.6-flare";
+export { PHOTO_STUDIO_MODEL } from "./model";
 export type PhotoStudioMode = "declutter" | "stage" | "twilight" | "custom";
 export type PhotoStudioSource =
   | { bookingId: string; imageId: string }

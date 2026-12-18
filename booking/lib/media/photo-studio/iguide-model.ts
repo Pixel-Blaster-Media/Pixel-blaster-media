@@ -1,6 +1,7 @@
-// Bind the photographer's consent and the server request to the same OpenAI model.
-export const IGUIDE_IMAGE_MODEL = "gpt-image-2.6-flare";
-export const IGUIDE_IMAGE_PROVIDER = "OpenAI (GPT Image 2.6 Flare)";
+export {
+  PHOTO_STUDIO_MODEL as IGUIDE_IMAGE_MODEL,
+  PHOTO_STUDIO_PROVIDER as IGUIDE_IMAGE_PROVIDER,
+} from "./model.ts";
 
 // GPT Image takes multiples of 16. Keep the frame within the reviewer's 1%
 // tolerance, without asking for a crop or unbounded auto resolution.

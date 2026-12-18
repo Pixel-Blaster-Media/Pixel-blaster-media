@@ -1,13 +1,13 @@
 import "server-only";
-import { IGUIDE_IMAGE_MODEL } from "./iguide-model";
-import { boundedPhotoBytes, PHOTO_STUDIO_MODEL } from "./core";
+import { PHOTO_STUDIO_MODEL, PHOTO_STUDIO_QUALITY } from "./model";
+import { boundedPhotoBytes } from "./core";
 
 export async function editListingStudioPhoto(key: string, jpeg: Buffer, prompt: string, reference: Buffer | undefined, projectId: string) {
   if (!/^proj_[A-Za-z0-9]{10,64}$/.test(projectId)) throw new Error("studio_provider_project");
   const form = new FormData();
   form.set("model", PHOTO_STUDIO_MODEL);
   form.set("prompt", prompt);
-  form.set("quality", "medium");
+  form.set("quality", PHOTO_STUDIO_QUALITY);
   form.set("size", "auto");
   form.set("output_format", "jpeg");
   form.set("image[]", new Blob([new Uint8Array(jpeg)], {type: "image/jpeg"}), "property.jpg");
@@ -23,7 +23,7 @@ export async function editListingStudioPhoto(key: string, jpeg: Buffer, prompt: 
 // image. A valid key alone cannot prove remaining credit or permission to edit.
 export async function canAccessIGuideModel(key: string) {
   try {
-    const response = await fetch("https://api.openai.com/v1/models/" + IGUIDE_IMAGE_MODEL, {
+    const response = await fetch("https://api.openai.com/v1/models/" + PHOTO_STUDIO_MODEL, {
       method: "GET", headers: { Authorization: "Bearer " + key },
       redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
     });
@@ -32,7 +32,7 @@ export async function canAccessIGuideModel(key: string) {
       return false;
     }
     const model = JSON.parse((await boundedPhotoBytes(response, 65536)).toString("utf8"));
-    return model?.id === IGUIDE_IMAGE_MODEL;
+    return model?.id === PHOTO_STUDIO_MODEL;
   } catch {
     return false;
   }
@@ -41,9 +41,9 @@ export async function canAccessIGuideModel(key: string) {
 // One bounded image edit, no alternate provider or automatic retry.
 export async function editIGuidePhoto(key: string, jpeg: Buffer, prompt: string, size: string, safetyId: string) {
   const form = new FormData();
-  form.set("model", IGUIDE_IMAGE_MODEL);
+  form.set("model", PHOTO_STUDIO_MODEL);
   form.set("prompt", prompt);
-  form.set("quality", "medium");
+  form.set("quality", PHOTO_STUDIO_QUALITY);
   form.set("size", size);
   form.set("output_format", "jpeg");
   form.set("safety_identifier", safetyId);

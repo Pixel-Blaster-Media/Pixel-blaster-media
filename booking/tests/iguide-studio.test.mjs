@@ -52,7 +52,13 @@ const driver = {
  }`,
 };
 const app = await build({
-  entryPoints: ["./app/api/bookings/[bookingId]/iguide-staging/route.ts"],
+  stdin: {
+    contents: `
+      export { GET, POST } from "./app/api/bookings/[bookingId]/iguide-staging/route.ts";
+      export { editListingStudioPhoto } from "./lib/media/photo-studio/provider.ts";
+    `,
+    resolveDir: process.cwd(),
+  },
   platform: "node",
   format: "cjs",
   bundle: true,
@@ -202,7 +208,7 @@ function setup(used = 0) {
     async (url, init) => {
       if (init.method === "GET") {
         f.modelChecks.push([url, init]);
-        return f.probeFailure?.() ?? Response.json({ id: "gpt-image-2.6-flare" });
+        return f.probeFailure?.() ?? Response.json({ id: "gpt-image-2.6-sunburst" });
       }
       f.edits.push([url, init]);
       f.onRender?.();
@@ -212,8 +218,9 @@ function setup(used = 0) {
     },
     f,
   );
+  f.editListing = routes.exports.editListingStudioPhoto;
   f.get = (suffix = "") => routes.exports.GET(new Request(base + suffix), params);
-  f.post = (value = payload, key = uid(), site = origin, consent = "gpt-image-2.6-flare") =>
+  f.post = (value = payload, key = uid(), site = origin, consent = "gpt-image-2.6-sunburst") =>
     routes.exports.POST(
       new Request(base, {
         method: "POST",
@@ -229,6 +236,19 @@ function setup(used = 0) {
     );
   return f;
 }
+
+test("standard and matching-angle studio edits use the same high-quality Sunburst model", async () => {
+  const f = setup();
+  for (const reference of [undefined, image]) {
+    await f.editListing("test-key", image, "Sample room", reference, "proj_testproject123");
+    const [url, { body }] = f.edits.at(-1);
+    assert.equal(url, "https://api.openai.com/v1/images/edits");
+    assert.equal(body.get("model"), "gpt-image-2.6-sunburst");
+    assert.equal(body.get("quality"), "high");
+    assert.equal(body.getAll("image[]").length, reference ? 2 : 1);
+  }
+  assert.equal(f.edits.length, 2);
+});
 
 test("only visible approved photos, one sanitized JPEG, a reviewed local download and the shared balance", async () => {
   const f = setup(2);
@@ -252,14 +272,14 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
   assert.equal(url, "https://api.openai.com/v1/images/edits");
   assert.equal(f.modelChecks.length, 1);
   const [[endpoint, check]] = f.modelChecks;
-  assert.equal(endpoint, "https://api.openai.com/v1/models/gpt-image-2.6-flare");
+  assert.equal(endpoint, "https://api.openai.com/v1/models/gpt-image-2.6-sunburst");
   assert.equal(check.redirect, "error");
   assert.equal(check.body, undefined);
   assert.equal(check.headers.Authorization, headers.Authorization);
   assert.equal(headers.Authorization, "Bearer " + f.env.OPENAI_API_KEY);
   assert.equal(redirect, "error");
   assert.equal(cache, "no-store");
-  assert.equal(body.get("model"), "gpt-image-2.6-flare");
+  assert.equal(body.get("model"), "gpt-image-2.6-sunburst");
   assert.deepEqual([...body.keys()].sort(), [
     "image",
     "model",
@@ -270,7 +290,7 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
     "safety_identifier",
     "size",
   ]);
-  assert.equal(body.get("quality"), "medium");
+  assert.equal(body.get("quality"), "high");
   assert.equal(body.get("output_format"), "jpeg");
   assert.match(body.get("safety_identifier"), /^[a-f0-9]{64}$/);
   const [w, h] = body.get("size").split("x").map(Number);
@@ -292,6 +312,10 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
     instruction: "",
   });
   assert.equal(dec.headers.get("x-photo-disclosure"), "AI edited");
+  assert.equal(f.edits.length, 2);
+  const declutter = f.edits[1][1].body;
+  assert.equal(declutter.get("model"), "gpt-image-2.6-sunburst");
+  assert.equal(declutter.get("quality"), "high");
 });
 
 test("production trial is closed to unrelated, stale, hidden or unapproved deliveries and identities", async () => {
@@ -362,6 +386,7 @@ test("older editors and mismatched provider consent cannot start a render", asyn
   const f = setup();
   for (const value of [
     "",
+    "gpt-image-2.6-flare",
     "spacexai/grok-imagine-image",
     "openai/gpt-image-2",
     "unknown-provider",
@@ -370,7 +395,7 @@ test("older editors and mismatched provider consent cannot start a render", asyn
     assert.equal(r.status, 409);
     assert.match((await r.json()).error, /No credit was used/);
   }
-  assert.equal(f.quota.size + f.downloads.length + f.edits.length, 0);
+  assert.equal(f.modelChecks.length + f.quota.size + f.downloads.length + f.edits.length, 0);
 });
 
 test("a valid trial for a different company cannot use the default studio’s API key", async () => {
@@ -385,6 +410,7 @@ test("a valid trial for a different company cannot use the default studio’s AP
 });
 test("an inaccessible OpenAI model never spends a slot or switches providers", async () => {
   for (const fail of [
+    () => Response.json({ id: "gpt-image-2.6-flare" }),
     () => Response.json({ id: "wrong" }),
     () => new Response("private error", { status: 403 }),
     () => {
