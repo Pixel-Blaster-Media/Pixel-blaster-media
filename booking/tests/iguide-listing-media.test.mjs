@@ -150,6 +150,14 @@ function harness() {
     "./client": client,
     "./portal-client": {
       hasPortalCredentials: async () => fixture.credentials,
+      getPublishedGallery: async (id, view, scope) => {
+        assert.equal(id, portal);
+        assert.equal(view, alias);
+        assert.equal(scope.organizationId, org);
+        fixture.galleryReads = (fixture.galleryReads ?? 0) + 1;
+        fixture.duringGalleryRead?.();
+        return fixture.gallery ?? [];
+      },
       getPublishedAlias: async (id, scope) => {
         assert.equal(scope.organizationId, org);
         assert.equal(id, portal);
@@ -516,7 +524,7 @@ test("failed or ambiguous views, cancellations and changed links cannot save sta
   }
 });
 
-test("Portal success with viewer access denied stays a preview until all 78 photos can sync", async () => {
+test("a denied viewer feed and unavailable Portal gallery keep the cover until RESO recovers", async () => {
   const h = harness();
   h.fixture.assets = rich;
   h.fixture.deniedStatus = 403;
@@ -544,4 +552,51 @@ test("Portal success with viewer access denied stays a preview until all 78 phot
   h.fixture.payload = { StreetNumber: "123", Media: [] };
   assert.match((await h.resync()).guidance, /no individual photos/);
   assert.equal(h.model().photos.length, 78);
+});
+
+test("a denied photo feed recovers from the published Portal gallery on sync and release", async () => {
+  const h = harness();
+  h.fixture.assets = rich;
+  h.fixture.deniedStatus = 403;
+  h.fixture.media = null;
+  await h.resync();
+  assert.equal(h.model().previewOnly, true);
+  const gallery = Array.from({ length: 75 }, (_, i) => base + "f/" + String(75 - i).padStart(12, "0") + ".jpg");
+  h.fixture.gallery = gallery;
+  for (const refresh of [h.resync, h.release, h.resync]) {
+    const saved = await refresh();
+    assert.equal(saved.ok, true);
+    assert.equal(saved.guidance, undefined);
+    assert.equal(h.model().previewOnly, false);
+    assert.deepEqual(h.model().photos.map((p) => p.url), gallery);
+    assert.equal(h.model().floors.feet.length, 2);
+    assert.equal(h.model().floors.metres.length, 1);
+    assert.equal(h.links().filter((x) => x.category === "photos").length, 2);
+    assert.equal(h.rows.filter((r) => r.type === "photo_gallery").length, 1);
+  }
+  assert.equal(h.fixture.galleryReads, 4);
+  h.fixture.gallery = [];
+  assert.match((await h.resync()).guidance, /denied access/);
+  assert.deepEqual(h.model().photos.map((p) => p.url), gallery);
+});
+
+test("Portal gallery recovery respects RESO selections and rechecks the booking after fetching", async () => {
+  const h = harness();
+  h.fixture.assets = rich;
+  h.fixture.gallery = [base + "f/000000000001.jpg"];
+  h.fixture.payload = { StreetNumber: "123", Media: [] };
+  await h.resync();
+  assert.equal(h.model().previewOnly, true);
+  h.fixture.payload = { Media: [{ MediaCategory: "Photo", MediaURL: base + "f/selected.jpg" }] };
+  await h.resync();
+  assert.equal(h.fixture.galleryReads, undefined);
+  assert.equal(h.model().photos[0].label, "selected.jpg");
+  h.fixture.payload = null;
+  h.fixture.media = null;
+  h.fixture.deniedStatus = 403;
+  h.fixture.duringGalleryRead = () => { h.booking.iguide_portal_id = "igREPLACED"; };
+  assert.equal((await h.resync()).ok, false);
+  assert.equal(h.fixture.galleryReads, 1);
+  assert.equal(h.model().photos.length, 0);
+  assert.equal(h.rows.find((r) => r.type === "photo_gallery").metadata.image_urls[0], base + "f/selected.jpg");
 });

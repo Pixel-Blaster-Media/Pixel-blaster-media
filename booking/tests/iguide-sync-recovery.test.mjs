@@ -33,9 +33,15 @@ function portalClient(response) {
       async fetch(url, init) {
         assert.equal(init.redirect, "error");
         assert.equal(init.headers["Accept-Encoding"], "identity");
-        assert.equal(init.headers["X-Plntr-App-Token"], "app_token_fixture");
-        assert.equal(init.headers["X-Plntr-App-Id"], "app_id_fixture");
-        return response(url);
+        if (new URL(url).origin === "https://manage.youriguide.com") {
+          assert.equal(init.headers["X-Plntr-App-Token"], "app_token_fixture");
+          assert.equal(init.headers["X-Plntr-App-Id"], "app_id_fixture");
+        } else {
+          assert.equal(new URL(url).origin, "https://youriguide.com");
+          assert.equal(init.credentials, "omit");
+          assert.ok(!Object.keys(init.headers).some((k) => /plntr|token|cookie|auth/i.test(k)));
+        }
+        return response(url, init);
       },
     },
   );
@@ -115,6 +121,70 @@ test("only the matching Portal record may provide the missing published alias", 
     });
     assert.equal(await client.getPublishedAlias(portalId, scope), expected);
   }
+});
+
+test("only the live, public default view's ordered photos can be used for Portal recovery", async () => {
+  const alias = "sample_home";
+  const api = "https://manage.youriguide.com/api/v1/";
+  const root = "https://youriguide.com/" + alias + "/";
+  const selected = { id: "vFIXTURE", isDefault: true, expiresAt: "2099-01-02T00:00:00Z" };
+  const a = { name: "2MPC9G66HF1G.jpg" }, b = { name: "2MPCAI3U37ZH.jpg" };
+  const upload = { name: "UNLISTED1234.jpg" };
+  const job = { id: portalId, alias, views: [selected], images: [a, b, upload] };
+  const published = { ...selected, iguide: { id: portalId, alias }, images: [b, a, b] };
+  const requests = [];
+  let tour = job, view = published, state = "ready", mime = "image/jpeg";
+  const client = portalClient((url, init) => {
+    requests.push([init.method ?? "GET", url]);
+    if (url === api + "iguides/" + portalId) return Response.json(tour);
+    if (url === api + "views/" + selected.id) return Response.json(view);
+    if (url === root + "data/status") return Response.json({ status: state });
+    if (init.method === "HEAD") return new Response(null, { headers: { "Content-Type": mime } });
+    throw new Error("unexpected fetch");
+  });
+  const read = () => client.getPublishedGallery(portalId, alias, scope);
+  assert.deepEqual([...(await read())], [root + "f/" + b.name, root + "f/" + a.name]);
+  assert.deepEqual(requests, [
+    ["GET", api + "iguides/" + portalId],
+    ["GET", api + "views/" + selected.id],
+    ["GET", root + "data/status"],
+    ["HEAD", root + "f/" + b.name],
+    ["HEAD", root + "f/" + a.name],
+  ]);
+  requests.length = 0;
+  for (const change of [
+    { id: "igUNRELATED" }, { alias: "another_home" }, { views: [] },
+    { views: [selected, selected] }, { views: [{ ...selected, isLocked: true }] },
+    { views: [{ ...selected, id: "v1234/../other" }] }, { images: [a] },
+  ]) {
+    tour = { ...job, ...change };
+    assert.equal((await read()).length, 0);
+  }
+  tour = job;
+  for (const change of [
+    { isDefault: false }, { id: "vOTHER" }, { isLocked: true }, { isProtected: true },
+    { viewers: ["restricted"] }, { expiresAt: "2001-01-01" }, { expiresAt: "invalid" },
+    { iguide: { id: "igOTHER", alias } }, { iguide: { id: portalId, alias: "other" } },
+    { images: null }, { images: [] }, { images: [a, { name: "UNKNOWN12345.jpg" }] },
+  ]) {
+    view = { ...published, ...change };
+    assert.equal((await read()).length, 0);
+  }
+  for (const name of ["../photo.jpg", "a.jpg?token=secret", "https://example.org/1.jpg", "embed_preview.jpg"]) {
+    const images = [a, { name }];
+    tour = { ...job, images };
+    view = { ...published, images };
+    assert.equal((await read()).length, 0);
+  }
+  assert.ok(requests.every(([, url]) => url.startsWith(api)));
+  tour = job;
+  view = published;
+  state = "locked";
+  assert.equal((await read()).length, 0);
+  assert.ok(requests.every(([method]) => method === "GET"));
+  state = "ready";
+  mime = "text/html";
+  assert.equal((await read()).length, 0);
 });
 
 test("the admin sidebar opens a studio-scoped shoot directory with event review disabled", async () => {
