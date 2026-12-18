@@ -46,7 +46,7 @@ const common = `import React from 'react';
 export const AppRouterContext=React.createContext(null);
 export const revalidatePath=()=>{throw Error('No cache changes in workspace fixture')};
 export const notFound=()=>{throw Error('Fixture booking not found')};
-export default function Link({children,href,...props}){return <a href={href} {...props}>{children}</a>}
+export default function Link({children,href,prefetch,...props}){return <a href={href} {...props}>{children}</a>}
 export const usePathname=()=>window.fixture.pathname;
 export const useRouter=()=>({refresh(){window.fixture.refreshes++},push(href){location.href=href},replace(href){location.href=href}});
 export const useSearchParams=()=>new URLSearchParams(location.search);
@@ -92,8 +92,20 @@ function plugin(server = false) { return { name: 'isolated-providers', setup(b) 
 await build({ stdin: { contents: `import React from 'react';import{renderToPipeableStream}from'react-dom/server';import{PassThrough}from'node:stream';import Today from './app/admin/today/page';import Jobs from './app/admin/bookings/page';import Detail from './app/admin/bookings/[id]/page';import CalendarPage from './app/admin/calendar/page';
 export async function render(view,params){const tree=view==='calendar'?await CalendarPage({searchParams:Promise.resolve(params)}):view==='today'?await Today():view==='booking'?await Detail({params:Promise.resolve({id:'sample-1'}),searchParams:Promise.resolve({tab:'details'})}):await Jobs({searchParams:Promise.resolve(params)});return await new Promise((resolve,reject)=>{const out=new PassThrough();let html='';out.on('data',chunk=>html+=chunk);out.on('end',()=>resolve(html));const stream=renderToPipeableStream(tree,{onAllReady(){stream.pipe(out)},onError:reject});});}`, resolveDir: root, loader: 'tsx' }, platform: 'node', format: 'cjs', bundle: true, outfile: temp + '/server.cjs', jsx: 'automatic', tsconfig: root + '/tsconfig.json', plugins: [plugin(true)], logLevel: 'warning' });
 const render = require(temp + '/server.cjs').render;
-const browserBundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import Shell from './app/admin/AdminWorkspace';import Edit from './app/admin/bookings/[id]/EditBookingForm';import Calendar from './app/admin/calendar/CalendarWeekView';
-const f=window.fixture;function activateStream(root){for(const old of root.querySelectorAll('script')){const script=document.createElement('script');script.textContent=old.textContent;old.replaceWith(script)}}function Markup(){const ref=React.useRef(null);React.useLayoutEffect(()=>activateStream(ref.current),[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>}function Booking(){const ref=React.useRef(null);React.useEffect(()=>{activateStream(ref.current);const root=createRoot(ref.current.querySelector('[data-editor-island]'));root.render(<Edit bookingId='sample-1' initial={f.initial} catalogItems={f.catalog}/>);return()=>root.unmount()},[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>;}function CalendarScreen(){const ref=React.useRef(null);React.useEffect(()=>{const root=createRoot(ref.current.querySelector('[data-calendar-island]'));root.render(<Calendar days={f.week.days} items={f.week.items} catalogItems={f.catalog} navigation={{previousHref:'/admin/calendar?week=2026-09-27',todayHref:'/admin/calendar',nextHref:'/admin/calendar?week=2026-10-11',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<p className='p-4'>Sample calendar · fictional data</p>}/>);return()=>root.unmount()},[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>;}const child=f.view==='booking'?<Booking/>:f.view==='calendar'?<CalendarScreen/>:<Markup/>;
+const browserBundle = await build({ stdin: { contents: `import React from 'react';import{createRoot}from'react-dom/client';import Shell from './app/admin/AdminWorkspace';
+import Profile from './app/admin/realtors/RealtorProfileCard';
+import {parseRealtorAIMemory} from './lib/realtors/memory';
+function ClientCard(){
+  return <div className="studio-index studio-directory"><Profile realtor={{
+    id:'sample-owner',full_name:'Avery Taylor',email:'avery@example.invalid',phone:'905-555-0100',
+    brokerage:'Sample brokerage',alternate_phones:['289-555-0111'],internal_notes:'Fictional reminder',
+    delivery_cc_emails:['team@example.invalid'],ai_memory:parseRealtorAIMemory({}),
+    website_url:'https://agent.example.invalid/',bookingCount:1,activeBookingCount:1,deliveredBookingCount:0,
+    latestBooking:{id:'sample-1',address:'18 Willow Lane',status:'Confirmed',scheduled_at:'2026-10-07T13:00:00Z'}
+  }}/></div>
+}
+import Edit from './app/admin/bookings/[id]/EditBookingForm';import Calendar from './app/admin/calendar/CalendarWeekView';
+const f=window.fixture;function activateStream(root){for(const old of root.querySelectorAll('script')){const script=document.createElement('script');script.textContent=old.textContent;old.replaceWith(script)}}function Markup(){const ref=React.useRef(null);React.useLayoutEffect(()=>activateStream(ref.current),[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>}function Booking(){const ref=React.useRef(null);React.useEffect(()=>{activateStream(ref.current);const root=createRoot(ref.current.querySelector('[data-editor-island]'));root.render(<Edit bookingId='sample-1' initial={f.initial} catalogItems={f.catalog}/>);return()=>root.unmount()},[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>;}function CalendarScreen(){const ref=React.useRef(null);React.useEffect(()=>{const root=createRoot(ref.current.querySelector('[data-calendar-island]'));root.render(<Calendar days={f.week.days} items={f.week.items} catalogItems={f.catalog} navigation={{previousHref:'/admin/calendar?week=2026-09-27',todayHref:'/admin/calendar',nextHref:'/admin/calendar?week=2026-10-11',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<p className='p-4'>Sample calendar · fictional data</p>}/>);return()=>root.unmount()},[]);return <div ref={ref} dangerouslySetInnerHTML={{__html:f.markup}}/>;}const child=f.view==='realtors'?<ClientCard/>:f.view==='booking'?<Booking/>:f.view==='calendar'?<CalendarScreen/>:<Markup/>;
 createRoot(document.getElementById('root')).render(<div className='pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop' data-pixel-default-palette='true'><Shell name='Pixel Blaster Media' logoUrl={f.logoUrl} signOutAction={async()=>{throw Error('No real sign-out')}}>{child}</Shell></div>);`, resolveDir: root, loader: 'tsx' }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: root + '/tsconfig.json', plugins: [plugin()], define: { 'process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY': 'undefined' }, logLevel: 'warning' });
 const requests = [];
 const weekFailures = new Set();
@@ -109,7 +121,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify(weekFixture(week)));return;
     }
     if (url.pathname === '/fixture.js') { res.setHeader('Content-Type','text/javascript');res.end(browserBundle.outputFiles[0].text);return; }
-    const view = url.pathname.includes('/calendar') ? 'calendar' : url.pathname.includes('/bookings/sample') ? 'booking' : url.pathname.includes('/bookings') ? 'jobs' : 'today';
+    const view = url.pathname === '/admin/realtors' ? 'realtors' : url.pathname.includes('/calendar') ? 'calendar' : url.pathname.includes('/bookings/sample') ? 'booking' : url.pathname.includes('/bookings') ? 'jobs' : 'today';
     const fixture = { logoUrl, view, pathname: url.pathname, initial, catalog, week: weekFixture('2026-10-04'), actions: [], refreshes: 0, saveMode: 'success', markup: ['today','jobs','booking','calendar'].includes(view) ? await render(view, Object.fromEntries(url.searchParams)) : '' };
     if (view==='today') fs.writeFileSync(temp+'/today.html',fixture.markup);
     res.setHeader('Content-Type','text/html');res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio Workspace · implementation review</title><style>${css}</style></head><body><div style="padding:8px 18px;background:#edf3f1;color:#28545a;font:12px system-ui;text-align:right">ACTUAL COMPONENTS · FICTIONAL DATA · LOCAL REVIEW</div><div id="root"></div><script>window.fixture=${JSON.stringify(fixture).replaceAll('<','\\u003c')}</script><script src="/fixture.js"></script></body></html>`);
@@ -118,7 +130,7 @@ const server = http.createServer(async (req, res) => {
 await new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
 if (process.argv.includes('--serve')) { console.log(`Implementation fixture: ${baseURL}/admin/today`); }
 else {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.STUDIO_REVIEW_CHROMIUM });
   const context = await browser.newContext();
   const errors = [], external = [];
   await context.route('**/*', route => { if(new URL(route.request().url()).hostname !== '127.0.0.1'){external.push(route.request().url());return route.abort()}return route.continue(); });
@@ -245,6 +257,12 @@ else {
     await page.locator('#studio-search').fill('Willow'); await page.getByRole('button',{name:'Search bookings',exact:true}).click();
     await expect(page.locator('.studio-booking-row')).toHaveCount(1);
     checks.push('booking search');
+    await page.locator('.studio-views').getByText('Agenda').click();
+    await expect(page.locator('.studio-views [aria-current]')).toHaveText('Agenda');
+    await expect(page.locator('.studio-sidebar a[href="/admin/iguide"]')).toHaveCount(0);
+    await page.locator('.studio-views').getByText('Recent').click();
+    await expect(page.locator('.studio-views [aria-current]')).toHaveText('Recent');
+    checks.push('recent and agenda links, with no standalone iGUIDE in studio tools');
     // Touch gestures are native scrolling, with no drag/save side effects.
     const touch = await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
     await touch.route('**/*',route=>new URL(route.request().url()).hostname==='127.0.0.1'?route.continue():route.abort());
@@ -264,6 +282,38 @@ else {
     await mobile.keyboard.press('Escape');await expect(mobile.locator('.studio-more')).not.toHaveAttribute('open','');
     await expect(mobile.locator('.studio-more summary')).toBeFocused();
     checks.push('touch week scrolling without mutation; mobile More and Escape focus');
+    await expect(mobile.locator('.studio-more-menu a[href="/admin/iguide"]')).toHaveCount(0);
+    await mobile.locator('.studio-bottom-nav').getByText('Realtors').click();
+    const card = mobile.locator('.studio-client');
+    await card.locator('.client-toggle').click();
+    await expect(card.getByRole('link',{name:/Willow Lane/})).toHaveAttribute('href','/admin/bookings/sample-1');
+    await expect(card.getByRole('button',{name:'Remove agent'})).toHaveCount(0);
+    await card.getByText('Contact details').click();
+    await card.locator('[name="full_name"]').fill('Avery West');
+    await card.locator('.client-section>summary').filter({hasText:'Delivery emails'}).click();
+    await card.locator('[name="delivery_cc_emails"]').fill('second@example.invalid');
+    await card.locator('.client-toggle').click();
+    await card.locator('.client-toggle').click();
+    await card.getByText('Contact details').click();
+    await expect(card.locator('[name="full_name"]')).toHaveValue('Avery West');
+    await mobile.evaluate(()=>window.fixture.saveMode='reject');
+    await card.getByRole('button',{name:'Save profile'}).click();
+    await expect(card.getByRole('alert')).toBeVisible();
+    await expect(card.locator('[name="full_name"]')).toHaveValue('Avery West');
+    await mobile.evaluate(()=>window.fixture.saveMode='success');
+    await card.getByRole('button',{name:'Save profile'}).click();
+    await expect(card.getByRole('status')).toHaveText('Profile saved.');
+    const edits = await mobile.evaluate(()=>window.fixture.actions.map(([data])=>data));
+    assert.equal(edits.length,2);
+    for(const edit of edits) {
+      assert.equal(edit.full_name,'Avery West');
+      assert.equal(edit.delivery_cc_emails,'second@example.invalid');
+      assert.equal(edit.website_url,'https://agent.example.invalid/');
+      assert.equal(edit.internal_notes,'Fictional reminder');
+      assert.equal(Object.keys(edit).filter(k=>k.startsWith('memory_')).length,9);
+    }
+    assert.equal(await mobile.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    checks.push('mobile realtor groups preserve private and hidden values across close, failed save and retry');
     await touch.close();
     fs.writeFileSync(path.join(output,'browser-results.json'),JSON.stringify({screens,checks,accessibility,requests,errors,external},null,2));
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

@@ -43,7 +43,7 @@ test("top-level admin pages share one compact flat heading system", () => {
 test("Jobs uses one Job Board identity without a redundant elevated title card", () => {
   assert.match(jobsSource, /eyebrow="Work queue"/);
   assert.match(jobsSource, /title="Bookings"/);
-  assert.match(jobsSource, /active job.*shown/s);
+  assert.match(jobsSource, /filter === "active".*booking.*shown/s);
   assert.match(jobsSource, /href="\/admin\/calendar"/);
   assert.match(jobsSource, /id="booking-search"/);
   assert.match(jobsSource, /FILTERS\.map/);
@@ -62,9 +62,9 @@ test("Realtors keeps its count and search beside a compact page identity", () =>
 
 test("Today keeps its date and count alongside the approved Studio heading", () => {
   assert.match(todaySource, /eyebrow=\{formatFullDate\(start\)\}/);
-  assert.match(todaySource, /title="A clear view of your day\."/);
-  assert.match(todaySource, /meta=\{`\$\{\(bookings \?\? \[\]\)\.length\} shoot/);
-  assert.match(todaySource, /<DailyAIBriefPanel actions=\{actionButtons\}/);
+  assert.match(todaySource, /title="Today"/);
+  assert.match(todaySource, /meta=\{`\$\{shoots\.length\} shoot/);
+  assert.match(todaySource, /<DailyAIBriefPanel \/>/);
   assert.match(todaySource, /href="\/admin\/calendar"/);
 });
 

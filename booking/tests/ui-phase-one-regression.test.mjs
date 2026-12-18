@@ -98,8 +98,9 @@ test("confirmation presents the booking summary before optional recommendations"
 });
 
 // tests/postgres/tenant-search-order.sql checks the actual active queue and pagination.
-test("bookings use the active search by default and flag unscheduled work", () => {
-  assert.match(bookingsSource, /FILTERS\.find[\s\S]*?\?\?\s*"active"/);
+test("bookings offer recent and agenda views with active and unscheduled work accessible", () => {
+  assert.match(bookingsSource, /"agenda"\s*:\s*"recent"/);
+  assert.match(bookingsSource, /filter=active/);
   assert.match(bookingsSource, /p_filter: filter/);
   assert.match(bookingsSource, /rpc\("admin_booking_search", args/);
   assert.match(bookingsSource, /Needs scheduling/);
@@ -110,6 +111,8 @@ test("bookings use the active search by default and flag unscheduled work", () =
 test("mobile avatar menu contains secondary tools rather than duplicated primary tabs", () => {
   assert.match(layoutSource, /mobileNavigationForUser/);
   assert.match(layoutSource, /\/admin\/inbox/);
-  assert.match(layoutSource, /\/admin\/iguide/);
+  assert.doesNotMatch(layoutSource, /\/admin\/iguide/);
+  assert.doesNotMatch(workspaceSource, /href="\/admin\/iguide"/);
+  assert.match(workspaceSource, /href="\/admin\/settings"/);
   assert.match(layoutSource, /items=\{mobileNav\}/);
 });

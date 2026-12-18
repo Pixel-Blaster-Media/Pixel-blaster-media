@@ -214,7 +214,6 @@ function mobileNavigationForUser(
   if (user?.role !== "admin") return defaultNavigation;
   return [
     { href: "/admin/inbox", label: "Inbox" },
-    { href: "/admin/iguide", label: "iGUIDE" },
     { href: "/admin/settings", label: "Settings" },
   ];
 }

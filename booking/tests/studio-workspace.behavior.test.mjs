@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import * as jsx from 'react/jsx-runtime';
-import { renderToPipeableStream } from 'react-dom/server';
+import { renderToPipeableStream, renderToStaticMarkup } from 'react-dom/server';
 import { PassThrough } from 'node:stream';
 import { createRequire } from 'node:module';
 import { loadSource, resultQuery } from './helpers/source-module.mjs';
@@ -16,7 +16,7 @@ const pure = name => name === 'booking/availability' ? loadSource('lib/booking/a
   '@/lib/organizations/default': {}, '@/lib/supabase/server': { getServiceSupabase() { throw Error('No database I/O'); } },
   './services': require('../lib/booking/services.ts'), '@/lib/booking/timezone': require('../lib/booking/timezone.ts'),
 }) : require('../lib/' + name + '.ts');
-const Link = ({ children, ...props }) => React.createElement('a', props, children);
+const Link = ({ children, href }) => React.createElement('a', {href}, children);
 const Empty = () => null;
 const booking = {
   id: 'sample', lifecycle_version: 7, status: 'confirmed', scheduled_at: '2026-10-07T13:00:00Z',
@@ -147,14 +147,19 @@ test('Today streams useful booking content while weather remains unresolved', as
   const dependencies = {
     react: React, 'react/jsx-runtime': jsx, 'next/link': { default: Link },
     '@/lib/auth/require-admin': { requireAdmin: async () => ({ organizationId: 'tenant', userId: 'actor' }) },
-    '@/lib/supabase/server': { getServerSupabase: async () => ({ from: table => resultQuery({ data: table === 'bookings' ? [booking] : [] }) }) },
+    '@/lib/supabase/server': { getServerSupabase: async () => ({ from: table => resultQuery({ data: table === 'bookings' ? [
+      {...booking,id:'finished',status:'shot',scheduled_at:'2026-03-08T12:00:00Z'},
+      {...booking,id:'current',scheduled_at:'2026-03-08T15:30:00Z',scheduled_ends_at:'2026-03-08T16:30:00Z', client_notes:'Include balcony'},
+      {...booking,id:'later',scheduled_at:'2026-03-08T18:00:00Z'},
+    ] : [] }) }) },
     '@/lib/booking/internal-shoot-notes-server': { loadBookingInternalNotes: async () => new Map() },
-    './actions': { loadTodayCommandPreferences: async () => ({}) }, './weather': { loadShootWeather: () => waiting },
+    'lucide-react': require('lucide-react'),
+    './actions': { loadTodayCommandPreferences: async () => ({showBookingNotes:true,showShootBrief:true}) }, './weather': { loadShootWeather: () => waiting },
     '../AdminPageHeading': { default: ({ title }) => React.createElement('h1', null, title) },
     '../internal-shoot-notes/InternalShootNotesEditor': { default: Empty }, '../delivery/DeliverySummary': {default: Empty}, './DailyAIBriefPanel': { default: Empty }, './OfflineTodaySnapshot': { default: Empty },
   };
   for (const name of ['booking/booking-status', 'booking/availability', 'booking/services', 'realtors/memory']) dependencies['@/lib/' + name] = pure(name);
-  const tree = await loadSource('app/admin/today/page.tsx', dependencies).default();
+  const tree = await loadSource('app/admin/today/page.tsx', dependencies, { Date: StudioDate }).default();
   let html = '', ready;
   const shell = new Promise(resolve => { ready = resolve; });
   const stream = new PassThrough(); stream.on('data', chunk => { html += chunk; ready(); });
@@ -162,6 +167,89 @@ test('Today streams useful booking content while weather remains unresolved', as
   const rendered = renderToPipeableStream(tree, { onShellReady() { rendered.pipe(stream); } });
   await shell;
   assert.match(html, /18 Sample Lane/); assert.match(html, /Loading forecast/); assert.doesNotMatch(html, /18°/);
+  assert.equal((html.match(/<details open=/g) ?? []).length, 1);
+  assert.match(html, /data-focus="true"><details open=""[\s\S]*?Now[\s\S]*?current\?tab=tours#iguide/);
+  assert.equal(html.match(/Include balcony/g).length, 1);
+  assert.doesNotMatch(html, /Delivery checklist|Your day, at a glance/);
   release({ temperatureC: 18, weatherCode: 2, windKph: 9, cloudCover: 20, precipitationProbability: 10 });
   await ended; assert.match(html, /18°/);
+});
+
+const fixedNow = '2026-03-08T16:00:00.000Z'; // Spring DST change in Toronto.
+class StudioDate extends Date {
+  constructor(...args) { super(...(args.length ? args : [fixedNow])); }
+  static now() { return Date.parse(fixedNow); }
+}
+
+function listHarness(rows, { denied = false } = {}) {
+  const calls = [];
+  const deps = {
+    'react/jsx-runtime': jsx, 'next/link': { default: Link }, 'lucide-react': require('lucide-react'),
+    '../AdminPageHeading': { default: Empty }, './CancelBookingButton': { default: Empty },
+    '@/lib/auth/require-admin': { requireAdmin: async () => {
+      calls.push(['auth']); if (denied) throw Error('denied');
+      return { organizationId: 'sample-org' };
+    } },
+    '@/lib/supabase/server': { getServerSupabase: async () => ({
+      from: table => { calls.push(['from', table]); return resultQuery({ data: rows, count: 2 }, calls); },
+      rpc: (fn, args) => { calls.push(['rpc', fn, args]); return { data: rows }; },
+    }) },
+  };
+  for (const name of ['booking-status','availability','services','admin-search-cursor']) {
+    deps['@/lib/booking/' + name] = pure('booking/' + name);
+  }
+  const page = loadSource('app/admin/bookings/page.tsx', deps, { Date: StudioDate }).default;
+  return { calls, render: async (params={}) => renderToStaticMarkup(await page({searchParams: Promise.resolve(params)})) };
+}
+
+for (const view of ['recent', 'agenda']) test(`${view} uses a scoped schedule and stable pages across identical timestamps`, async () => {
+  const rows = Array.from({length:51}, (_, i) => ({
+    ...booking, id: '12345678-1111-4444-aaaa-' + String(i).padStart(12, '0'),
+    scheduled_at: '2026-03-08T11:30:00.123456-04:00', created_at:'2026-03-06T12:00:00Z',
+    status:'delivered', unit_number:'14B',
+  }));
+  const ascending = view === 'agenda';
+  const h = listHarness(rows);
+  const html = await h.render(ascending ? { view } : {});
+  assert.deepEqual(h.calls[0], ['auth']);
+  assert.equal(h.calls.filter(([op,key,val]) => op === 'eq' && key === 'organization_id' && val === 'sample-org').length, 2);
+  assert.ok(h.calls.some(([op,key,val])=>op==='neq' && key==='status' && val==='cancelled'));
+  assert.ok(h.calls.some(([op,key,val])=>op==='is' && key==='scheduled_at' && val===null));
+  assert.ok(h.calls.some(([op,n])=>op==='limit' && n===51));
+  assert.deepEqual(h.calls.filter(c=>c[0]==='order').map(c=>[c[1],c[2].ascending]), [['scheduled_at',ascending],['id',ascending]]);
+  assert.deepEqual(h.calls.find(c=>c[0] === (ascending ? 'gte' : 'lte')), [ascending ? 'gte':'lte','scheduled_at',ascending ? '2026-03-08T05:00:00.000Z' : fixedNow]);
+  assert.equal(html.match(/studio-booking-row/g).length, 50);
+  assert.equal(html.match(/<h2>Today · Sunday, Mar 8<\/h2>/g).length, 1);
+  assert.match(html,/2 to schedule/); assert.match(html,/Unit 14B/); assert.match(html,/Delivered/);
+  const after = new URL(html.match(/href="([^"]*after=[^"]*)"/)[1].replaceAll('&amp;', '&'), 'https://test.invalid').searchParams.get('after');
+  assert.equal(JSON.parse(after).id,rows[49].id);
+  const next = listHarness([]);
+  await next.render({after,view});
+  const op = ascending ? 'gt':'lt';
+  assert.equal(next.calls.find(c=>c[0]==='or')[1],`scheduled_at.${op}.${rows[49].scheduled_at},and(scheduled_at.eq.${rows[49].scheduled_at},id.${op}.${rows[49].id})`);
+  const invalid = listHarness([]);
+  await invalid.render({view,after:after.replace('123456-', '123456,and()-')});
+  assert.equal(invalid.calls.some(c=>c[0]==='or'),false);
+});
+
+test('agenda groups by Toronto midnight and search and status links keep the archive RPC', async () => {
+  const h = listHarness([
+    {...booking, scheduled_at:'2026-03-09T03:59:00Z'},
+    {...booking, id:'second', scheduled_at:'2026-03-09T04:00:00Z'},
+  ]);
+  const html = await h.render({view:'agenda'});
+  assert.match(html,/Today · Sunday, Mar 8.*Tomorrow · Monday, Mar 9/s);
+  for (const filter of [undefined, 'active', 'requested', 'cancelled']) {
+    const archive = listHarness([{...booking, scheduled_at:null, status:'requested'}]);
+    const result = await archive.render({filter, q:'  a+b@example.com  '});
+    assert.match(result,/Needs scheduling/);
+    const [op,name,args] = archive.calls[1];
+    assert.equal(op,'rpc'); assert.equal(name,'admin_booking_search');
+    assert.equal(args.p_organization_id,'sample-org');
+    assert.equal(args.p_filter,filter ?? 'all');
+    assert.equal(args.p_query,'a+b@example.com');
+  }
+  const denied = listHarness([], {denied:true});
+  await assert.rejects(denied.render(), /denied/);
+  assert.deepEqual(denied.calls,[['auth']]);
 });
