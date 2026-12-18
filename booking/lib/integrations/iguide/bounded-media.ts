@@ -99,3 +99,83 @@ export async function boundedMediaResponse(response: Response, options: { maxByt
   }
   return new Response(bytes, { status: 200, headers: { "content-type": mime, "content-length": String(bytes.length) } });
 }
+
+// Gallery archives can be much larger than individual media. Check the ZIP
+// signature before sending headers, then enforce the limit as the client reads.
+export async function streamIGuideGallery(response: Response, signal: AbortSignal): Promise<Response> {
+  const maxBytes = 512 * 1024 * 1024;
+  const length = response.headers.get("content-length");
+  const encoding = response.headers.get("content-encoding");
+  const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (
+    response.status !== 200 || !response.body ||
+    (type !== "application/zip" && type !== "application/octet-stream") ||
+    (encoding && encoding.toLowerCase() !== "identity") ||
+    (length !== null && (!/^\d+$/.test(length) || Number(length) < 4 || Number(length) > maxBytes))
+  ) {
+    void response.body?.cancel().catch(() => {});
+    throw Error("Invalid gallery archive.");
+  }
+
+  const reader = response.body.getReader();
+  let size = 0;
+  const cancel = () => {
+    signal.removeEventListener("abort", cancel);
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  async function read() {
+    signal.throwIfAborted();
+    const chunk = await reader.read();
+    signal.throwIfAborted();
+    if (chunk.done) {
+      if (length !== null && size !== Number(length)) throw Error("Incomplete gallery archive.");
+      return null;
+    }
+    size += chunk.value.byteLength;
+    if (size > maxBytes || (length !== null && size > Number(length))) {
+      throw Error("Gallery archive exceeds its size limit.");
+    }
+    return chunk.value;
+  }
+
+  try {
+    const signature = new Uint8Array(4);
+    const first: Uint8Array[] = [];
+    while (size < signature.length) {
+      const offset = size;
+      const chunk = await read();
+      if (!chunk) throw Error("Incomplete gallery signature.");
+      if (chunk.length === 0) continue;
+      signature.set(chunk.subarray(0, signature.length - offset), offset);
+      first.push(chunk);
+    }
+    validateMediaSignature(signature, "application/zip");
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of first) controller.enqueue(chunk);
+        first.length = 0;
+      },
+      async pull(controller) {
+        try {
+          const chunk = await read();
+          if (chunk) controller.enqueue(chunk);
+          else {
+            signal.removeEventListener("abort", cancel);
+            controller.close();
+          }
+        } catch (error) {
+          cancel();
+          controller.error(error);
+        }
+      },
+      cancel,
+    });
+    const headers = new Headers({ "content-type": "application/zip" });
+    if (length !== null) headers.set("content-length", length);
+    return new Response(stream, { headers });
+  } catch (error) {
+    cancel();
+    throw error;
+  }
+}

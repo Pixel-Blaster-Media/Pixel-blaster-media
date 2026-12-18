@@ -137,7 +137,7 @@ function harness() {
         fixture.duringFetch?.();
         if (fixture.payload) return Response.json(fixture.payload);
         return fixture.media === null
-          ? new Response("", { status: 401 })
+          ? new Response("", { status: fixture.deniedStatus ?? 401 })
           : Response.json({ Media: fixture.media });
       },
     },
@@ -514,4 +514,34 @@ test("failed or ambiguous views, cancellations and changed links cannot save sta
       assert.equal(h.rows.length, 0);
     }
   }
+});
+
+test("Portal success with viewer access denied stays a preview until all 78 photos can sync", async () => {
+  const h = harness();
+  h.fixture.assets = rich;
+  h.fixture.deniedStatus = 403;
+  h.fixture.media = null;
+  const partial = await h.resync();
+  assert.equal(partial.ok, true);
+  assert.match(partial.guidance, /denied access.*viewer\.data.*sync again/);
+  assert.equal(h.model().previewOnly, true);
+  assert.equal(h.model().photos.length, 1);
+  assert.equal(h.model().tours.length, 2);
+  assert.equal(h.links().filter((x) => x.category === "photos").length, 2);
+
+  h.fixture.media = Array.from({ length: 78 }, (_, i) => ({
+    MediaCategory: "Photo", MediaURL: base + "f/photo" + i + ".jpg",
+  }));
+  const recovered = await h.resync();
+  assert.equal(recovered.guidance, undefined);
+  assert.equal(h.model().previewOnly, false);
+  assert.equal(h.model().photos.length, 78);
+  assert.equal(h.rows.filter(r => r.type === "photo_gallery").length, 1);
+
+  h.fixture.media = null;
+  assert.match((await h.resync()).guidance, /viewer\.data/);
+  assert.equal(h.model().photos.length, 78);
+  h.fixture.payload = { StreetNumber: "123", Media: [] };
+  assert.match((await h.resync()).guidance, /no individual photos/);
+  assert.equal(h.model().photos.length, 78);
 });

@@ -324,6 +324,7 @@ async function persistFromAssetUrls({
     }
   }
   const view = await fetchIGuideRESO(alias, { organizationId });
+  const photoUrls = view.ok && view.data ? photoUrlsFromRESO(view.data, alias) : [];
   const rows = buildDeliverableRowsFromMedia({
     bookingId: booking.id,
     propertyId: booking.property_id,
@@ -331,7 +332,7 @@ async function persistFromAssetUrls({
     portalId,
     media,
     event,
-    photoUrls: view.data ? photoUrlsFromRESO(view.data, alias) : [],
+    photoUrls,
   });
   const { data: stillLinked, error: linkError } = await getServiceSupabase()
     .from("bookings")
@@ -353,11 +354,15 @@ async function persistFromAssetUrls({
     };
   const { upserts, error } = await upsertDeliverables(rows);
   if (error) return { ok: false, upserts, error, portalId };
-  const guidance = view.status === 401 || view.status === 403
-    ? "Individual photos couldn’t refresh. Check the iGUIDE token’s viewer.data permission."
-    : !view.ok && (media.galleryFrontImage || media.galleryZip)
-      ? "Individual photos couldn’t refresh. Existing photos are unchanged. Try syncing again later."
-      : undefined;
+  const hasGallery = rows.some((row) => row.type === "photo_gallery");
+  let guidance: string | undefined;
+  if (view.status === 401 || view.status === 403) {
+    guidance = "iGUIDE denied access to individual photos. Check the token’s viewer.data permission in iGUIDE, then sync again. Existing photos are unchanged.";
+  } else if (hasGallery && !photoUrls.length) {
+    guidance = view.ok
+      ? "iGUIDE returned no individual photos. Check that this tour’s gallery is published, then sync again."
+      : "Individual photos couldn’t refresh. Existing photos are unchanged. Try syncing again later.";
+  }
   return { ok: true, upserts, portalId, alias, guidance };
 }
 

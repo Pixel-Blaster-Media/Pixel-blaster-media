@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { boundedMediaResponse } from "@/lib/integrations/iguide/bounded-media";
+import { boundedMediaResponse, streamIGuideGallery } from "@/lib/integrations/iguide/bounded-media";
 
 import { requireUser } from "@/lib/auth/require-user";
 import {
@@ -16,6 +16,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const DOWNLOAD_TIMEOUT_MS = 30_000;
+const GALLERY_TIMEOUT_MS = 240_000;
 
 interface IGuideBookingRow {
   realtor_media_access: string;
@@ -94,7 +95,7 @@ export async function GET(req: NextRequest) {
     }
   }
 
-  let upstream = await fetchIGuideDownload(downloadUrl);
+  let upstream = await fetchIGuideDownload(downloadUrl, req.signal);
   if (
     (upstream.status === 401 || upstream.status === 403) &&
     booking.iguide_portal_id &&
@@ -103,7 +104,7 @@ export async function GET(req: NextRequest) {
     const fresh = await refreshIGuideDownloadUrl(downloadUrl, booking);
     if (fresh) {
       downloadUrl = fresh;
-      upstream = await fetchIGuideDownload(downloadUrl);
+      upstream = await fetchIGuideDownload(downloadUrl, req.signal);
     }
   }
 
@@ -131,6 +132,9 @@ export async function GET(req: NextRequest) {
     headers: {
       "Content-Type":
         upstream.headers.get("content-type") ?? "application/octet-stream",
+      ...(upstream.headers.get("content-type") === "application/zip" && upstream.headers.has("content-length")
+        ? { "Content-Length": upstream.headers.get("content-length")! }
+        : {}),
       "Content-Disposition": `attachment; filename="${safeFilename(downloadUrl)}"`,
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
@@ -138,9 +142,11 @@ export async function GET(req: NextRequest) {
   });
 }
 
-async function fetchIGuideDownload(url: URL): Promise<Response> {
+async function fetchIGuideDownload(url: URL, requestSignal?: AbortSignal): Promise<Response> {
   try {
-    const signal = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
+    const gallery = isIGuidePhotoZipUrl(url.toString());
+    const timeout = AbortSignal.timeout(gallery ? GALLERY_TIMEOUT_MS : DOWNLOAD_TIMEOUT_MS);
+    const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
     const response = await fetch(url, {
       // iGUIDE compresses PDFs when offered gzip. Request the original bytes
       // so strict content length and binary signature checks still apply.
@@ -150,6 +156,7 @@ async function fetchIGuideDownload(url: URL): Promise<Response> {
       signal,
     });
     if (!response.ok) { void response.body?.cancel().catch(() => {}); return new Response(null, { status: response.status }); }
+    if (gallery) return await streamIGuideGallery(response, signal);
     return await boundedMediaResponse(response, { signal, maxBytes: 64 * 1024 * 1024,
       allowedTypes: ["application/pdf", "application/zip", "image/jpeg", "image/png"] });
   } catch {

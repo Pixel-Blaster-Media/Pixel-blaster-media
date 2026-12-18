@@ -173,7 +173,7 @@ export default function MediaWorkflow({
         <div>
           <h2 className="text-xl font-semibold tracking-tight">
             {previewOnly
-              ? "Gallery preview"
+              ? "iGUIDE cover only"
               : photos.length
                 ? photos.length + (photos.length === 1 ? " photo" : " photos")
                 : "Photos"}
@@ -182,8 +182,8 @@ export default function MediaWorkflow({
             {photos.length || incumbent.length
               ? previewOnly || !photos.length
                 ? incumbent.length
-                  ? "Open a ZIP for the full iGUIDE gallery."
-                  : "Only a preview was supplied by iGUIDE."
+                  ? "The individual photos haven’t synced. You can still try the gallery ZIP."
+                  : "iGUIDE hasn’t supplied individual photos yet."
                 : "From iGUIDE"
               : waiting
                 ? "iGUIDE photos will appear here if included at release."
@@ -205,12 +205,28 @@ export default function MediaWorkflow({
         )}
       </div>
       <Links items={photoLinks} />
-      {!cancelled && (!photos.length || previewOnly) && (
+      {!cancelled && linked && (previewOnly || (!photos.length && incumbent.length > 0)) ? (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <p>
+            To arrange or stage these photos, check that the iGUIDE gallery is published and the
+            connected API token has <strong>viewer.data</strong> access.
+          </p>
+          <div className="flex flex-wrap gap-x-5 font-semibold underline">
+            <Link className="inline-flex min-h-11 items-center" href="/admin/settings/integrations">
+              Check connection
+            </Link>
+            <Link className="inline-flex min-h-11 items-center" prefetch={false}
+              href={"/admin/bookings/" + bookingId + "?tab=tours#iguide"}>
+              Go to iGUIDE sync
+            </Link>
+          </div>
+        </div>
+      ) : !cancelled && !photos.length && (
         <p className="text-sm text-realtor-muted">
           Virtual staging and decluttering need individual photos. Connect an iGUIDE gallery to prepare a room or open an approved photo if your studio has AI editing enabled.
         </p>
       )}
-      <ListingGallery operator download={photoDownloads} feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled ? undefined : bookingId}>
+      <ListingGallery operator download={photoDownloads && !previewOnly} feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled || previewOnly ? undefined : bookingId}>
         <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (

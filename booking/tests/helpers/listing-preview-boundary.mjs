@@ -28,7 +28,7 @@ export const newPreviews = [
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
   let source = readFileSync(new URL(path, root), "utf8");
-  if (path === "app/admin/today/page.tsx" || path === "app/admin/bookings/page.tsx" || path === "app/admin/AdminWorkspace.tsx") {
+  if (path.startsWith("app/admin/") && !path.startsWith("app/admin/realtors/")) {
     source = beforeStudioLists(path, source);
   }
   if (Object.hasOwn(scanChanges, path)) {

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-// Keep earlier release comparisons intact for the six changed screens.
+// Keep earlier release comparisons intact for the updated studio screens.
 const base = "f945e97988e14babcf4b6bfe70e819ca62709348";
 const hashes = JSON.parse(readFileSync(new URL("./studio-lists.json", import.meta.url), "utf8"));
 

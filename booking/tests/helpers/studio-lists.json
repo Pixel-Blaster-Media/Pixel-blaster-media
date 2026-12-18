@@ -4,5 +4,7 @@
   "app/admin/AdminWorkspace.tsx": "ee2686f870c2c65b1285d6974e86eff5ef54ee9bb4881cc8d8e0f8cb5d2afd50",
   "app/admin/realtors/page.tsx": "ea29dd190a15af4381f2cec1003114807ebd5847e2e1069d64f8ad7e06bfc537",
   "app/admin/realtors/RealtorProfileCard.tsx": "4187047bfdd2e8381e190525e508b2f15f49ad417b6bc795d00a7ef1a4a27e4e",
-  "app/layout.tsx": "af88a9d59ee28cef61c704c6967aa190abc6549ae5bde4c501532b7ef9f4c86a"
+  "app/layout.tsx": "af88a9d59ee28cef61c704c6967aa190abc6549ae5bde4c501532b7ef9f4c86a",
+  "app/admin/bookings/[id]/IGuideSection.tsx": "67b790a6611bf6d561bcf8bb35e2cee57fa0ed8977bd9eb1049b9053d56ee88f",
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": "b419016ed3add9a777ddfb47c955ce1aa13e736a529434abb0d5e7b54d3e7efe"
 }
