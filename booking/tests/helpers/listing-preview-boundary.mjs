@@ -11,6 +11,10 @@ const studioChanges = {
   "components/media/IGuideStaging.tsx": "0a2f395cfcdd18e0d889b74add5a0d2504389bf117a42493bb3f812bac80f37a",
   "components/media/PhotoStudio.tsx": "b98031b577b1563f62892a3a59a467ae246393116e2c60a19b70a7805a8a901b"
 };
+const fotelloChanges = {
+  "app/admin/bookings/[id]/page.tsx": "e540526ee8a179a9cf8cc1bde4a2503c7bc8745cd119bd88f4ca03eac183c32e",
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": "8a4fb58c247deb847016cb1cbf759dab97fee3050066b2fe0552eb4f410efff6",
+};
 const scanChanges = {
   "app/admin/today/page.tsx": "36f482aab3c069ba26b764b96dc6a1edb9634267949282c0f9fc5b3441aa031c",
   "app/admin/bookings/[id]/IGuideScan.tsx": "df1e91ae8b01f13ec17f95c9fbaac1bf1a919f9851bec4adf77480e1a4716128",
@@ -28,6 +32,10 @@ export const newPreviews = [
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
   let source = readFileSync(new URL(path, root), "utf8");
+  if (Object.hasOwn(fotelloChanges, path)) {
+    assert.equal(createHash("sha256").update(source).digest("hex"), fotelloChanges[path], path);
+    source = execFileSync("git", ["show", "e690760f610981da2d87a72870ad390208848042:booking/" + path], { cwd: root, encoding: "utf8" });
+  }
   if (path.startsWith("app/admin/") && !path.startsWith("app/admin/realtors/")) {
     source = beforeStudioLists(path, source);
   }

@@ -1,3 +1,4 @@
+import { fotelloMode } from "@/lib/integrations/fotello/access";
 import RealtorAccess from "./RealtorAccess";
 import { currentListingRow, listingMedia } from "@/lib/booking/listing-media";
 import VendorInvites from "./VendorInvites";
@@ -455,6 +456,7 @@ export default async function BookingDetailPage({
           <MediaWorkflow
             key={activeTabId}
             tab={activeTabId}
+            fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}
             listing={listing}
             photoDownloads={booking.realtor_media_access === "download"}
             linked={linked}

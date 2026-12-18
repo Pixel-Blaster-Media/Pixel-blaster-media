@@ -1,3 +1,4 @@
+import FotelloEditor from "./FotelloEditor";
 import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { ReactNode } from "react";
@@ -37,6 +38,7 @@ export default function MediaWorkflow({
   listing,
   linked,
   cancelled,
+  fotelloEnabled = false,
   photoDownloads = false,
   packageType,
   incumbent,
@@ -52,6 +54,7 @@ export default function MediaWorkflow({
   listing: ListingMedia;
   linked: boolean;
   cancelled: boolean;
+  fotelloEnabled?: boolean;
   photoDownloads?: boolean;
   packageType?: string | null;
   incumbent: DeliverySourceCandidate[];
@@ -204,6 +207,7 @@ export default function MediaWorkflow({
           setup
         )}
       </div>
+      {fotelloEnabled && !cancelled && <FotelloEditor key={bookingId} bookingId={bookingId} />}
       <Links items={photoLinks} />
       {!cancelled && linked && (previewOnly || (!photos.length && incumbent.length > 0)) ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
