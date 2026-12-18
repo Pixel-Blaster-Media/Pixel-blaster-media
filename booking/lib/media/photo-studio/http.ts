@@ -17,6 +17,7 @@ type PhotoStudioDependencies = {
   sameOrigin(request: Request): Promise<boolean>;
   matchAnglesEnabled?(): boolean;
   galleryPresetsOnly?(): boolean;
+  presetRequestLimit?: number;
 };
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -36,8 +37,8 @@ export function createPhotoStudioHandler(deps: PhotoStudioDependencies) {
     try { principal = await deps.authorize(propertyId); }
     catch { return fail("Photo editing is temporarily unavailable.", 503); }
     if (!principal) return fail("Photo editing is not available for this property.", 404);
-    const body = await readBoundedJsonBody(request, Math.ceil(PHOTO_STUDIO_UPLOAD_BYTES / 3) * 4 + 4096);
-    if (!body.ok) return fail("Choose one JPEG up to 3 MB or select an approved photo.", body.kind === "too_large" ? 413 : 400);
+    const body = await readBoundedJsonBody(request, deps.presetRequestLimit ?? (Math.ceil(PHOTO_STUDIO_UPLOAD_BYTES / 3) * 4 + 4096));
+    if (!body.ok) return fail(deps.presetRequestLimit ? "Choose one approved gallery photo." : "Choose one JPEG up to 3 MB or select an approved photo.", body.kind === "too_large" ? 413 : 400);
     const input = parsePhotoStudioRequest(body.value);
     if (!input) return fail("Choose one photo and confirm you can send it for editing.", 400);
     const clientMode = deps.galleryPresetsOnly?.() === true;

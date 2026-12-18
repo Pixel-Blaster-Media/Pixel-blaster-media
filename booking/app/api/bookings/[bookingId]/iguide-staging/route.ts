@@ -1,0 +1,89 @@
+import { downloadIGuidePhotos } from "@/lib/booking/iguide-download";
+import { iguideTrial } from "@/lib/listing-studio/iguide-trial";
+import { resolveIGuideSource } from "@/lib/listing-studio/iguide-source";
+import {
+  availableListingStudioPhotos,
+  claimListingStudioPhotoRequest,
+  reserveListingStudioUse,
+} from "@/lib/listing-studio/pilot";
+import { createPhotoStudioHandler } from "@/lib/media/photo-studio/http";
+import { editIGuidePhoto } from "@/lib/media/photo-studio/provider";
+import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+export const maxDuration = 240;
+
+type Context = { params: Promise<{ bookingId: string }> };
+const headers = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Cross-Origin-Resource-Policy": "same-origin",
+};
+const unavailable = (status = 404) =>
+  Response.json({ error: "AI editing is unavailable for this gallery." }, { status, headers });
+
+async function handle(req: Request, context: Context) {
+  const trial = iguideTrial();
+  const { bookingId } = await context.params;
+  if (!trial || trial.bookingId !== bookingId || new URL(req.url).search) return unavailable();
+  const post = req.method === "POST";
+  if (post) {
+    if (!(await finalsRequestSameOrigin(req))) return unavailable(403);
+    if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+      return unavailable(415);
+  } else if (
+    req.headers.get("sec-fetch-site") &&
+    req.headers.get("sec-fetch-site") !== "same-origin"
+  )
+    return unavailable(403);
+
+  try {
+    const source = await resolveIGuideSource(trial);
+    if (!source) return unavailable();
+    const { actor, viewer, ids, session } = source;
+    if (!post) {
+      const remaining = await availableListingStudioPhotos(actor);
+      return remaining === null
+        ? unavailable(503)
+        : Response.json({ remaining, propertyId: trial.propertyId, ids }, { headers });
+    }
+    // The browser never supplies image bytes, a provider URL or the gallery
+    // scope. The approved iGUIDE's opaque 128-bit key travels in UUID format.
+    const run = createPhotoStudioHandler({
+      galleryPresetsOnly: () => true,
+      presetRequestLimit: 2048,
+      sameOrigin: finalsRequestSameOrigin,
+      authorize: async () => actor,
+      async readGallery(_principal, _property, selection) {
+        const id = selection.imageId.replaceAll("-", "");
+        if (selection.bookingId !== bookingId || !ids.includes(id)) return null;
+        const response = await downloadIGuidePhotos(
+          viewer,
+          bookingId,
+          new URLSearchParams({ single: id }),
+          req.signal,
+        );
+        if (!response?.ok) return null;
+        return {
+          response,
+          async isCurrent() {
+            const current = await resolveIGuideSource(trial);
+            return !!current && current.session === session && current.ids.includes(id);
+          },
+        };
+      },
+      async getEditor() {
+        const key = process.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY;
+        return key && iguideTrial() ? (jpeg, prompt) => editIGuidePhoto(key, jpeg, prompt) : null;
+      },
+      claimRequest: (_actor, requestId) => claimListingStudioPhotoRequest(actor, requestId),
+      reserve: () => reserveListingStudioUse({ ...actor, kind: "photo" }),
+    });
+    return await run(req, trial.propertyId);
+  } catch {
+    return unavailable(503);
+  }
+}
+export const GET = handle;
+export const POST = handle;

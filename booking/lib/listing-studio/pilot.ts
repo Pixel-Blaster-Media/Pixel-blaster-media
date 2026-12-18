@@ -5,6 +5,7 @@ import { ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/clien
 import { NodeHttpHandler } from "@smithy/node-http-handler";
 import { claimStudioSlot, LISTING_STUDIO_CAP, pilotIncludes, remainingPhotoCredits, type QuotaResult, type StudioIdentity, type StudioKind } from "./quota";
 
+import { iguideTrial } from "./iguide-trial";
 import { listingStudioClientPhotoRolloutEnabled } from "./client-rollout";
 
 /** The production candidate never uses a preview or shared provider key. */
@@ -37,12 +38,22 @@ export function isListingStudioPilot(identity: StudioIdentity) {
     pilotIncludes(allowed, identity) && quotaConfig() !== null;
 }
 
+// Both sources debit the same permanent organization-wide quota. Only the
+// authenticated iGUIDE route can opt into the separate delivery approval.
+type QuotaActor = StudioIdentity & { iguideBooking?: string };
+export function canUseStudioQuota(identity: QuotaActor) {
+  if (identity.iguideBooking === undefined) return isListingStudioPilot(identity);
+  const trial = iguideTrial();
+  return !!trial && trial.bookingId === identity.iguideBooking && trial.userId === identity.userId &&
+    trial.organizationId === identity.organizationId && quotaConfig() !== null;
+}
+
 /** The same submission may arrive twice, including after a lost response.
  * Never retry a claimed submission; a fresh user action gets a fresh ID.
  * Retain these private small markers for the lifetime of the pilot.
  */
-export async function claimListingStudioPhotoRequest(identity: StudioIdentity, requestId: string): Promise<"ok" | "duplicate" | "unavailable"> {
-  if (!isListingStudioPilot(identity) ||
+export async function claimListingStudioPhotoRequest(identity: QuotaActor, requestId: string): Promise<"ok" | "duplicate" | "unavailable"> {
+  if (!canUseStudioQuota(identity) ||
       !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(requestId)) return "unavailable";
   const config = quotaConfig();
   if (!config) return "unavailable";
@@ -69,8 +80,8 @@ export async function claimListingStudioPhotoRequest(identity: StudioIdentity, r
 
 // Preserve the existing organization-wide pilot namespace, including all
 // previous charges. Never construct a second allowance from a user or booking.
-function photoSlots(input: StudioIdentity) {
-  if (!isListingStudioPilot(input)) return null;
+function photoSlots(input: QuotaActor) {
+  if (!canUseStudioQuota(input)) return null;
   const config = quotaConfig();
   if (!config) return null;
   const company = createHash("sha256").update(input.organizationId.toLowerCase()).digest("hex");
@@ -84,7 +95,7 @@ function photoSlots(input: StudioIdentity) {
   return {client, bucket: config.bucket, prefix: `listing-studio/pilot-v1/${company}/photo/`};
 }
 
-export async function availableListingStudioPhotos(identity: StudioIdentity) {
+export async function availableListingStudioPhotos(identity: QuotaActor) {
   const slots = photoSlots(identity);
   if (!slots) return null;
   const {client, bucket, prefix} = slots;
@@ -102,7 +113,7 @@ export async function availableListingStudioPhotos(identity: StudioIdentity) {
   }
 }
 
-export async function reserveListingStudioUse(input: StudioIdentity & {kind: StudioKind}, minimumAvailable = 1): Promise<QuotaResult> {
+export async function reserveListingStudioUse(input: QuotaActor & {kind: StudioKind}, minimumAvailable = 1): Promise<QuotaResult> {
   if (input.kind !== "photo") return "unavailable";
   const slots = photoSlots(input);
   if (!slots) return "unavailable";

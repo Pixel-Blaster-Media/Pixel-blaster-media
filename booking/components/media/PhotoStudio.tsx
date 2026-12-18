@@ -13,7 +13,7 @@ type Original =
 type Result = {file: Blob; url: string; receipt?: string; saveUntil?: number; label: "virtually staged" | "AI edited" | "digitally altered twilight"};
 type Gallery = {id: string; url: string}[];
 export type StudioBalance = {remaining: number | null | undefined; refresh(): void};
-type StudioProps = {preset?:{room:Room;style:Style}; propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void; balance?:StudioBalance};
+type StudioProps = {iguideUrl?:string; preset?:{room:Room;style:Style}; propertyId: string; bookingId?: string | null; fixturePreview?: boolean; example?: RoomExample; initialGalleryImageId?: string; presetsOnly?: boolean; matchAngles?: boolean; onCopySaved?:()=>void; balance?:StudioBalance};
 const imageIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const fixtureGallery = [{id: "67c32a06-8037-4936-ab6f-e5a6f6ef930b", url:"/listing-studio-sample/original.jpg"}];
 const button = "min-h-11 rounded-xl border border-realtor-primary/20 px-4 py-2 text-sm font-medium text-realtor-text disabled:opacity-50";
@@ -76,7 +76,7 @@ export function CreditBalance({balance}: {balance?: StudioBalance}) {
   const {remaining} = balance;
   return <div className="flex items-center justify-between gap-2 text-sm">
     <span role="status">{remaining === undefined ? "Checking available credits…" :
-      remaining === null ? "Balance unavailable. Credits will be checked before rendering." :
+      remaining === null ? "Balance unavailable. Refresh to check your credits." :
       remaining + (remaining === 1 ? " photo credit available" : " photo credits available")}</span>
     <button type="button" className="min-h-11 shrink-0 underline" disabled={remaining === undefined}
       onClick={balance.refresh}>Refresh balance</button>
@@ -106,13 +106,13 @@ export function FurnishingStylePicker({value, choose, className}: {
 export default function PhotoStudio(props: StudioProps) {
   return <Studio key={props.propertyId + ":" + (props.bookingId ?? "") + ":" + (props.initialGalleryImageId ?? "")} {...props}/>;
 }
-function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved, balance, preset}: StudioProps) {
-  const noCredit = !!balance && (balance.remaining === 0 || balance.remaining === undefined);
+function Studio({propertyId, bookingId, iguideUrl, fixturePreview, example, initialGalleryImageId, presetsOnly = false, matchAngles = false, onCopySaved, balance, preset}: StudioProps) {
+  const noCredit = !!balance && (balance.remaining === 0 || balance.remaining === undefined || (!!iguideUrl && balance.remaining === null));
   const selected = initialGalleryImageId && imageIdPattern.test(initialGalleryImageId)
     ? fixturePreview
       ? example ? {id:initialGalleryImageId, url:example.originalUrl} : fixtureGallery.find(i => i.id === initialGalleryImageId)
       : bookingId && imageIdPattern.test(bookingId)
-        ? {id: initialGalleryImageId, url: `/api/photo-finals/${bookingId}?image=${initialGalleryImageId}`}
+        ? {id: initialGalleryImageId, url: iguideUrl ?? `/api/photo-finals/${bookingId}?image=${initialGalleryImageId}`}
         : null
     : null;
   const [gallery, setGallery] = useState<Gallery>(fixturePreview ? fixtureGallery : []);
@@ -148,7 +148,9 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
   }, [result]);
   const canRefine = !presetsOnly && result && mode !== "twilight" && result.label !== "digitally altered twilight";
   const current = useRef<AbortController | null>(null);
-  const editorUrl = fixturePreview ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
+  const editorUrl = iguideUrl && presetsOnly && bookingId
+    ? "/api/bookings/" + bookingId + "/iguide-staging"
+    : fixturePreview ? "/listing-studio-sample/edit" : "/api/portal/photo-studio/" + propertyId;
 
   useEffect(() => {
     if (!bookingId || fixturePreview || initialGalleryImageId) return;
@@ -270,7 +272,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
           ...(presetsOnly && mode === "stage" ? {room} : {}),
           instruction, confirmed,
         }),
-        cache: "no-store", signal: controller.signal,
+        cache: "no-store", redirect: "error", signal: controller.signal,
       });
       if (!response.ok) {
         const error = await response.json().catch(() => null);
@@ -285,7 +287,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
         throw new Error("The preview label did not match the requested edit.");
       }
       if (!controller.signal.aborted) {
-        const receipt = presetsOnly ? response.headers.get("X-Listing-Studio-Receipt") ?? undefined : undefined;
+        const receipt = presetsOnly && !iguideUrl ? response.headers.get("X-Listing-Studio-Receipt") ?? undefined : undefined;
         setEditRatio(0); setExpired(false); setSplit(42);
         setResult({file, label, receipt, saveUntil:receipt ? Date.now()+600000 : undefined, url: URL.createObjectURL(file)});
         setMessage(fixturePreview ? "Sample ready. No credit used." : "Preview ready. 1 credit used. Check it against the original before downloading.");
@@ -335,7 +337,7 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
     const ratio = (i: HTMLImageElement) => i.naturalWidth && i.naturalHeight ? i.naturalWidth / i.naturalHeight : -1;
     const failure = sourceRatio < 0 || editRatio < 0;
     const modeLabel = mode === "stage" ? "Virtually staged" : "Decluttered";
-    return <section aria-label="AI photo editor" aria-busy={busy}
+    return <section aria-label="AI photo editor" aria-busy={busy} data-private-result={iguideUrl && result ? "true" : undefined}
       className="grid min-w-0 items-start gap-5 text-realtor-text lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-7">
       <div className="min-w-0 space-y-3">
         <div className="relative flex min-h-48 items-center justify-center overflow-hidden rounded-xl bg-[#211f1d]">
@@ -405,7 +407,9 @@ function Studio({propertyId, bookingId, fixturePreview, example, initialGalleryI
           <label className="flex items-start gap-2.5 text-sm leading-5">
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
-            I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails.
+            {iguideUrl
+              ? "I have permission to send this photo through Vercel AI Gateway to OpenAI. Each attempt uses one credit, even if rendering fails."
+              : "I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails."}
           </label>}
           <CreditBalance balance={balance}/>
           <button type="button" disabled={busy || !confirmed || sourceRatio<=0 || noCredit} className={primary} onClick={()=>void render(false)}>
