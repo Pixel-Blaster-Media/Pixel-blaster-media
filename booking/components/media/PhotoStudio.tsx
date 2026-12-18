@@ -72,15 +72,16 @@ function MatchedAngleReview({originalUrl, matchedUrl, busy}: {originalUrl: strin
   </section>;
 }
 
-export function CreditBalance({balance}: {balance?: StudioBalance}) {
+export function CreditBalance({balance, trial = false}: {balance?: StudioBalance; trial?: boolean}) {
   if (!balance) return null;
   const {remaining} = balance;
   return <div className="flex items-center justify-between gap-2 text-sm">
-    <span role="status">{remaining === undefined ? "Checking available credits…" :
+    <span role="status">{trial ? (remaining == null ? "Refresh to check attempts" : remaining + (remaining === 1 ? " trial attempt left" : " trial attempts left")) :
+      remaining === undefined ? "Checking available credits…" :
       remaining === null ? "Balance unavailable. Refresh to check your credits." :
       remaining + (remaining === 1 ? " photo credit available" : " photo credits available")}</span>
     <button type="button" className="min-h-11 shrink-0 underline" disabled={remaining === undefined}
-      onClick={balance.refresh}>Refresh balance</button>
+      onClick={balance.refresh}>{trial ? "Refresh" : "Refresh balance"}</button>
   </div>;
 }
 
@@ -295,7 +296,7 @@ function Studio({propertyId, bookingId, iguideUrl, fixturePreview, example, init
         const receipt = presetsOnly && !iguideUrl ? response.headers.get("X-Listing-Studio-Receipt") ?? undefined : undefined;
         setEditRatio(0); setExpired(false); setSplit(42);
         setResult({file, label, receipt, saveUntil:receipt ? Date.now()+600000 : undefined, url: URL.createObjectURL(file)});
-        setMessage(fixturePreview ? "Sample ready. No credit used." : "Preview ready. 1 credit used. Check it against the original before downloading.");
+        setMessage(fixturePreview ? "Sample ready. No credit used." : iguideUrl ? "Preview ready. One trial attempt used. Compare it with the original before downloading." : "Preview ready. 1 credit used. Check it against the original before downloading.");
         setInstruction("");
       }
     } catch (error) {
@@ -413,13 +414,13 @@ function Studio({propertyId, bookingId, iguideUrl, fixturePreview, example, init
             <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-realtor-primary" checked={confirmed}
               disabled={busy || sourceRatio<=0} onChange={e=>setConfirmed(e.target.checked)}/>
             {iguideUrl
-              ? <>I have permission to send this photo through Vercel AI Gateway to {IGUIDE_IMAGE_PROVIDER}. Each attempt uses one credit, even if rendering fails.</>
+              ? <>I have permission to send this photo directly to {IGUIDE_IMAGE_PROVIDER} using Pixel Blaster’s saved API key. OpenAI may use paid funds if eligible credits run out. Each render uses one trial attempt, even if it fails.</>
               : "I have permission to send this photo to OpenAI for editing. This attempt uses one credit, even if rendering fails."}
           </label>}
-          <CreditBalance balance={balance}/>
+          <CreditBalance balance={balance} trial={!!iguideUrl}/>
           <button type="button" disabled={busy || !confirmed || sourceRatio<=0 || noCredit} className={primary} onClick={()=>void render(false)}>
             {busy ? <LoaderCircle size={18} className="animate-spin"/> : <WandSparkles size={18}/>}
-            {busy ? "Preparing preview…" : fixturePreview ? "Show staged room" : "Generate preview · 1 credit"}
+            {busy ? "Preparing preview…" : fixturePreview ? "Show staged room" : iguideUrl ? "Generate preview · 1 attempt" : "Generate preview · 1 credit"}
           </button>
         </> : <>
           <p className="text-sm font-medium">{mode==="stage" ? room+" · "+style : "Declutter"} · {result.label}</p>

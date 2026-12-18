@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { downloadIGuidePhotos } from "@/lib/booking/iguide-download";
 import { iguideTrial } from "@/lib/listing-studio/iguide-trial";
 import { resolveIGuideSource } from "@/lib/listing-studio/iguide-source";
@@ -7,8 +8,8 @@ import {
   reserveListingStudioUse,
 } from "@/lib/listing-studio/pilot";
 import { createPhotoStudioHandler } from "@/lib/media/photo-studio/http";
-import { IGUIDE_IMAGE_MODEL } from "@/lib/media/photo-studio/iguide-model";
-import { editIGuidePhoto } from "@/lib/media/photo-studio/provider";
+import { IGUIDE_IMAGE_MODEL, iguideEditSize } from "@/lib/media/photo-studio/iguide-model";
+import { canAccessIGuideModel, editIGuidePhoto } from "@/lib/media/photo-studio/provider";
 import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
 
 export const runtime = "nodejs";
@@ -62,6 +63,8 @@ async function handle(req: Request, context: Context) {
     const run = createPhotoStudioHandler({
       galleryPresetsOnly: () => true,
       presetRequestLimit: 2048,
+      editorUnavailable:
+        "Couldn’t verify GPT Image access or match this photo’s shape. No trial attempt was used.",
       sameOrigin: finalsRequestSameOrigin,
       authorize: async () => actor,
       async readGallery(_principal, _property, selection) {
@@ -82,9 +85,14 @@ async function handle(req: Request, context: Context) {
           },
         };
       },
-      async getEditor() {
-        const key = process.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY;
-        return key && iguideTrial() ? (jpeg, prompt) => editIGuidePhoto(key, jpeg, prompt) : null;
+      async getEditor(_principal, dimensions) {
+        const size = iguideEditSize(dimensions);
+        const key = process.env.OPENAI_API_KEY?.trim();
+        if (!size || !key || !iguideTrial() || !(await canAccessIGuideModel(key))) return null;
+        const safetyId = createHash("sha256")
+          .update("iguide-edit:" + actor.organizationId + ":" + actor.userId)
+          .digest("hex");
+        return (jpeg, prompt) => editIGuidePhoto(key, jpeg, prompt, size, safetyId);
       },
       claimRequest: (_actor, requestId) => claimListingStudioPhotoRequest(actor, requestId),
       reserve: () => reserveListingStudioUse({ ...actor, kind: "photo" }),

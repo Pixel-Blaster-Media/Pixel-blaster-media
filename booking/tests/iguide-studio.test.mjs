@@ -7,6 +7,27 @@ import { createRequire } from "node:module";
 import { createHash, randomUUID as uid } from "node:crypto";
 import { build } from "esbuild";
 import sharp from "sharp";
+import { iguideEditSize } from "../lib/media/photo-studio/iguide-model.ts";
+
+test("GPT edit sizes keep orientation and aspect within the provider and trial limits", () => {
+  for (const [width, height] of [
+    [1200, 1200],
+    [4032, 3024],
+    [6000, 4000],
+    [1080, 1920],
+    [3000, 1000],
+    [960, 2880],
+  ]) {
+    const [w, h] = iguideEditSize({ width, height }).split("x").map(Number);
+    assert.equal((w % 16) + (h % 16), 0);
+    assert.ok(w * h >= 655360 && w * h <= 1536 * 1024);
+    assert.ok(Math.abs(w / h / (width / height) - 1) < 0.01);
+    assert.ok(Math.max(w, h) <= 3 * Math.min(w, h));
+  }
+  for (const width of [0, -1, 10.5, NaN, 3001]) {
+    assert.equal(iguideEditSize({ width, height: 1000 }), null);
+  }
+});
 
 const driver = {
   "server-only": "",
@@ -83,7 +104,7 @@ const photoId = (id) =>
   "-" +
   id.slice(20);
 const scope = {
-  organizationId: uid(),
+  organizationId: "00000000-0000-0000-0000-000000000001",
   userId: uid(),
   bookingId: uid(),
   propertyId: uid(),
@@ -111,7 +132,9 @@ function setup(used = 0) {
   const env = {
     VERCEL_ENV: "production",
     NEXT_PUBLIC_APP_URL: origin,
-    LISTING_STUDIO_IGUIDE_GATEWAY_KEY: "vck_" + "fixture".repeat(5),
+    LISTING_STUDIO_IGUIDE_OPENAI_SOURCE: "pixel-blaster-assistant-v1",
+    OPENAI_API_KEY: "sk-proj-" + "fixture".repeat(5),
+    LISTING_STUDIO_IGUIDE_GATEWAY_KEY: "vck_" + "unused".repeat(5),
     LISTING_STUDIO_IGUIDE_TRIAL: JSON.stringify(scope),
     LISTING_STUDIO_PILOT_USERS: organizationId + ":" + userId,
     LISTING_STUDIO_APPROVED_GALLERY: [organizationId, bookingId, propertyId].join(":"),
@@ -127,6 +150,7 @@ function setup(used = 0) {
     quota,
     admin: true,
     downloads: [],
+    modelChecks: [],
     edits: [],
     layout: { hidden: [ids[1]] },
     claims: { sub: userId, session_id: uid() },
@@ -176,6 +200,10 @@ function setup(used = 0) {
     createRequire(import.meta.url),
     { env },
     async (url, init) => {
+      if (init.method === "GET") {
+        f.modelChecks.push([url, init]);
+        return f.probeFailure?.() ?? Response.json({ id: "gpt-image-2.6-flare" });
+      }
       f.edits.push([url, init]);
       f.onRender?.();
       return f.error
@@ -185,7 +213,7 @@ function setup(used = 0) {
     f,
   );
   f.get = (suffix = "") => routes.exports.GET(new Request(base + suffix), params);
-  f.post = (value = payload, key = uid(), site = origin, consent = "spacexai/grok-imagine-image") =>
+  f.post = (value = payload, key = uid(), site = origin, consent = "gpt-image-2.6-flare") =>
     routes.exports.POST(
       new Request(base, {
         method: "POST",
@@ -221,12 +249,32 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
     [{ userId, organizationId, role: "admin" }, bookingId, "single=" + ids[0]],
   ]);
   const [[url, { headers, body, redirect, cache }]] = f.edits;
-  assert.equal(url, "https://ai-gateway.vercel.sh/v1/images/edits");
-  assert.equal(headers.Authorization, "Bearer " + f.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY);
+  assert.equal(url, "https://api.openai.com/v1/images/edits");
+  assert.equal(f.modelChecks.length, 1);
+  const [[endpoint, check]] = f.modelChecks;
+  assert.equal(endpoint, "https://api.openai.com/v1/models/gpt-image-2.6-flare");
+  assert.equal(check.redirect, "error");
+  assert.equal(check.body, undefined);
+  assert.equal(check.headers.Authorization, headers.Authorization);
+  assert.equal(headers.Authorization, "Bearer " + f.env.OPENAI_API_KEY);
   assert.equal(redirect, "error");
   assert.equal(cache, "no-store");
-  assert.equal(body.get("model"), "spacexai/grok-imagine-image");
-  assert.deepEqual([...body.keys()].sort(), ["image", "model", "n", "prompt"]);
+  assert.equal(body.get("model"), "gpt-image-2.6-flare");
+  assert.deepEqual([...body.keys()].sort(), [
+    "image",
+    "model",
+    "n",
+    "output_format",
+    "prompt",
+    "quality",
+    "safety_identifier",
+    "size",
+  ]);
+  assert.equal(body.get("quality"), "medium");
+  assert.equal(body.get("output_format"), "jpeg");
+  assert.match(body.get("safety_identifier"), /^[a-f0-9]{64}$/);
+  const [w, h] = body.get("size").split("x").map(Number);
+  assert.ok(w * h <= 1536 * 1024 && w * h >= 655360 && Math.abs(w / h / (640 / 440) - 1) < 0.01);
   assert.equal(body.get("n"), "1");
   assert.equal(body.get("image").name, "room.jpg");
   assert.equal(
@@ -248,7 +296,10 @@ test("only visible approved photos, one sanitized JPEG, a reviewed local downloa
 
 test("production trial is closed to unrelated, stale, hidden or unapproved deliveries and identities", async () => {
   for (const change of [
-    (f) => delete f.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY,
+    (f) => delete f.env.OPENAI_API_KEY,
+    (f) => delete f.env.LISTING_STUDIO_IGUIDE_OPENAI_SOURCE,
+    (f) => (f.env.OPENAI_API_KEY = "sk-admin-" + "x".repeat(23)),
+    (f) => (f.env.LISTING_STUDIO_IGUIDE_OPENAI_SOURCE = "unapproved"),
     (f) => (f.env.OPENAI_API_KEY = f.env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY),
     (f) => (f.env.LISTING_STUDIO_PILOT_USERS += ",*"),
     (f) => (f.env.LISTING_STUDIO_APPROVED_GALLERY = uid()),
@@ -309,7 +360,12 @@ test("no unconfirmed edits, raw inputs, hidden or foreign selections, or cross-o
 
 test("older editors and mismatched provider consent cannot start a render", async () => {
   const f = setup();
-  for (const value of ["", "openai/gpt-image-2", "unknown-provider"]) {
+  for (const value of [
+    "",
+    "spacexai/grok-imagine-image",
+    "openai/gpt-image-2",
+    "unknown-provider",
+  ]) {
     const r = await f.post(payload, uid(), origin, value);
     assert.equal(r.status, 409);
     assert.match((await r.json()).error, /No credit was used/);
@@ -317,6 +373,35 @@ test("older editors and mismatched provider consent cannot start a render", asyn
   assert.equal(f.quota.size + f.downloads.length + f.edits.length, 0);
 });
 
+test("a valid trial for a different company cannot use the default studio’s API key", async () => {
+  const f = setup(),
+    org = uid();
+  f.env.LISTING_STUDIO_IGUIDE_TRIAL = JSON.stringify({ ...scope, organizationId: org });
+  f.env.LISTING_STUDIO_PILOT_USERS = org + ":" + userId;
+  f.env.LISTING_STUDIO_APPROVED_GALLERY = [org, bookingId, propertyId].join(":");
+  f.auth.profile.organizationId = f.booking.organization_id = org;
+  assert.equal((await f.post()).status, 404);
+  assert.equal(f.modelChecks.length + f.downloads.length + f.edits.length, 0);
+});
+test("an inaccessible OpenAI model never spends a slot or switches providers", async () => {
+  for (const fail of [
+    () => Response.json({ id: "wrong" }),
+    () => new Response("private error", { status: 403 }),
+    () => {
+      throw Error("private error");
+    },
+  ]) {
+    const f = setup(2);
+    f.probeFailure = fail;
+    const response = await f.post();
+    assert.equal(response.status, 503);
+    assert.doesNotMatch(await response.text(), /private error|sk-proj/);
+    assert.equal(f.modelChecks.length, 1);
+    assert.equal(f.edits.length, 0);
+    assert.equal(f.quota.size, 2);
+    assert.equal((await (await f.get()).json()).remaining, 8);
+  }
+});
 test("races, prior charges and repeat requests cannot exceed the ten shared slots", async () => {
   const f = setup(9),
     key = uid();

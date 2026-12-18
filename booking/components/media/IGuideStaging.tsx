@@ -304,11 +304,12 @@ export default function IGuideStaging({
           ) : (
             <>
               <div className="flex flex-wrap justify-between gap-2">
-                <h3 className="font-semibold">Choose a photo to stage or declutter</h3>
+                <h3 className="font-semibold">Choose a photo for GPT Image</h3>
                 <p role="status" className="text-sm text-realtor-muted">
                   {access.remaining == null
                     ? "Balance unavailable"
-                    : access.remaining + " photo credits left"}
+                    : access.remaining +
+                      (access.remaining === 1 ? " trial attempt left" : " trial attempts left")}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">

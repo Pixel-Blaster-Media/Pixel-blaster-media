@@ -1,3 +1,4 @@
+import { DEFAULT_ORGANIZATION_ID } from "../organizations/default";
 import { listingStudioApprovedGallery } from "./client-rollout";
 import { pilotIncludes, type StudioIdentity } from "./quota";
 
@@ -18,17 +19,15 @@ export function iguideTrial(
   env: NodeJS.ProcessEnv = process.env,
   now = Date.now(),
 ): IGuideTrial | null {
-  const key = env.LISTING_STUDIO_IGUIDE_GATEWAY_KEY;
+  // Only the default studio can explicitly opt into the same server secret
+  // as the booking assistant. No fallback to a gateway or another tenant.
+  const key = env.OPENAI_API_KEY?.trim();
   const json = env.LISTING_STUDIO_IGUIDE_TRIAL;
   if (
     env.VERCEL_ENV !== "production" ||
+    env.LISTING_STUDIO_IGUIDE_OPENAI_SOURCE !== "pixel-blaster-assistant-v1" ||
     !key ||
-    key.length < 24 ||
-    key.length > 512 ||
-    !/^vck_[a-zA-Z0-9_-]+$/.test(key) ||
-    [env.OPENAI_API_KEY, env.AI_GATEWAY_API_KEY, env.LISTING_STUDIO_CLIENT_OPENAI_API_KEY].some(
-      (x) => x?.trim() === key,
-    ) ||
+    !/^sk-(?!admin-)[A-Za-z0-9_-]{20,500}$/.test(key) ||
     !json ||
     json.length > 2048
   )
@@ -44,6 +43,7 @@ export function iguideTrial(
       ![scope.ownerId, scope.deliveryId, scope.userId].every((id) => uuid.test(id)) ||
       !/^ig[A-Za-z0-9]{4,32}$/.test(scope.portalId) ||
       !/^[0-9a-f]{64}$/.test(scope.galleryDigest) ||
+      scope.organizationId !== DEFAULT_ORGANIZATION_ID ||
       !listingStudioApprovedGallery(scope, env) ||
       !pilotIncludes(env.LISTING_STUDIO_PILOT_USERS, scope) ||
       env.LISTING_STUDIO_PILOT_USERS !== scope.organizationId + ":" + scope.userId
