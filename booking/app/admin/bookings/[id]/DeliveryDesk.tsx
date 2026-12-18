@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronDown, History } from "lucide-react";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { reviewDelivery } from "@/lib/listing-workflow/review";
 import { tomorrowMorning } from "@/lib/listing-workflow/checklist";
@@ -16,7 +17,7 @@ export default async function DeliveryDesk({
   testAddress?: string;
 }) {
   const db = getServiceSupabase();
-  const [snapshot, history, job] = await Promise.all([
+  const [snapshot, history] = await Promise.all([
     reviewDelivery(org, id, actorId).catch(() => null),
     db
       .from("listing_activity")
@@ -25,84 +26,87 @@ export default async function DeliveryDesk({
       .eq("booking_id", id)
       .order("created_at", { ascending: false })
       .limit(60),
-    db
-      .from("listing_delivery_jobs")
-      .select("id,state,due_at,detail,release_downloads,photos_confirmed")
-      .eq("organization_id", org)
-      .eq("booking_id", id)
-      .maybeSingle(),
   ]);
-  const review = snapshot?.review;
+  // Keep cancellation and provider reconciliation available even if a media
+  // lookup failed. Otherwise use the same job the studio reviewed.
+  const job = snapshot
+    ? snapshot.job
+    : (
+        await db
+          .from("listing_delivery_jobs")
+          .select("id,state,due_at,detail,release_downloads")
+          .eq("organization_id", org)
+          .eq("booking_id", id)
+          .maybeSingle()
+      ).data;
   const cron = process.env.CRON_SECRET?.length ?? 0;
   return (
-    <>
+    <div className="mx-auto min-w-0 max-w-4xl space-y-3">
       <Link
         href="/admin/delivery"
-        className="inline-flex text-sm font-semibold text-realtor-primary hover:underline"
+        className="inline-flex min-h-10 items-center text-sm font-semibold text-realtor-primary hover:underline"
       >
         ← All deliveries
       </Link>
-      <div className="grid items-start gap-5 xl:grid-cols-[1.15fr_1fr]">
-        <DeliveryApproval
-          key={[review?.fingerprint, job.data?.id, job.data?.state].join("/")}
-          bookingId={id}
-          review={review ?? null}
-          job={job.data}
-          testAddress={testAddress}
-          tomorrow={tomorrowMorning()}
-          scheduleEnabled={process.env.LISTING_DELIVERY_AUTOMATION === "true" && cron >= 32 && cron <= 512}
-        />
-        <section className="studio-panel min-w-0 space-y-4 p-5">
-          <h2 className="text-lg font-semibold">Listing activity</h2>
-          {history.error ? (
-            <p role="alert">Activity is unavailable.</p>
-          ) : !history.data?.length ? (
-            <p className="text-sm text-realtor-muted">
-              Gallery visits, delivery updates and requests will appear here.
+      <DeliveryApproval
+        key={id}
+        bookingId={id}
+        review={snapshot?.review ?? null}
+        job={
+          job && {
+            id: job.id,
+            state: job.state,
+            detail: job.detail,
+            due_at: job.due_at,
+            release_downloads: job.release_downloads,
+          }
+        }
+        testAddress={testAddress}
+        tomorrow={tomorrowMorning()}
+        scheduleEnabled={process.env.LISTING_DELIVERY_AUTOMATION === "true" && cron >= 32 && cron <= 512}
+      />
+      <details className="studio-panel group min-w-0 px-4 text-sm sm:px-6">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 py-3 font-semibold [&::-webkit-details-marker]:hidden">
+          <History size={17} aria-hidden />
+          Activity history
+          <ChevronDown className="ml-auto group-open:rotate-180" size={17} aria-hidden />
+        </summary>
+        {history.error ? (
+          <p role="alert" className="pb-4">
+            Activity is unavailable.
+          </p>
+        ) : !history.data?.length ? (
+          <p className="pb-4 text-realtor-muted">No activity yet.</p>
+        ) : (
+          <>
+            <p className="pb-3 text-xs text-realtor-muted">
+              Newest first · Toronto time. Download requests show link use only.
             </p>
-          ) : (
-            <ol className="max-h-[34rem] space-y-1 overflow-auto">
+            <ol className="divide-y divide-realtor-primary/10 border-t border-realtor-primary/10">
               {history.data.map((e) => (
-                <li
-                  key={e.id}
-                  className="grid grid-cols-[10px_1fr] gap-3 border-b border-realtor-primary/10 py-3 text-sm"
-                >
-                  <span
-                    className={
-                      "mt-1.5 h-2 w-2 rounded-full " +
-                      (e.actor === "studio"
-                        ? "bg-amber-500"
-                        : e.actor === "system"
-                          ? "bg-slate-400"
-                          : "bg-teal-600")
-                    }
-                  />
-                  <div>
-                    <p className="font-medium">{e.message}</p>
-                    <p className="mt-1 text-xs text-realtor-muted">
-                      {e.actor === "realtor"
-                        ? snapshot?.b.profiles.full_name || "Realtor"
-                        : e.actor === "studio"
-                          ? "Studio"
-                          : "System"}{" "}
-                      ·{" "}
+                <li key={e.id} className="grid gap-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <p className="[overflow-wrap:anywhere]">{e.message}</p>
+                  <p className="text-xs leading-5 text-realtor-muted">
+                    {e.actor === "realtor"
+                      ? snapshot?.b.profiles.full_name || "Realtor"
+                      : e.actor === "studio"
+                        ? "Studio"
+                        : "System"}{" "}
+                    ·{" "}
+                    <time dateTime={e.created_at}>
                       {new Date(e.created_at).toLocaleString("en-CA", {
                         dateStyle: "medium",
                         timeStyle: "short",
                         timeZone: "America/Toronto",
                       })}
-                    </p>
-                  </div>
+                    </time>
+                  </p>
                 </li>
               ))}
             </ol>
-          )}
-          <p className="text-xs text-realtor-muted">
-            Toronto time · Download requests show when a link was used. Saving a file to a device can’t be
-            confirmed.
-          </p>
-        </section>
-      </div>
-    </>
+          </>
+        )}
+      </details>
+    </div>
   );
 }

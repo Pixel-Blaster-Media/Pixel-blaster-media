@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { getServiceSupabase } from "@/lib/supabase/server";
 import { reviewDelivery } from "@/lib/listing-workflow/review";
 
 export default async function DeliverySummary({
@@ -13,19 +12,7 @@ export default async function DeliverySummary({
   id: string;
   compact?: boolean;
 }) {
-  const [s, last] = await Promise.all([
-    reviewDelivery(org, id, actor).catch(() => null),
-    compact
-      ? null
-      : getServiceSupabase()
-          .from("listing_activity")
-          .select("message")
-          .eq("organization_id", org)
-          .eq("booking_id", id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-  ]);
+  const s = await reviewDelivery(org, id, actor).catch(() => null);
   const r = s?.review,
     j = r?.job;
   const needReview = r?.checks.some((c) => c.label === "Photo requests");
@@ -47,25 +34,25 @@ export default async function DeliverySummary({
                 minute: "2-digit",
               })
           : j?.state === "paused"
-            ? "Paused · Review again"
+            ? "Email paused · Review again"
             : needReview
               ? "Photo request pending"
               : j?.state === "sent" || r.previous
-                ? "Delivered"
+                ? "Delivery email sent"
                 : r.headline;
   return (
     <div className="min-w-0 space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <strong>{title}</strong>
-        {last?.data && <span className="text-xs text-realtor-muted">· {last.data.message}</span>}
+        {!compact && r?.contents.photos ? (
+          <span className="text-xs text-realtor-muted">
+            · {r.contents.photos} visible {r.contents.photos === 1 ? "photo" : "photos"}
+          </span>
+        ) : null}
       </div>
       <div className="flex flex-wrap gap-2">
         {r?.checks.map((c, n) => {
-          const pendingApproval =
-            c.label === "Listing photos" &&
-            r.photoApproval &&
-            (!j || j.changed || !["sent", "sending", "scheduled"].includes(j.state));
-          const ready = c.state === "ready" && !pendingApproval;
+          const ready = c.state === "ready";
           return (
             <Link
               key={n}
@@ -80,7 +67,7 @@ export default async function DeliverySummary({
             >
               {ready ? "✓ " : ""}
               {c.label}
-              {pendingApproval ? " · Confirm" : c.state === "confirm" ? " · Check" : ""}
+              {c.state === "confirm" ? " · Review" : c.state === "missing" ? " · " + c.hint : ""}
             </Link>
           );
         })}

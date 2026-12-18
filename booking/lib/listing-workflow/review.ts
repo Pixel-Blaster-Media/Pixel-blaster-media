@@ -22,6 +22,8 @@ type Order = DeliveryBooking & {
   unit_number: string | null;
   scheduled_at: string | null;
   quickbooks_invoice_url: string | null;
+  quickbooks_invoice_id: string | null;
+  quickbooks_invoice_status: string | null;
   suppress_realtor_notifications: boolean;
   properties: {
     id: string;
@@ -93,7 +95,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
   const { data: b, error } = await db
     .from("bookings")
     .select(
-      "id,organization_id,property_id,owner_id,status,lifecycle_version,services,add_ons,scheduled_at,unit_number,iguide_id,iguide_portal_id,realtor_media_access,allow_staging_requests,suppress_realtor_notifications,quickbooks_invoice_url,properties(id,organization_id,owner_id,street_address,city,province,postal_code),profiles(id,organization_id,full_name,email,delivery_cc_emails,archived_at)",
+      "id,organization_id,property_id,owner_id,status,lifecycle_version,services,add_ons,scheduled_at,unit_number,iguide_id,iguide_portal_id,realtor_media_access,allow_staging_requests,suppress_realtor_notifications,quickbooks_invoice_url,quickbooks_invoice_id,quickbooks_invoice_status,properties(id,organization_id,owner_id,street_address,city,province,postal_code),profiles(id,organization_id,full_name,email,delivery_cc_emails,archived_at)",
     )
     .eq("organization_id", org)
     .eq("id", id)
@@ -270,11 +272,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
         : null;
   const canSchedule = !blocker && !checks.some((c) => c.state === "missing");
   const eligible = canSchedule && b.realtor_media_access === "download";
-  const headline =
-    blocker ??
-    (canSchedule && photoApproval
-      ? "Confirm the gallery"
-      : summary(checks, b.realtor_media_access === "download"));
+  const headline = blocker ?? summary(checks, b.realtor_media_access === "download");
   const address = [
     b.unit_number && "Unit " + b.unit_number,
     b.properties.street_address,
@@ -290,6 +288,8 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     access: Order["realtor_media_access"],
     version: number,
     invoiceLink: string | null,
+    invoiceStatus = b.quickbooks_invoice_status,
+    invoiceId = b.quickbooks_invoice_id,
   ) =>
     createHash("sha256")
       .update(
@@ -299,6 +299,8 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
             realtor_media_access: access,
             lifecycle_version: version,
             quickbooks_invoice_url: invoiceLink,
+            quickbooks_invoice_status: invoiceStatus,
+            quickbooks_invoice_id: invoiceId,
           },
           ready,
           photos,
@@ -335,6 +337,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     job: current,
     review: {
       checks,
+      blocker,
       headline,
       eligible,
       canSchedule,
@@ -342,6 +345,11 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       contents,
       access: b.realtor_media_access,
       address,
+      recipientName: b.profiles.full_name,
+      billingPending:
+        settings.invoiceTiming === "on_delivery" &&
+        b.quickbooks_invoice_status === "billing_pending" &&
+        !invoice,
       fingerprint,
       recipient,
       copies,

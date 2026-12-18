@@ -258,12 +258,12 @@ async function dispatch(job: DeliveryJob, invoice: Invoice): Promise<Result> {
   let attempted = false;
   let released = false;
   let billingWarning: string | undefined;
-  const read = async (expected = job.fingerprint, alternate?: string) => {
+  const read = async (expected = job.fingerprint, ...alternates: string[]) => {
     const s = await reviewDelivery(job.organization_id, job.booking_id, job.approved_by);
     if (
       s.job?.id !== job.id ||
       s.job.state !== "sending" ||
-      (s.review.fingerprint !== expected && s.review.fingerprint !== alternate) ||
+      (s.review.fingerprint !== expected && !alternates.includes(s.review.fingerprint)) ||
       (s.review.photoApproval && !job.photos_confirmed) ||
       !s.review.canSchedule ||
       s.review.access !== (job.release_downloads && !released ? "view" : "download")
@@ -283,26 +283,46 @@ async function dispatch(job: DeliveryJob, invoice: Invoice): Promise<Result> {
     // Validate every link and render the template before taking a billing action.
     renderDelivery(initial, origin, details, null);
     let invoiceUrl: string | null = null;
-    let billedFingerprint: string | undefined;
+    const billingUpdates: string[] = [];
     if (initial.settings.invoiceTiming === "on_delivery") {
       invoiceUrl = initial.invoice;
       if (!invoiceUrl) {
         await read();
         const result = await invoice(job.booking_id, initial.admin).catch(() => null);
-        if (result?.ok) {
-          invoiceUrl = result.invoiceUrl ?? null;
-          // The invoice RPC writes one booking row. Reject any other change.
-          billedFingerprint = initial.fingerprintFor(
-            initial.review.access,
-            initial.b.lifecycle_version + 1,
-            invoiceUrl,
-          );
-        } else
-          billingWarning =
-            "Media delivery is available. Your billing needs attention. The invoice was not confirmed.";
+        const {
+          quickbooks_invoice_status: status,
+          quickbooks_invoice_id: id,
+          lifecycle_version: version,
+        } = initial.b;
+        const access = initial.review.access;
+        // request_quickbooks_invoice records the first billing intent even if
+        // QuickBooks is offline. It updates the booking once, from null only.
+        // Project from the approved snapshot, never from the re-read booking.
+        if (result?.ok && result.invoiceUrl) {
+          invoiceUrl = result.invoiceUrl;
+          const invoiceId = new URL(invoiceUrl).searchParams.get("txnId");
+          if (
+            !id &&
+            (status === null || status === "billing_pending") &&
+            invoiceId &&
+            /^\d{1,64}$/.test(invoiceId)
+          ) {
+            // begin and finish each write once, in addition to a new intent.
+            const after = version + (status === null ? 3 : 2);
+            for (const settled of ["open", "paid"])
+              billingUpdates.push(initial.fingerprintFor(access, after, invoiceUrl, settled, invoiceId));
+          } else {
+            billingUpdates.push(initial.fingerprintFor(access, version + 1, invoiceUrl));
+          }
+        } else {
+          billingWarning = "Your billing needs attention. No invoice was included. Check QuickBooks first.";
+          if (!id && status === null)
+            billingUpdates.push(initial.fingerprintFor(access, version + 1, null, "billing_pending"));
+        }
       }
     }
-    let latest = await read(job.fingerprint, billedFingerprint);
+    let latest = await read(job.fingerprint, ...billingUpdates);
+    if (invoiceUrl && invoiceUrl !== latest.invoice) throw Error("Invoice could not be verified");
     if (job.release_downloads) {
       const version = latest.b.lifecycle_version;
       const unlock = await getServiceSupabase().rpc("release_listing_downloads", {

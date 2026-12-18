@@ -53,14 +53,14 @@ for (const outcome of [
       },
       bookingId: "fixture",
       action: "approve",
-      r: approval,
-      extras: "",
+      r: { ...approval, photoApproval: true },
+      options: { extras: "", when: "", confirmed: true, hold: false },
       job: null,
-      when: "",
-      confirmed: false,
-      photosConfirmed: true,
-      hold: false,
-      report: (e) => (context.message = e),
+      top: { current: null },
+      report: (notice) => {
+        context.message = notice.text;
+        context.error = notice.error;
+      },
       router: { refresh() {} },
     };
     vm.runInNewContext(
@@ -77,6 +77,7 @@ for (const outcome of [
     vm.runInNewContext(compile("globalThis.run=" + callback.getText(ui)), context);
     await context.run();
     assert.ok(context.message?.includes(billingWarning), "UI warning missing");
+    assert.equal(context.error, !outcome.ok);
     if (!outcome.ok) {
       assert.ok(context.message.includes(outcome.error));
       assert.ok(!context.message.includes("Delivery email sent."));

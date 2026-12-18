@@ -14,9 +14,13 @@ const mocks = {
   "@/lib/integrations/quickbooks/invoice": `
    export async function requestInvoiceForBooking(org,id) {
     fixture.billingCalls.push([org,id]);
+    if (fixture.onRequestInvoice) return fixture.onRequestInvoice();
     return false;
    }
-   export function createInvoiceForBooking(){throw Error("Billing disabled")}
+   export function createInvoiceForBooking(){
+     if(fixture.offlineBilling) return {ok:false,error:"QuickBooks is not connected."};
+     throw Error("Billing disabled")
+   }
    export function adoptInvoiceForBooking(){throw Error("Billing disabled")}
    export function refreshInvoiceStatus(){throw Error("Billing disabled")}
   `,
@@ -143,6 +147,8 @@ export function workflowFixture(
     allow_staging_requests: true,
     realtor_media_access: "download",
     lifecycle_version: 8,
+    quickbooks_invoice_id: null,
+    quickbooks_invoice_status: null,
     quickbooks_invoice_url: "https://example.invalid/invoice",
     services: ["residential_photography"],
     add_ons: [],
@@ -170,6 +176,7 @@ export function workflowFixture(
     profiles: [ownerProfile, { id: actorId, organization_id: org, archived_at: null, email: admin.email }],
     organization_members: [{ profile_id: actorId, organization_id: org, role: "owner" }],
     catalog_items: [],
+    integration_jobs: [],
     iguide_jobs: [],
     listing_websites: [],
     deliverables: [],
@@ -408,4 +415,65 @@ export function workflowFixture(
       },
     ) => api.tick(invoice, Date.now() + 10000),
   });
+}
+
+// An imported iGUIDE with no setup address, a separately uploaded reel and
+// an offline accounting connection. All data and destinations are synthetic.
+export function bundledShoot() {
+  const f = workflowFixture();
+  f.runtime = () => null;
+  Object.assign(f.booking, {
+    services: ["social_media_special"],
+    iguide_id: "sample_road",
+    iguide_portal_id: uid(),
+    lifecycle_version: 7,
+    quickbooks_invoice_url: null,
+  });
+  f.tables.catalog_items.push({
+    organization_id: f.booking.organization_id,
+    slug: "social_media_special",
+    is_aerial: true,
+    is_photo: true,
+    is_iguide: true,
+    is_video: true,
+  });
+  const url = "https://youriguide.com/sample_road/";
+  const metadata = {
+    alias: "sample_road",
+    portal_id: f.booking.iguide_portal_id,
+    photo_source: "gallery",
+    image_urls: Array.from({ length: 75 }, (_, i) => url + "photo" + i + ".jpg"),
+    pdf_imperial: url + "doc/floor_imperial.pdf",
+    pdf_metric: url + "doc/floor_metric.pdf",
+    jpg_imperial: [1, 2, 3].map((n) => ({ url: url + "doc/floor_" + n + ".jpg" })),
+    unbranded_url: url + "unbranded",
+  };
+  for (const type of ["virtual_tour", "floor_plan", "photo_gallery"])
+    f.tables.deliverables.push({
+      ...f.scopeKeys,
+      id: uid(),
+      type,
+      source: "iguide",
+      url,
+      ready_at: "2026",
+      metadata,
+    });
+  f.tables.deliverables.push({
+    ...f.scopeKeys,
+    id: uid(),
+    type: "video",
+    source: "manual",
+    url: "https://example.invalid/reel",
+    ready_at: "2026",
+    metadata: { delivery_label: "Social reel" },
+  });
+  f.offlineBilling = true;
+  f.onRequestInvoice = () => {
+    if (f.booking.quickbooks_invoice_status === null) {
+      f.booking.quickbooks_invoice_status = "billing_pending";
+      f.booking.lifecycle_version++;
+    }
+    return true;
+  };
+  return f;
 }
