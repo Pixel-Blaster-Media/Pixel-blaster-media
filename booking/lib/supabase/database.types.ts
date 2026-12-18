@@ -1348,6 +1348,15 @@ type ListingGalleryItemsTable = CanonicalMediaTable<{
 export interface Database {
   public: {
     Tables: {
+      booking_fotello_sessions: WorkflowTable<{
+        organization_id: string;
+        booking_id: string;
+        property_id: string;
+        listing_id: string | null;
+        revision: string;
+        state: Json;
+        updated_at: string;
+      }, "updated_at">;
       vendor_contacts: {
         Row: { organization_id: string; email: string; name: string; logo_url: string | null };
         Insert: { organization_id: string; email: string; name: string; logo_url?: string | null };

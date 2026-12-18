@@ -114,6 +114,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/booking/internal-shoot-notes-server': { loadBookingInternalNote: async args => { calls.push('private-notes'); assert.equal(args.organizationId, 'tenant'); return { notes: null, revision: 0 }; } },
     '@/lib/booking/catalog': { getFullCatalog: async () => { calls.push('catalog'); return { bundles: [], aLaCarte: [], addons: [] }; } },
     '@/lib/integrations/iguide/portal-client': { hasPortalCredentials: async () => { calls.push('portal'); return true; } },
+    '@/lib/integrations/fotello/access': pure('integrations/fotello/access'),
     '@/lib/integrations/provider-enablement': { isPhotoEditingProviderEnabled: async provider => { calls.push(provider); return true; } },
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },
   };

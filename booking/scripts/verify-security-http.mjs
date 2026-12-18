@@ -356,6 +356,20 @@ async function runAssertions() {
   );
   assert.equal(response.headers["x-content-type-options"], "nosniff");
   console.log("live_security_headers=ok");
+
+  const editor = "/api/admin/fotello/12345678-1234-4321-8765-123456789abc";
+  const editorHeaders = {
+    ...(await productionProxyHeaders("POST", editor)),
+    "Content-Type": "application/json",
+  };
+  for (const [origin, status] of [["https://other.example.invalid", 403], [CANONICAL_URL, 401]]) {
+    response = await request(
+      "POST", editor, PRODUCTION_PROXY_HOST, { ...editorHeaders, Origin: origin },
+      [Buffer.from('{"op":"status"}')],
+    );
+    expectStatus("fotello_studio_boundary_" + status, response, status);
+    assert.match(String(response.headers["cache-control"]), /no-store/);
+  }
 }
 
 function request(method, path, host, headers = {}, body) {
