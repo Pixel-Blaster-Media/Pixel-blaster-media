@@ -4,7 +4,8 @@ import { randomUUID as uid } from "node:crypto";
 import { checklist, scheduleTime, tomorrowMorning, mailCopies } from "../lib/listing-workflow/checklist.ts";
 import { favourites, disclosure } from "../lib/listing-workflow/artwork.ts";
 import { roomGroups, signature } from "../lib/listing-workflow/angles.ts";
-import { workflowFixture } from "./helpers/listing-workflow.mjs";
+import { workflowFixture, bundledShoot } from "./helpers/listing-workflow.mjs";
+import { loadSource } from "./helpers/source-module.mjs";
 
 import { deliveryProof } from "./helpers/photo-finals-delivery.mjs";
 test("approved email links follow current releases and withdrawal before send requires a new approval", async () => {
@@ -45,11 +46,26 @@ test("order coverage accounts for bundles, standalone services, unknown extras a
   assert.deepEqual(names(["iguide_measurements"], { ...stub, packageType: "radix" }), ["Virtual tour"]);
   const tasks = checklist(["ultimate", "twilight", "custom"], [], stub);
   assert.equal(tasks.find((c) => c.label === "Social reel").state, "missing");
-  assert.equal(tasks.filter((c) => c.state === "confirm").length, 3);
+  assert.deepEqual(
+    tasks.filter((c) => c.state === "confirm").map((c) => c.label),
+    ["Twilight exterior", "custom"],
+  );
   assert.equal(
     checklist(["stills"], [{ slug: "stills", name: "Stills", is_photo: true }], stub)[0].state,
     "ready",
   );
+});
+test("included aerials need no separate upload, independent drone work still needs evidence", () => {
+  for (const slug of ["social_media_special", "social_media_plus", "ultimate"]) {
+    const catalog = [{ slug, is_aerial: true, is_iguide: true, is_photo: true, is_video: true }];
+    const media = { ...stub, videos: slug === "ultimate" ? 2 : 1 };
+    const rows = checklist([slug], catalog, media);
+    assert.equal(rows.length, slug === "ultimate" ? 5 : 4);
+    assert.ok(rows.every((c) => c.state === "ready" && !/Waiting|Add |Confirm/.test(c.hint)));
+    assert.equal(checklist([slug, "aerial_add_on"], catalog, media).at(-1).state, "confirm");
+  }
+  assert.equal(checklist(["drone"], [], { ...stub, photos: 0, videos: 0 })[0].state, "missing");
+  assert.equal(checklist(["drone"], [], { ...stub, aerial: true })[0].state, "ready");
 });
 test("Toronto scheduling rejects invalid, expired, duplicate and missing local times", () => {
   assert.equal(scheduleTime("2027-01-12T08:00", 0), "2027-01-12T13:00:00.000Z");
@@ -220,6 +236,156 @@ test("a changed layout, revoked access, changed recipients, withdrawn release or
     assert.equal(f.sent.length, 0);
   }
 });
+test("saving a billing request with no QuickBooks connection does not block the approved media", async () => {
+  for (const retry of [false, true]) {
+    const f = bundledShoot();
+    if (retry) {
+      f.onRequestInvoice();
+      f.tables.listing_delivery_jobs.push({ ...f.scopeKeys, id: uid(), state: "paused", booking_version: 7 });
+    }
+    const { review: r } = await f.read();
+    assert.equal(r.contents.photos, 75);
+    assert.equal(r.contents.tours, 1);
+    assert.equal(r.contents.planPdfs, 2);
+    assert.equal(r.contents.floors, 3);
+    assert.equal(r.contents.videos, 1);
+    assert.equal(r.checks.filter((c) => c.state === "ready").length, 4);
+    assert.deepEqual(
+      r.checks.filter((c) => c.state === "confirm").map((c) => c.label),
+      ["iGUIDE address and unit"],
+    );
+    assert.equal((await f.approve("", "", { confirmed: false })).ok, false);
+    assert.equal(f.billingCalls.length, 0);
+    const result = await f.approve();
+    assert.equal(result.ok, true, result.error);
+    assert.match(result.billingWarning, /invoice/i);
+    assert.equal(f.booking.lifecycle_version, 8);
+    assert.equal(f.job().state, "sent");
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.receipts, 1);
+    assert.doesNotMatch(f.sent[0].html, /billing_pending|QuickBooks|billing needs/i);
+  }
+});
+test("one studio sign-off covers the visible photos and unit, resets on changes, and preserves the email outcome", async () => {
+  const React = await import("react");
+  const { create, act } = await import("react-test-renderer");
+  const f = bundledShoot();
+  const Approval = loadSource("app/admin/bookings/[id]/DeliveryApproval.tsx", {
+    react: React,
+    "react/jsx-runtime": await import("react/jsx-runtime"),
+    "lucide-react": await import("lucide-react"),
+    "next/navigation": { useRouter: () => ({ refresh() {} }) },
+    "./actions": f.api,
+  }).default;
+  const panel = async () => {
+    const { review, job } = await f.read();
+    return React.createElement(Approval, { bookingId: f.booking.id, review, job, scheduleEnabled: false });
+  };
+  const active = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  let view;
+  try {
+    await act(async () => {
+      view = create(await panel());
+    });
+    const checkbox = () => view.root.findByProps({ type: "checkbox" });
+    const primary = () =>
+      view.root.findAllByType("button").find((b) => b.props.className.includes("studio-primary"));
+    const inspect = () => JSON.stringify(view.toJSON());
+    assert.match(inspect(), /75 visible/);
+    assert.match(inspect(), /iGUIDE address and unit/);
+    assert.doesNotMatch(inspect(), /Aerial coverage|lucide-clock|Waiting for iGUIDE/);
+    assert.equal(view.root.findAllByProps({ type: "checkbox" }).length, 1);
+    assert.equal(primary().props.disabled, true);
+    await act(async () => checkbox().props.onChange({ target: { checked: true } }));
+    assert.equal(primary().props.disabled, false);
+    f.booking.unit_number = "11";
+    await act(async () => view.update(await panel()));
+    assert.equal(checkbox().props.checked, false);
+    assert.equal(primary().props.disabled, true);
+    await act(async () => checkbox().props.onChange({ target: { checked: true } }));
+    await act(async () => primary().props.onClick());
+    assert.equal(f.sent.length, 1);
+    assert.equal(f.job().photos_confirmed, true);
+    await act(async () => view.update(await panel()));
+    assert.match(inspect(), /Delivery email sent/);
+    assert.match(inspect(), /No invoice was included/);
+    assert.equal(primary().props.disabled, true);
+    f.job().state = "check";
+    await act(async () => view.update(await panel()));
+    assert.equal(primary(), undefined);
+    assert.match(inspect(), /Verified unsent/);
+  } finally {
+    await act(async () => view?.unmount());
+    globalThis.IS_REACT_ACT_ENVIRONMENT = active;
+  }
+});
+test("a pending invoice never excuses another booking write, changed media, access or recipients", async () => {
+  for (const change of [
+    (f) => f.booking.lifecycle_version++,
+    (f) => (f.booking.profiles.email = "new@example.invalid"),
+    (f) => (f.booking.unit_number = "26"),
+    (f) => (f.booking.realtor_media_access = "view"),
+    (f) => (f.state.complete = false),
+    (f) => (f.booking.quickbooks_invoice_url = "https://example.invalid/other"),
+    (f) => (f.booking.quickbooks_invoice_status = "creating"),
+  ]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    f.onRequestInvoice = () => {
+      f.booking.quickbooks_invoice_status = "billing_pending";
+      f.booking.lifecycle_version++;
+      change(f);
+      return false;
+    };
+    assert.equal((await f.approve()).ok, false);
+    assert.equal(f.job().state, "paused");
+    assert.equal(f.sent.length, 0);
+    assert.equal(f.receipts, 0);
+  }
+});
+test("scheduled delivery accepts the exact QuickBooks request, claim and receipt writes", async () => {
+  for (const pending of [true, false]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    if (pending) f.booking.quickbooks_invoice_status = "billing_pending";
+    assert.ok((await f.approve(future, "", { releaseDownloads: true })).ok);
+    f.job().due_at = "2020";
+    await f.tick(async () => {
+      f.booking.lifecycle_version += pending ? 2 : 3;
+      f.booking.quickbooks_invoice_status = pending ? "open" : "paid";
+      f.booking.quickbooks_invoice_id = "42";
+      f.booking.quickbooks_invoice_url = "https://app.qbo.intuit.com/app/invoice?txnId=42&realmId=12";
+      return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
+    });
+    assert.equal(f.job().state, "sent", f.job().detail);
+    assert.equal(f.booking.realtor_media_access, "download");
+    assert.equal(f.sent.length, 1);
+    assert.match(f.sent[0].html, /txnId=42/);
+  }
+});
+test("an unrecorded receipt or a changed invoice never opens a scheduled gallery", async () => {
+  for (const change of ["not_saved", "wrong_id", "extra_write", "different_url", "in_progress"]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    assert.ok((await f.approve(future, "", { releaseDownloads: true })).ok);
+    f.job().due_at = "2020";
+    await f.tick(async () => {
+      const invoiceUrl = "https://app.qbo.intuit.com/app/invoice?txnId=42&realmId=12";
+      if (change !== "not_saved") {
+        f.booking.lifecycle_version += change === "extra_write" ? 4 : 3;
+        f.booking.quickbooks_invoice_status = change === "in_progress" ? "creating" : "open";
+        f.booking.quickbooks_invoice_id = change === "wrong_id" ? "43" : "42";
+        f.booking.quickbooks_invoice_url =
+          change === "different_url" ? "https://example.invalid/other" : invoiceUrl;
+      }
+      return { ok: true, invoiceUrl };
+    });
+    assert.equal(f.job().state, "paused", change);
+    assert.equal(f.booking.realtor_media_access, "view");
+    assert.equal(f.sent.length, 0);
+  }
+});
 test("worker runs once, preserves extras and rechecks between billing and send", async () => {
   const f = workflowFixture();
   f.booking.quickbooks_invoice_url = null;
@@ -229,7 +395,9 @@ test("worker runs once, preserves extras and rechecks between billing and send",
   let invoices = 0;
   const invoice = async () => {
     invoices++;
-    return { ok: true, invoiceUrl: "https://example.invalid/paid" };
+    f.booking.lifecycle_version++;
+    f.booking.quickbooks_invoice_url = "https://example.invalid/paid";
+    return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
   };
   f.job().due_at = "2020";
   await Promise.all([f.tick(invoice), f.tick(invoice)]);
@@ -311,7 +479,12 @@ test("iGUIDE staging requests require permission, visible originals and a valid 
   f.booking.iguide_id = "sample_road";
   const url = "https://youriguide.com/sample_road/";
   f.tables.deliverables.push({
-    ...f.scopeKeys, id: uid(), type: "photo_gallery", source: "iguide", url, ready_at: "2026",
+    ...f.scopeKeys,
+    id: uid(),
+    type: "photo_gallery",
+    source: "iguide",
+    url,
+    ready_at: "2026",
     metadata: { alias: "sample_road", photo_source: "gallery", image_urls: [url + "one.jpg"] },
   });
   const [{ id }] = (await f.read()).assets.photos;
@@ -322,7 +495,11 @@ test("iGUIDE staging requests require permission, visible originals and a valid 
   f.booking.allow_staging_requests = true;
   assert.equal((await send({ value: "Bad preset" })).status, 400);
   f.tables.listing_gallery_layouts.push({
-    ...f.scopeKeys, gallery: "iguide", photo_order: [id], hidden: [id], revision: uid(),
+    ...f.scopeKeys,
+    gallery: "iguide",
+    photo_order: [id],
+    hidden: [id],
+    revision: uid(),
   });
   assert.equal((await send()).status, 409);
   f.tables.listing_gallery_layouts.pop();

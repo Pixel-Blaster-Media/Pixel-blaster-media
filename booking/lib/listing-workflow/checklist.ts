@@ -40,9 +40,9 @@ const defaults: Record<string, string[]> = {
   virtual_staging: ["photos", "stage"],
   rush_24h: [],
   blue_print: ["photos", "tour"],
-  social_media_special: ["photos", "tour", "aerial", "reel"],
-  social_media_plus: ["photos", "tour", "aerial", "video"],
-  ultimate: ["photos", "tour", "aerial", "reel", "video"],
+  social_media_special: ["photos", "tour", "reel"],
+  social_media_plus: ["photos", "tour", "video"],
+  ultimate: ["photos", "tour", "reel", "video"],
 };
 
 // The catalogue describes products. Only the current delivery projection proves
@@ -58,7 +58,9 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
       if (item.is_photo && !item.is_aerial) required.add("photos");
       if (item.is_iguide && slug !== "floor_plan") required.add("tour");
       if (item.is_video && !fallback?.includes("reel")) required.add("video");
-      if (item.is_aerial) required.add("aerial");
+      // In a photo bundle aerials are delivered in the same gallery. Keep
+      // independently ordered drone work on the review, even alongside a bundle.
+      if (item.is_aerial && !fallback?.includes("photos")) required.add("aerial");
     }
     if (!fallback && !(item?.is_photo || item?.is_video || item?.is_aerial || item?.is_iguide))
       manual.add(item?.name || slug.replaceAll("_", " "));
@@ -66,7 +68,12 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
   if (required.has("tour") && e.packageType?.toLowerCase() !== "radix") required.add("plans");
   const checks: Check[] = [];
   const add = (label: string, tab: string, ok: boolean, hint: string, confirm = false) => {
-    checks.push({ label, tab, state: ok ? "ready" : confirm ? "confirm" : "missing", hint });
+    checks.push({
+      label,
+      tab,
+      state: ok ? "ready" : confirm ? "confirm" : "missing",
+      hint: ok && label !== "Listing photos" ? "Ready" : hint,
+    });
   };
   const photo = e.photos > 0 || e.external;
   const any = !!(photo || e.tours || e.plans || e.videos || e.aerial);
@@ -92,8 +99,8 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
     add("Social reel", "videos", e.videos >= (both ? 2 : 1), both ? "Add a separate reel" : "Add the reel");
   if (required.has("aerial"))
     add(
-      "Aerial coverage",
-      "media",
+      "Drone add-on",
+      e.aerial ? "videos" : "media",
       e.aerial,
       photo || e.videos ? "Confirm drone coverage is included" : "Add aerial photos or video",
       photo || !!e.videos,
@@ -126,8 +133,8 @@ export function summary(checks: Check[], download: boolean) {
     (!download
       ? "Enable downloads"
       : checks.some((c) => c.state === "confirm")
-        ? "Confirm coverage"
-        : "Ready to review")
+        ? "Review before sending"
+        : "Ready to send")
   );
 }
 
