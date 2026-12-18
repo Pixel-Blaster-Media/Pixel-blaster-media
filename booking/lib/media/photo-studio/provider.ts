@@ -19,15 +19,37 @@ export async function editListingStudioPhoto(key: string, jpeg: Buffer, prompt: 
   return readImageResult(response);
 }
 
-// No fallback, automatic retry, public image URL, or user-provided prompt. The
-// dedicated, expiring Gateway key only exists on the server.
-export async function editIGuidePhoto(key: string, jpeg: Buffer, prompt: string) {
+// The model lookup sends no photo, prompt or listing data and generates no
+// image. A valid key alone cannot prove remaining credit or permission to edit.
+export async function canAccessIGuideModel(key: string) {
+  try {
+    const response = await fetch("https://api.openai.com/v1/models/" + IGUIDE_IMAGE_MODEL, {
+      method: "GET", headers: { Authorization: "Bearer " + key },
+      redirect: "error", cache: "no-store", signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      return false;
+    }
+    const model = JSON.parse((await boundedPhotoBytes(response, 65536)).toString("utf8"));
+    return model?.id === IGUIDE_IMAGE_MODEL;
+  } catch {
+    return false;
+  }
+}
+
+// One bounded image edit, no alternate provider or automatic retry.
+export async function editIGuidePhoto(key: string, jpeg: Buffer, prompt: string, size: string, safetyId: string) {
   const form = new FormData();
   form.set("model", IGUIDE_IMAGE_MODEL);
   form.set("prompt", prompt);
+  form.set("quality", "medium");
+  form.set("size", size);
+  form.set("output_format", "jpeg");
+  form.set("safety_identifier", safetyId);
   form.set("n", "1");
   form.set("image", new Blob([new Uint8Array(jpeg)], {type:"image/jpeg"}), "room.jpg");
-  const response = await fetch("https://ai-gateway.vercel.sh/v1/images/edits", {
+  const response = await fetch("https://api.openai.com/v1/images/edits", {
     method: "POST", headers: {Authorization: "Bearer " + key}, body: form,
     redirect: "error", cache: "no-store", signal: AbortSignal.timeout(150_000),
   });

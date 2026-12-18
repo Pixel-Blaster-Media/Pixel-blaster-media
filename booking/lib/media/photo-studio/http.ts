@@ -11,13 +11,14 @@ type GallerySelection = {bookingId: string; imageId: string};
 type PhotoStudioDependencies = {
   authorize(propertyId: string): Promise<Principal | null>;
   readGallery(principal: Principal, propertyId: string, selection: GallerySelection): Promise<GalleryPhoto | null>;
-  getEditor(principal: Principal): Promise<((jpeg: Buffer, prompt: string, reference?: Buffer) => Promise<Buffer>) | null>;
+  getEditor(principal: Principal, dimensions: {width: number; height: number}): Promise<((jpeg: Buffer, prompt: string, reference?: Buffer) => Promise<Buffer>) | null>;
   reserve(principal: Principal): Promise<"ok" | "limited" | "unavailable">;
   claimRequest?(principal: Principal, requestId: string): Promise<"ok" | "duplicate" | "unavailable">;
   sameOrigin(request: Request): Promise<boolean>;
   matchAnglesEnabled?(): boolean;
   galleryPresetsOnly?(): boolean;
   presetRequestLimit?: number;
+  editorUnavailable?: string;
 };
 const privateHeaders = {
   "Cache-Control": "private, no-store",
@@ -63,9 +64,9 @@ export function createPhotoStudioHandler(deps: PhotoStudioDependencies) {
       return fail("Could not read this photo. Choose another approved photo or try an exported JPEG.", 422);
     }
     let render: Awaited<ReturnType<PhotoStudioDependencies["getEditor"]>>;
-    try { render = await deps.getEditor(principal); }
-    catch { return fail("The image editor is not configured for this pilot.", 503); }
-    if (!render) return fail("The image editor is not configured for this pilot.", 503);
+    try { render = await deps.getEditor(principal, original.info); }
+    catch { return fail(deps.editorUnavailable ?? "The image editor is not configured for this pilot.", 503); }
+    if (!render) return fail(deps.editorUnavailable ?? "The image editor is not configured for this pilot.", 503);
     if (request.signal.aborted) return fail("Request cancelled before rendering.", 409);
     try {
       if (clientMode) {
