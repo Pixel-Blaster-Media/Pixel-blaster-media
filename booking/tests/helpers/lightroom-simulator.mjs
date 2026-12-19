@@ -23,6 +23,9 @@ function simulator() {
     adds,
     interrupt: false,
     changed: null,
+    onRender: null,
+    lookups: [],
+    reads: [],
   };
   const send = async (url, init) => {
     const u = new URL(url);
@@ -99,10 +102,16 @@ function simulator() {
       assert.equal(init.method, "POST");
       assert.equal(init.headers["X-Generate-Renditions"], "fullsize");
       renders.push(id);
+      state.onRender?.(asset, id);
       return json({}, 202);
     }
     assert.equal(size, "fullsize");
+    if (init.method === "HEAD") {
+      state.lookups.push(id);
+      return new Response(null, { status: rendered.has(id) ? 200 : 404 });
+    }
     assert.equal(init.method, "GET");
+    state.reads.push(id);
     if (state.changed) state.changed();
     return rendered.has(id) ? new Response(rendered.get(id)) : json({}, 404);
   };

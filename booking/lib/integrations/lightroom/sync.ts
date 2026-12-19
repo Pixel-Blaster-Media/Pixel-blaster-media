@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { adobeId, check, digest, type Lightroom } from "./client.ts";
+import { adobeId, check, digest, type AlbumEntry, type Lightroom } from "./client.ts";
 import { validId, type Shot } from "../fotello/editor.ts";
 
 export type Source =
@@ -175,35 +175,40 @@ export async function sync(job: Plan, io: Transport) {
         : items.indexOf(byId.get(a.id)!) - items.indexOf(byId.get(b.id)!),
     );
   }
-  const picks = await selections();
-  job.picked = picks.map((p) => p.id);
-  for (const item of items) {
-    const match = picks.find((p) => p.id === item.id);
-    if (!match || match.stamp !== item.render?.stamp) delete item.render;
-    if (match && match.stamp !== item.result?.stamp) delete item.result;
+  function reconcilePicks(picks: AlbumEntry[]) {
+    job.picked = picks.map((p) => p.id);
+    for (const item of items) {
+      const match = picks.find((p) => p.id === item.id);
+      if (!match || match.stamp !== item.render?.stamp) delete item.render;
+      if (match && match.stamp !== item.result?.stamp) delete item.result;
+    }
   }
+  const picks = await selections();
+  reconcilePicks(picks);
   await checkpoint();
   for (const pick of picks) {
     if (!canRun()) return;
     const item = byId.get(pick.id)!;
-    if (item.result || (item.render && Date.now() - item.render.started < 30 * 60_000)) continue;
-    await adobe.render(item.id);
-    item.render = { stamp: pick.stamp, started: Date.now() };
-    await checkpoint();
-  }
-  for (const pick of picks) {
-    if (!canRun()) return;
-    const item = byId.get(pick.id)!;
-    if (item.result || !item.render) continue;
+    if (item.result) continue;
+    // A completed JPEG can already exist, including after a previous interrupted check.
+    // Ask for a new render only when one is missing and no current render is pending.
     const bytes = await adobe.fullsize(item.id);
-    if (!bytes) continue;
-    // An edit or unflag during a render invalidates the old response.
+    if (!bytes) {
+      if (item.render && Date.now() - item.render.started < 10 * 60_000) continue;
+      if (!canRun()) return;
+      await adobe.render(item.id);
+      item.render = { stamp: pick.stamp, started: Date.now() };
+      await checkpoint();
+      continue;
+    }
+    if (!canRun()) return;
+    // Keep the latest flags visible, but never accept stale bytes after an edit or unflag.
     const current = await selections();
     if (
       current.length !== picks.length ||
       current.some((p, i) => p.id !== picks[i].id || p.stamp !== picks[i].stamp)
     ) {
-      job.picked = [];
+      reconcilePicks(current);
       await checkpoint();
       return;
     }

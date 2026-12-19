@@ -319,6 +319,7 @@ export function LightroomTrial({ started }: { started: boolean }) {
   const [error, setError] = useState("");
   const [until, setUntil] = useState(0);
   const active = useRef(false);
+  const [intervalMs, setIntervalMs] = useState(20000);
 
   const request = useCallback(async (op: "start" | "check", manual: boolean) => {
     if (active.current) return;
@@ -340,6 +341,10 @@ export function LightroomTrial({ started }: { started: boolean }) {
         return;
       }
       setView(next);
+      // Allow time for Adobe's asynchronous exports. An explicit check is always immediate.
+      setIntervalMs((ms) =>
+        next.returned < next.picked ? (manual ? 10000 : Math.min(ms * 2, 60000)) : 20000,
+      );
       if (next.previews.length >= 2 && next.linked === 3) setUntil(0);
       else if (manual) setUntil(Date.now() + 1200000);
     } catch {
@@ -354,15 +359,16 @@ export function LightroomTrial({ started }: { started: boolean }) {
     if (!until) return;
     function check() {
       if (Date.now() >= until) setUntil(0);
-      else if (!document.hidden) void request("check", false);
+      else if (!document.hidden && !document.getElementById("lightroom")?.closest("[hidden]"))
+        void request("check", false);
     }
-    const id = window.setInterval(check, 20000);
+    const id = window.setInterval(check, intervalMs);
     document.addEventListener("visibilitychange", check);
     return () => {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [until, request]);
+  }, [until, request, intervalMs]);
 
   const resume = started || !!view;
   return (
@@ -371,7 +377,7 @@ export function LightroomTrial({ started }: { started: boolean }) {
       {!view && (
         <p>
           {started
-            ? "Check the existing test album for your edits."
+            ? "Your sample photos are linked. If you edited them in Recent Imports, check for your Picks here."
             : "This adds three colour cards to a private Lightroom album. The album stays in Adobe until you remove it. No Fotello credits or client photos are used."}
         </p>
       )}
@@ -380,11 +386,26 @@ export function LightroomTrial({ started }: { started: boolean }) {
           <p role="status">
             {view.linked} of 3 in Lightroom · {view.picked} picked · {view.returned} returned
           </p>
-          {view.linked === 3 && view.previews.length < 2 && (
+          {view.linked === 3 && view.picked < 2 && (
             <p>
-              Open this album on your iPad. Crop one card, move the green one first, then flag green and blue
-              as Picks. Let Lightroom finish syncing and come back here.
+              In Lightroom, open <strong>Recent Imports</strong>. Crop one card and flag green and blue as
+              Picks. Let Lightroom sync, then come back here. You can skip reordering.
             </p>
+          )}
+          {view.linked === 3 && view.picked >= 2 && !view.previews.length && (
+            <p>
+              We found your Picks. Lightroom is preparing the full-size JPEGs. You can leave your flags as
+              they are.
+            </p>
+          )}
+          {view.linked === 3 && (
+            <details>
+              <summary className="cursor-pointer font-semibold">Where’s the album?</summary>
+              <p>
+                Adobe shows some partner albums under Connections. If this one is missing, edit the same
+                photos in Recent Imports. Creating a new album won’t send its custom order back here.
+              </p>
+            </details>
           )}
           {!!view.previews.length && (
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -428,7 +449,7 @@ export function LightroomTrial({ started }: { started: boolean }) {
         )}
       </div>
       {until > 0 && (
-        <p className="text-xs">Checks every 20 seconds while this page is visible, for up to 20 minutes.</p>
+        <p className="text-xs">Checks automatically while this page is visible, for up to 20 minutes.</p>
       )}
     </div>
   );
