@@ -50,6 +50,13 @@ const server = spawn(
       BOOKING_MANAGE_SECRET:
         process.env.BOOKING_MANAGE_SECRET ?? "ci-booking-manage-secret",
       BOOKING_PROXY_SHARED_SECRET: PROXY_SECRET,
+      // Exercise the enabled Lightroom boundary with no external credentials.
+      LIGHTROOM_SYNC_ENABLED: "true",
+      LIGHTROOM_CLIENT_ID: "test-only",
+      LIGHTROOM_CLIENT_SECRET: "test-only",
+      LIGHTROOM_TOKEN_KEY: "a".repeat(64),
+      LIGHTROOM_OPERATOR_ID: "12345678-1234-4321-8765-123456789abc",
+      LIGHTROOM_SCOPES: "offline_access,example",
     },
     stdio: ["ignore", "pipe", "pipe"],
   },
@@ -356,6 +363,22 @@ async function runAssertions() {
   );
   assert.equal(response.headers["x-content-type-options"], "nosniff");
   console.log("live_security_headers=ok");
+
+  const sync = "/api/admin/lightroom/12345678-1234-4321-8765-123456789abc";
+  const connect = "/api/admin/lightroom/connect";
+  for (const path of [sync, connect]) {
+    const headers = await productionProxyHeaders("POST", path);
+    for (const origin of ["https://other.example.invalid", CANONICAL_URL]) {
+      response = await request("POST", path, PRODUCTION_PROXY_HOST, {
+        ...headers, Origin: origin, "Content-Type": "application/json",
+      }, [Buffer.from('{"op":"start"}')]);
+      const blocked = path === connect || origin !== CANONICAL_URL;
+      expectStatus("lightroom_" + (path === connect ? "connect" : "start") +
+        (origin === CANONICAL_URL ? "_signed_out" : "_cross_origin"), response, blocked ? 403 : 401);
+      assert.equal(response.headers.location, undefined);
+      assert.doesNotMatch(String(response.headers["set-cookie"]), /__Host-pbm-lr/);
+    }
+  }
 
   const editor = "/api/admin/fotello/12345678-1234-4321-8765-123456789abc";
   const editorHeaders = {
