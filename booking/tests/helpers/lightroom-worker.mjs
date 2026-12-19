@@ -1,0 +1,177 @@
+// Real Supabase client on isolated loopback PostgREST, actual queue and real private ingest.
+import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { loadSource } from "./source-module.mjs";
+import { simulator, keys } from "./lightroom-simulator.mjs";
+import * as api from "../../lib/integrations/lightroom/client.ts";
+import * as media from "../../lib/integrations/lightroom/media.ts";
+import * as sync from "../../lib/integrations/lightroom/sync.ts";
+import * as oauth from "../../lib/integrations/lightroom/oauth.ts";
+import { readBoundedJsonBody } from "../../lib/security/bounded-json-body.ts";
+
+export async function roundTrip({ sql, wire, runtime, identity, initial, original, edited }) {
+  assert.match(wire, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
+  const db = createClient(wire, process.env.PF_TEST_JWT, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: {
+      fetch: async (url, init) => {
+        const target = new URL(url);
+        assert.equal(target.origin, wire);
+        assert.match(
+          target.pathname,
+          /^\/rest\/v1\/(bookings|properties|lightroom_accounts|booking_lightroom_jobs|booking_fotello_sessions)$/,
+        );
+        return fetch(wire + target.pathname.slice(8) + target.search, { ...init, redirect: "error" });
+      },
+    },
+  });
+  const { bookingId, organizationId: org } = identity.scope;
+  const actor = identity.actorId;
+  sql("update bookings set status='editing' where id='" + bookingId + "'");
+  for (const table of ["lightroom_accounts", "booking_lightroom_jobs"]) {
+    for (const role of ["authenticated", "anon"])
+      assert.throws(() => sql("set role " + role + ";select * from " + table));
+  }
+  const c = { org, actor, clientId: keys.clientId, key: crypto.randomBytes(32).toString("hex") };
+  const remote = simulator();
+  const dependencies = {
+    "node:crypto": crypto,
+    "@/lib/supabase/server": { getServiceSupabase: () => db },
+    "./client": {
+      ...api,
+      identify: (k) => api.identify(k, remote.send),
+      lightroom: (k, d) => api.lightroom(k, d, remote.send),
+    },
+    "./oauth": {
+      ...oauth,
+      config: () => c,
+      exchange: async () => ({ access: keys.access, refresh: "fixture-token", until: Date.now() + 600000 }),
+    },
+  };
+  const account = loadSource("lib/integrations/lightroom/account.ts", dependencies);
+  await account.connect(c, { code: "fixture", verifier: "fixture" });
+  const other = crypto.randomUUID(),
+    user = { organizationId: org, userId: actor };
+  const receipt = {
+    kind: "fotello",
+    listing: "test-listing",
+    shots: [{ count: 1, variantId: "test-variant", editId: "test-edit", status: "pending" }],
+  };
+  const property = identity.scope.propertyId;
+  sql(`insert into bookings (organization_id,property_id,owner_id,id,status) values ('${org}','${property}','${actor}','${other}','shot');
+    insert into booking_fotello_sessions (organization_id,booking_id,property_id,listing_id,revision,state)
+    values ('${org}','${other}','${property}','test-listing','${crypto.randomUUID()}','${JSON.stringify({ batch: { shots: receipt.shots } })}')`);
+  const jobs = loadSource("lib/integrations/lightroom/jobs.ts", {
+    ...dependencies,
+    "./account": account,
+    "./media": {
+      ...media,
+      originalFromFotello: async (provider, listing, item) => {
+        assert.equal(listing, receipt.listing);
+        assert.equal(item.source, receipt.shots[0].variantId);
+        return original;
+      },
+    },
+    "./sync": sync,
+    "@/lib/media/finals/production": { createProductionFinalsRuntime: async () => runtime },
+    "@/lib/listing-workflow/review": {
+      activeAdmin: async (o, u) => {
+        assert.equal(o, org);
+        assert.equal(u, actor);
+      },
+    },
+    "@/lib/integrations/credentials": { getCredentialStrict: async () => "test" },
+    "@/lib/integrations/fotello/v1": { fotelloV1: () => ({}) },
+    "@/lib/integrations/fotello/access": { fotelloMode: () => "edit" },
+  });
+  const scheduled = [];
+  let userId = actor;
+  const route = loadSource(
+    "app/api/admin/lightroom/[bookingId]/route.ts",
+    {
+      "next/server": { after: (fn) => scheduled.push(fn) },
+      "@/lib/auth/require-admin": {
+        AdminAccessError: class extends Error {},
+        requireAdmin: async () => ({ organizationId: org, userId }),
+      },
+      "@/lib/integrations/lightroom/oauth": dependencies["./oauth"],
+      "@/lib/integrations/lightroom/client": api,
+      "@/lib/integrations/lightroom/sync": sync,
+      "@/lib/integrations/lightroom/jobs": jobs,
+      "@/lib/security/bounded-json-body": { readBoundedJsonBody },
+      "@/lib/security/finals-request-origin": {
+        finalsRequestSameOrigin: async (r) => r.headers.get("origin") === wire,
+      },
+    },
+    { Response },
+  );
+  const invoke = (op, fields = {}, origin = wire) =>
+    route.POST(
+      new Request(wire + "/api/admin/lightroom/" + bookingId, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin },
+        body: JSON.stringify({ op, ...fields }),
+      }),
+      { params: Promise.resolve({ bookingId }) },
+    );
+  const data = async (op, fields) => {
+    const r = await invoke(op, fields);
+    assert.equal(r.status, 200, await r.clone().text());
+    assert.match(r.headers.get("cache-control"), /no-store/);
+    return r.json();
+  };
+  const args = { source: "booking", versions: [initial] };
+  assert.equal((await invoke("start", args, "https://wrong.invalid")).status, 403);
+  userId = crypto.randomUUID();
+  assert.equal((await invoke("start", args)).status, 404);
+  userId = actor;
+  assert.equal((await invoke("start", { ...args, versions: [crypto.randomUUID()] })).status, 409);
+  assert.equal((await data("start", args)).job.total, 1);
+  assert.equal((await invoke("start", args)).status, 409);
+  assert.equal(scheduled.length, 1);
+  await Promise.all([scheduled.shift()(), jobs.tick(bookingId)]);
+  let view = await data("status");
+  assert.equal(view.job.linked, 1, JSON.stringify(view));
+  assert.equal(remote.albums.size, 1);
+  assert.equal(remote.assets.size, 1);
+  const [id] = remote.assets.keys();
+  assert.deepEqual(remote.assets.get(id).master, original);
+  const paused = await data("pause", { revision: view.job.revision });
+  assert.equal(paused.job.paused, true);
+  assert.equal((await invoke("resume", { revision: view.job.revision })).status, 409);
+  remote.picks.add(id);
+  remote.rendered.set(id, edited);
+  await jobs.tick(bookingId);
+  assert.equal(remote.renders.length, 0);
+  await data("resume", { revision: paused.job.revision });
+  // Simulate the browser closing. Only the scheduled worker runs from here.
+  await jobs.tick();
+  view = await data("status");
+  assert.equal(view.job.returned, 1, JSON.stringify(view));
+  assert.equal(view.job.versions.length, 1);
+  assert.equal(remote.renders.length, 1);
+  assert.doesNotMatch(JSON.stringify(view), /fixture-token|sealed|account_id|catalog_id/);
+  await jobs.onSubmission(user, other, receipt);
+  assert.equal((await jobs.status(c, other)).job, undefined, "off by default");
+  await account.setAutomatic(c, true);
+  await jobs.onSubmission({ ...user, userId: crypto.randomUUID() }, other, receipt);
+  assert.equal((await jobs.status(c, other)).job, undefined, "wrong studio member");
+  await assert.rejects(jobs.onSubmission(user, other, { ...receipt, listing: "other-listing" }), {
+    kind: "fotello",
+  });
+  await jobs.onSubmission(user, other, receipt);
+  await jobs.onSubmission(user, other, receipt);
+  await jobs.tick();
+  const newView = await jobs.status(c, other);
+  assert.equal(newView.job.linked, 1, JSON.stringify(newView));
+  assert.equal(newView.job.source, "Fotello");
+  assert.equal(newView.job.picked, 0, "the first album's picks must stay there");
+  assert.equal(remote.albums.size, 2);
+  await account.setAutomatic(c, false);
+  assert.equal((await account.account(c)).auto_fotello, false);
+  await account.disconnect(c);
+  assert.equal((await data("status")).connected, false);
+  assert.equal(sql("select paused from booking_lightroom_jobs where booking_id='" + bookingId + "'"), "t");
+  return view.job.versions[0];
+}

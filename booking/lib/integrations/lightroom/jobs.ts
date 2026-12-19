@@ -1,0 +1,315 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { activeAdmin } from "@/lib/listing-workflow/review";
+import { getCredentialStrict } from "@/lib/integrations/credentials";
+import { fotelloMode } from "@/lib/integrations/fotello/access";
+import type { Session } from "@/lib/integrations/fotello/editor";
+import { fotelloV1 } from "@/lib/integrations/fotello/v1";
+import { getServiceSupabase } from "@/lib/supabase/server";
+import type { Database, Json } from "@/lib/supabase/database.types";
+import { createProductionFinalsRuntime } from "@/lib/media/finals/production";
+import { account, accountScope, client } from "./account";
+import { check, digest, reasons, SyncError, type Issue } from "./client";
+import { authorizedVersions, originalFromBooking, originalFromFotello, returnForReview } from "./media";
+import { allowed, config, type Config } from "./oauth";
+import { localId, plan, summary, sync, verifySource, type Plan, type Source } from "./sync";
+
+type Job = Database["public"]["Tables"]["booking_lightroom_jobs"]["Row"];
+const table = () => getServiceSupabase().from("booking_lightroom_jobs");
+const match = (c: Config, bookingId: string) => ({ ...accountScope(c), booking_id: bookingId });
+const iso = (delay = 0) => new Date(Date.now() + delay).toISOString();
+const eligible = ["confirmed", "shot", "editing"];
+const idle = new Date(0).toISOString();
+async function context(c: Config, bookingId: string) {
+  check(localId(bookingId), "changed");
+  await activeAdmin(c.org, c.actor);
+  const db = getServiceSupabase();
+  const { data: b, error } = await db
+    .from("bookings")
+    .select("id,property_id,status,unit_number,owner_id,fotello_listing_id")
+    .eq("organization_id", c.org)
+    .eq("id", bookingId)
+    .maybeSingle();
+  check(!error);
+  check(b && eligible.includes(b.status), "changed");
+  const scope = { organizationId: c.org, bookingId, propertyId: b.property_id };
+  const identity = { operator: true, actorId: c.actor, ownerId: b.owner_id, scope };
+  const scopeRow = { organization_id: c.org, booking_id: bookingId, property_id: b.property_id };
+  const [addr, runtime] = await Promise.all([
+    db
+      .from("properties")
+      .select("street_address,city")
+      .eq("organization_id", c.org)
+      .eq("id", b.property_id)
+      .is("archived_at", null)
+      .maybeSingle(),
+    createProductionFinalsRuntime(identity),
+  ]);
+  check(!addr.error && addr.data, "changed");
+  check(runtime, "storage");
+  const versions = await authorizedVersions(runtime, identity);
+  const address = [addr.data.street_address, b.unit_number ? "Unit " + b.unit_number : "", addr.data.city]
+    .filter(Boolean)
+    .join(", ");
+  return {
+    identity,
+    runtime,
+    versions,
+    address,
+    scopeRow,
+    async fotello(): Promise<Source | null> {
+      if (!fotelloMode(c.org, b.status)) return null;
+      const r = await db
+        .from("booking_fotello_sessions")
+        .select("listing_id,state")
+        .match(scopeRow)
+        .maybeSingle();
+      check(!r.error, "fotello");
+      const journal = r.data?.state as Pick<Session, "batch" | "claim"> | undefined;
+      if (
+        !r.data?.listing_id ||
+        !journal?.batch ||
+        journal.claim ||
+        (b.fotello_listing_id && b.fotello_listing_id !== r.data.listing_id)
+      )
+        return null;
+      return { kind: "fotello", listing: r.data.listing_id, shots: journal.batch.shots };
+    },
+  };
+}
+
+async function jobFor(c: Config, bookingId: string) {
+  const r = await table().select("*").match(match(c, bookingId)).maybeSingle();
+  check(!r.error);
+  return r.data;
+}
+function fingerprint(source: Source) {
+  return source.kind === "fotello"
+    ? digest(JSON.stringify([source.listing, ...source.shots.map((s) => [s.editId, s.variantId])]))
+    : null;
+}
+export async function status(c: Config, bookingId: string) {
+  const [ctx, acct, job] = await Promise.all([context(c, bookingId), account(c), jobFor(c, bookingId)]);
+  if (!acct) return { connected: false };
+  if (!job) {
+    const source = await ctx.fotello();
+    const count =
+      source?.kind === "fotello" &&
+      source.shots.length <= 100 &&
+      source.shots.every(
+        (s) => s.variantId && s.editId && ["pending", "in_progress", "completed"].includes(s.status),
+      )
+        ? source.shots.length
+        : 0;
+    return {
+      connected: true,
+      automatic: acct.auto_fotello,
+      name: ctx.address,
+      fotello: count,
+      batch: source && count ? fingerprint(source) : null,
+    };
+  }
+  check(
+    job.account_id === acct.account_id &&
+      job.catalog_id === acct.catalog_id &&
+      job.property_id === ctx.scopeRow.property_id &&
+      job.owner_id === ctx.identity.ownerId,
+    "changed",
+  );
+  const view = summary(job.state as unknown as Plan);
+  if (!view.versions.every((id) => ctx.versions.includes(id))) view.versions = [];
+  return {
+    connected: true,
+    job: {
+      ...view,
+      paused: job.paused,
+      revision: job.revision,
+      checked: job.checked_at,
+      working: Date.parse(job.lease_until) > Date.now(),
+      issue: job.issue ? (reasons[job.issue as Issue] ?? reasons.provider) : null,
+    },
+  };
+}
+
+// No retrospective scan. Consume only the post-commit receipt of the current batch.
+export async function onSubmission(
+  admin: { organizationId: string; userId: string },
+  bookingId: string,
+  source: Extract<Source, { kind: "fotello" }>,
+) {
+  const c = config();
+  if (!allowed(c, admin)) return;
+  await start(
+    c,
+    bookingId,
+    { source: "fotello", count: source.shots.length, batch: fingerprint(source) },
+    true,
+  );
+}
+export async function start(c: Config, bookingId: string, body: Record<string, unknown>, automatic = false) {
+  const acct = await account(c);
+  if (automatic && (!acct?.auto_fotello || (await jobFor(c, bookingId)))) return;
+  const ctx = await context(c, bookingId);
+  check(acct, "access");
+  let source: Source;
+  if (body.source === "fotello") {
+    const from = await ctx.fotello();
+    check(
+      from && from.kind === "fotello" && from.shots.length === body.count && fingerprint(from) === body.batch,
+      "fotello",
+    );
+    source = from;
+  } else {
+    check(
+      body.source === "booking" &&
+        Array.isArray(body.versions) &&
+        body.versions.every((id) => localId(id) && ctx.versions.includes(id)),
+      "changed",
+    );
+    source = { kind: "booking", versions: body.versions };
+  }
+  const state = plan(ctx.address, source);
+  check(ctx.versions.length + state.items.length <= 100, "storage");
+  const saved = await table().insert({
+    ...ctx.scopeRow,
+    actor_id: c.actor,
+    owner_id: ctx.identity.ownerId,
+    account_id: acct.account_id,
+    catalog_id: acct.catalog_id,
+    state: state as unknown as Json,
+    revision: randomUUID(),
+  });
+  check(!saved.error, "changed");
+}
+export async function toggle(c: Config, bookingId: string, revision: unknown, pause: boolean) {
+  check(localId(revision), "changed");
+  if (!pause) await status(c, bookingId);
+  const r = await table()
+    .update({
+      paused: pause,
+      revision: randomUUID(),
+      issue: null,
+      next_at: iso(),
+      lease_until: idle,
+      attempts: 0,
+    })
+    .match(match(c, bookingId))
+    .eq("revision", revision)
+    .select("revision")
+    .single();
+  check(!r.error && r.data, "changed");
+}
+
+async function run(c: Config, row: Job, deadline: number) {
+  const scope = match(c, row.booking_id);
+  const revision = randomUUID();
+  const claimed = await table()
+    .update({ revision, lease_until: iso(150000) })
+    .match(scope)
+    .eq("revision", row.revision)
+    .eq("paused", false)
+    .lte("lease_until", iso())
+    .select("revision")
+    .maybeSingle();
+  check(!claimed.error);
+  if (!claimed.data) return;
+  const job = row.state as unknown as Plan;
+  let issue: Issue | null = null;
+  try {
+    const ctx = await context(c, row.booking_id);
+    check(ctx.scopeRow.property_id === row.property_id && ctx.identity.ownerId === row.owner_id, "changed");
+    const source: Source | null = job.listing
+      ? await ctx.fotello()
+      : { kind: "booking", versions: ctx.versions };
+    check(source, "changed");
+    verifySource(job, source);
+    const linked = await client(c, row);
+    const key =
+      job.listing && job.items.some((i) => i.phase === "new" || i.phase === "asset")
+        ? await getCredentialStrict("fotello", "api_key", "FOTELLO_API_KEY", c.org)
+        : null;
+    const checkActive = async () => {
+      const [a, b] = await Promise.all([
+        account(c),
+        getServiceSupabase()
+          .from("bookings")
+          .select("status")
+          .eq("organization_id", c.org)
+          .eq("id", row.booking_id)
+          .eq("property_id", row.property_id)
+          .eq("owner_id", row.owner_id)
+          .maybeSingle(),
+      ]);
+      check(a?.revision === linked.revision, "access");
+      check(b.data && eligible.includes(b.data.status), "changed");
+    };
+    await sync(job, {
+      adobe: linked.adobe,
+      canRun: () => Date.now() < deadline,
+      async checkpoint() {
+        const updated = await table()
+          .update({ state: job as unknown as Json })
+          .match(scope)
+          .eq("revision", revision)
+          .eq("paused", false)
+          .gt("lease_until", iso())
+          .select("revision")
+          .single();
+        check(!updated.error && updated.data, "changed");
+      },
+      async original(item) {
+        await checkActive();
+        if (!job.listing) return originalFromBooking(ctx.runtime, ctx.identity, item.source);
+        check(key, "fotello");
+        return originalFromFotello(fotelloV1(key), job.listing, item);
+      },
+      async accept(bytes) {
+        await checkActive();
+        try {
+          return await returnForReview(ctx.runtime, ctx.identity, bytes);
+        } catch (error) {
+          throw error instanceof SyncError ? error : new SyncError("storage");
+        }
+      },
+    });
+  } catch (error) {
+    issue = error instanceof SyncError ? error.kind : "provider";
+  }
+  const attempts = issue ? row.attempts + 1 : 0;
+  const paused =
+    issue === "changed" ||
+    issue === "access" ||
+    issue === "album" ||
+    issue === "size" ||
+    issue === "quota" ||
+    attempts >= 5;
+  const update = await table()
+    .update({
+      lease_until: idle,
+      issue,
+      attempts,
+      paused,
+      next_at: iso(issue ? Math.min(30, 2 ** attempts) * 60000 : 60000),
+      checked_at: issue ? row.checked_at : iso(),
+      revision: randomUUID(),
+    })
+    .match(scope)
+    .eq("revision", revision);
+  check(!update.error);
+}
+
+// One fair, leased queue. The same runner handles the initial request and later cron ticks.
+export async function tick(bookingId?: string) {
+  const c = config();
+  if (!c) return;
+  const deadline = Date.now() + 27000;
+  const query = table().select("*").match(accountScope(c)).eq("paused", false).lte("lease_until", iso());
+  const due = await (bookingId ? query.eq("booking_id", bookingId) : query.lte("next_at", iso()))
+    .order("next_at")
+    .limit(4);
+  check(!due.error);
+  for (const row of due.data ?? []) {
+    if (Date.now() >= deadline) break;
+    await run(c, row, deadline);
+  }
+}

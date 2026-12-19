@@ -1,0 +1,48 @@
+# Lightroom Cloud for Pixel Blaster Media
+
+The photographer can edit on an iPad while the booking system moves the JPEGs in both directions. This pilot is disabled by default. The offline demo does not contact Adobe, Fotello or the booking site.
+
+## Studio workflow
+
+1. In **Settings → All connections → Lightroom Cloud**, connect the same Adobe account used by Lightroom on the iPad. Lightroom needs cloud sync and enough storage for full originals.
+2. Choose **Turn on automatic import** once to include future eligible batches that you submit through the booking site's Fotello editor. The last confirmed shot queues the batch. Once Fotello has accepted all the orders, the booking page can close. The worker waits for the individual edits and copies their original-resolution JPEGs to a private album named for the property. Normal Fotello submission still has its own explicit charge confirmation.
+3. For an earlier batch with individual edit receipts, open **Bookings → Photos → Your uploads & approvals** and choose **Sync Fotello shots**. For manual work, first upload finished JPEGs, select them and choose **Sync selected photos**. A booking uses a single source and one album. An old Fotello listing linked by URL alone has no individual edit receipts. Use its finished JPEGs for that case. iGUIDE preview images and RAW exposures are outside this flow.
+4. Open the album on the iPad. Retouch the photos, set the custom order and flag the finished ones as **Picks**. Allow the iPad to finish cloud sync. Only Picks among the exact photos sent by this booking return. Adding another camera roll image to the album does not import it.
+5. The worker requests full-size JPEGs. **Select for review** loads the returned versions in Lightroom's saved custom order when available, with original order as the fallback. Check the order and content before preparing and approving the gallery. Delivery, publishing and notifications remain separate actions.
+
+Changes to a picked photo can bring back another private version. Removing a flag excludes it from the next Lightroom selection. Earlier private versions and a selection already under review stay intact. After changing flags, wait for a fresh check and select the returned set again. Creating a release stops the pilot for that booking.
+
+## Controls and limits
+
+- Only the configured Pixel Blaster Media owner or admin can connect and sync. Bookings must be confirmed, shot or editing, with an active property and an eligible private photo workspace.
+- Automatic import handles new submissions by that operator. It never scans historical bookings. Turning it off leaves current jobs alone. If the final receipt could not be queued, start sync manually from Photos. Do not resubmit a Fotello order to start Lightroom.
+- The existing authenticated integration scheduler runs every five minutes. Each pass handles a bounded amount of work and up to four due bookings. Large batches, busy queues, Adobe rendering and device sync can take several passes. **Check now** schedules a pass for one booking. **Pause sync** stops future work. An in-flight operation may finish.
+- A private batch allows up to 100 versions and 1 GiB in total, including source versions held by the site, returned edits and revisions. Each JPEG must be at most 32 MiB and pass the existing photo ingest checks. Keep headroom for edits. Fotello orders can exceed these pilot limits.
+- Album and asset IDs are generated before the first upload. The service saves checkpoints, checks server-side membership, verifies the source and rereads picks after a render. Download URLs and access tokens stay out of the booking journal. The original JPEG can include EXIF metadata and the album title contains the address.
+- A missing album, changed account or record, invalid JPEG, or access issue can pause a job. Repeated provider errors back off, then pause. Resolve the reported issue and resume with the same account. Disconnect clears the saved credentials and pauses syncs. Adobe retains its copies. Revoke the app in Adobe to remove its grant.
+
+## Activation for an operator
+
+1. Confirm user-authenticated Lightroom API access in the [Adobe Developer Console](https://developer.adobe.com/console/). A Lightroom subscription alone does not establish API access. Request access from Adobe if Lightroom is absent. The integration needs album and asset creation, master upload, album reads with pick filtering and full-size rendition generation and retrieval.
+2. Register the production callback `https://pixelblastermedia.com/api/admin/lightroom/callback` for a web OAuth client. It must match the canonical `NEXT_PUBLIC_APP_URL`. Use the exact grant scopes Adobe authorizes for that client, including offline refresh. Do not paste keys, tokens or authorization URLs into chat or logs.
+3. Verify the existing [private photo pipeline](../PHOTO_FINALS_PRODUCTION.md), private object storage, current schema, production checks, scope allowlist and authenticated cron. The operator attestation must reflect completed checks. Set the precise booking and property tuple for the first pilot. [Fotello setup](./FOTELLO_BOOKING_EDITOR.md) is required for that source.
+4. On an existing database, apply just `supabase/migrations/20261219170000_lightroom_cloud.sql` after the earlier migrations. The generated setup file is for an empty database. The two new tables restrict reads and writes to the service backend. Store the encryption key independently from the database.
+5. Set server variables `LIGHTROOM_CLIENT_ID`, `LIGHTROOM_CLIENT_SECRET`, `LIGHTROOM_OPERATOR_ID` (the studio admin's profile UUID), `LIGHTROOM_TOKEN_KEY` (a private random 32-byte key encoded as 64 lower-case hex digits) and `LIGHTROOM_SCOPES` (comma-separated, including `offline_access`). Set `LIGHTROOM_SYNC_ENABLED=true` for the pilot only. Use a separate app and key per environment. The scheduled route requires a 32–512 byte ASCII `CRON_SECRET`.
+6. Deploy the booking app, authorize the iPad account and start a test with a private sample booking and three distinct, non-client JPEGs. Leave automatic Fotello import off until that test succeeds. Test an obvious crop and exposure change, reorder, flag two photos, close the website, wait for the scheduled worker and compare pixels, dimensions, order and counts in private review. Change a Pick and verify a new version. Confirm the realtor sees nothing and another booking cannot access either file. Run another scheduled pass to check idempotence. Test the Fotello path using already submitted individual edits when available.
+7. For rollback, disable the flag and redeploy. Keep the journal for recovery. Disconnect before rotating the encryption key and reauthorize the same Adobe account afterward.
+
+## Adobe-only trial before deployment
+
+Run `node scripts/verify-lightroom-cloud.mjs` for the offline rehearsal. The script generates three 3200 × 2000 colour cards. It writes two simulated cropped JPEGs, in a different order, to a new private temporary directory.
+
+For an authorized live Adobe test, use the entitled client ID and a short-lived user access token for the test Lightroom account in the process environment as `LIGHTROOM_CLIENT_ID` and `LIGHTROOM_TEST_ACCESS_TOKEN`. Run `node scripts/verify-lightroom-cloud.mjs --adobe-test` once. It creates a real sample album in that account. Open the album on the iPad, crop one card, reorder and flag two cards. The script checks for up to 20 minutes and saves the returned JPEGs locally. Verify their order and the crops. This trial uses Adobe storage and leaves the album and originals in the test account. It does not use the booking database or Fotello. Production runs through OAuth and the durable queue separately.
+
+## Local verification
+
+Run from the booking app with its dependencies installed.
+
+- `node --test tests/lightroom-cloud.test.mjs` exercises Adobe-shaped responses, simulated single and bracketed Fotello shots, real JPEG validation, interrupted uploads, selection changes, duplicates, order and OAuth protections.
+- `npm run test:postgres:finals-postgrest` uses the existing disposable PostgreSQL 17 and PostgREST fixture. It tests the admin route, real job table, competing workers, pause and resume, new submission opt-in, disconnection, authorization and private review. The media bucket and Adobe and Fotello services are simulated. Set `POSTGRES_BIN`, `PF_CHROME_PATH` and `PF_PLAYWRIGHT_MODULE` for local tools. Put PostgREST on PATH.
+- `npm run test:postgres:finals-http` also checks ingest, recovery and isolation through the local SQL adapter without PostgREST.
+
+Adobe references include the [Lightroom v2 API specification](https://github.com/AdobeDocs/lightroom-public-apis/blob/main/static/swagger.json), [Lightroom API introduction](https://developer.adobe.com/lightroom/lightroom-api-docs/getting-started/) and [Adobe user authentication](https://developer.adobe.com/developer-console/docs/guides/authentication/UserAuthentication/ims).

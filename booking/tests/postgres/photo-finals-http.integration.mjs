@@ -53,6 +53,8 @@ for(const item of state.gallery.downloads){const r=await handler(new Request('ht
 assert.ok(!JSON.stringify(state).includes('object_key'));assert.ok(!JSON.stringify(state).includes('quarantine/'));
 const component=await import('node:fs/promises').then(fs=>fs.access(new URL('../../components/media/PhotoFinalsWorkspace.tsx',import.meta.url))).then(()=>true,()=>false);
 assert.equal(component,true,'real upload/review/gallery component must exist');
+const {lightroomProof}=await import('../helpers/lightroom-private-review.mjs');
+const lightroom=await lightroomProof({db,storage,env,scope,actorId,sql});
 const {grantProof}=await import('../helpers/photo-finals-grants.mjs');
 const grants=await grantProof({db,storage,env,scope,actorId,sql,state});
 const {deliveryProof}=await import('../helpers/photo-finals-delivery.mjs');
@@ -61,4 +63,4 @@ const {browserProof}=await import('../helpers/photo-finals-http-browser.mjs');
 const browser=await browserProof({db,storage,sql,env,scope,actorId});
 const {expiredProof}=await import('../helpers/photo-finals-expired.mjs');
 const expired=await expiredProof({sql,invoke,job,scope,actorId});
-console.log(JSON.stringify({postgrest:wire?wireStats:null,durableIntentBeforeCapability:true,actualJpegApprovalZipRoutes:true,staleRevisionAndDigestDenied:true,expired,grants,delivery,browser}));
+console.log(JSON.stringify({lightroom,postgrest:wire?wireStats:null,durableIntentBeforeCapability:true,actualJpegApprovalZipRoutes:true,staleRevisionAndDigestDenied:true,expired,grants,delivery,browser}));

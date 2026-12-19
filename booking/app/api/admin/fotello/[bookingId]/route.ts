@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { randomUUID } from "node:crypto";
 import { AdminAccessError, requireAdmin } from "@/lib/auth/require-admin";
 import { getCredentialStrict } from "@/lib/integrations/credentials";
@@ -24,7 +25,7 @@ export async function POST(
   try {
     if (!(await finalsRequestSameOrigin(request)))
       return json({ error: "Please reopen this booking." }, 403);
-    const { organizationId } = await requireAdmin("json");
+    const { organizationId, userId } = await requireAdmin("json");
     const { bookingId } = await params;
     const unavailable = () => json({ error: "Fotello is unavailable for this booking." }, 404);
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(bookingId)) return unavailable();
@@ -117,6 +118,22 @@ export async function POST(
       },
       input.value,
     );
+    // Only this operator's final newly confirmed send can enqueue the batch.
+    // Nothing here can retry an order or change the paid response.
+    const { batch, listingId: listing, claim } = result.session;
+    if (process.env.LIGHTROOM_SYNC_ENABLED === "true" && userId === process.env.LIGHTROOM_OPERATOR_ID &&
+        listing && batch && !claim && current.batch?.shots.some(s => s.status === "waiting") &&
+        batch.shots.length > 0 && batch.shots.every(s => s.variantId && s.editId)) {
+      after(async () => {
+        try {
+          const { onSubmission } = await import("@/lib/integrations/lightroom/jobs");
+          await onSubmission({organizationId,userId}, bookingId, {kind: "fotello", listing, shots: batch.shots});
+        } catch {
+          // A failed queue write can be started manually from Photos without resending to Fotello.
+          console.error("[lightroom] automatic import could not be queued");
+        }
+      });
+    }
     return json(result);
   } catch (error) {
     if (error instanceof AdminAccessError)

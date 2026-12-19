@@ -25,6 +25,12 @@ def main():
    rest=None
    try:
     if os.environ.get('PF_REAL_POSTGREST')=='1':
+     # Add the production Lightroom schema to this disposable local server before schema discovery.
+     m.run(cmd+['-f',str(m.ROOT/'supabase/migrations/20261219170000_lightroom_cloud.sql')])
+     m.run(cmd+['-c',"""alter table bookings add column unit_number text, add column fotello_listing_id text;
+      alter table properties add column city text, add column archived_at timestamptz;
+      grant select on bookings,properties to service_role;"""])
+     m.run(cmd+['-f',str(m.ROOT/'supabase/migrations/20261218171000_booking_fotello_sessions.sql')])
      binary=shutil.which('postgrest');assert binary,'Install local PostgREST before this gate'
      with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
      secret='synthetic-postgrest-test-only-secret-not-a-production-key'

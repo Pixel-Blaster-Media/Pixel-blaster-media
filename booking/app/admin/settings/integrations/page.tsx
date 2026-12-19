@@ -1,3 +1,6 @@
+import { ConnectLightroom } from "@/components/media/LightroomSync";
+import {allowed as canLinkLightroom,config as lightroomConfig} from "@/lib/integrations/lightroom/oauth";
+import {account as lightroomAccount} from "@/lib/integrations/lightroom/account";
 import SettingsSections from "../SettingsSections";
 import { ChevronRight } from "lucide-react";
 import { fotelloStudioMode } from "@/lib/integrations/fotello/access";
@@ -65,12 +68,17 @@ export default async function IntegrationsPage({
     google_connected?: string;
     google_error?: string;
     google_connect_host?: string;
+    lightroom?: string;
   }>;
 }) {
   const admin = await requireAdmin();
   const isDefaultOrganization = admin.organizationId === DEFAULT_ORGANIZATION_ID;
   const studioMode = fotelloStudioMode(admin.organizationId);
   const params = await searchParams;
+  const lr = lightroomConfig();
+  const showLightroom = canLinkLightroom(lr, admin);
+  const lrAccount = showLightroom ? await lightroomAccount(lr).catch(() => undefined) : undefined;
+  const lightroom = lrAccount === undefined ? null : !!lrAccount;
   const supabase = getServiceSupabase();
   const { data: connection } = await supabase
     .from("quickbooks_connection")
@@ -383,6 +391,11 @@ export default async function IntegrationsPage({
                 tone={fotelloStatus.source === "none" ? "attention" : "ready"}
               />
             )}
+            {showLightroom && <IntegrationOverviewRow
+              href="#lightroom" name="Lightroom Cloud" purpose="iPad albums and private photo review"
+              status={lightroom === null ? "Unavailable" : lightroom ? "Connected" : "Connect"}
+              tone={lightroom ? "ready" : "attention"}
+            />}
             <IntegrationOverviewRow
               href="#autohdr"
               name="AutoHDR"
@@ -1039,6 +1052,41 @@ export default async function IntegrationsPage({
                     statuses={{api_key:fotelloStatus}}/>
                 </div>
               </details>
+            </section>
+          )
+        }] : []),
+        ...(showLightroom ? [{
+          id: "lightroom", title: "Lightroom Cloud", content: (
+            <section id="lightroom" className="realtor-elevated-panel space-y-4 rounded-2xl p-5">
+              <h2 className="text-lg font-semibold">Lightroom Cloud</h2>
+              {params.lightroom === "failed" && <p role="alert">Connection failed. Check your Lightroom API access and try the same Adobe account.</p>}
+              {lightroom === null ? <p>Connection settings are currently unavailable.</p> : <>
+                <p className="text-sm leading-6">{lightroom ? "Connected. Open Photos on a booking to start a sync." :
+                  "Connect the Adobe account you use on your iPad. Choose how to sync after connecting."}</p>
+                <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
+                  <li>Send Fotello shots or uploaded photos to a private Lightroom album.</li>
+                  <li>Edit on your iPad and flag your keepers as Picks.</li>
+                  <li>Review the returned JPEGs in the booking before you approve delivery.</li>
+                </ol>
+                <div className="flex flex-wrap gap-2">
+                  {lightroom && <Link href="/admin/bookings" className="studio-primary">Open bookings</Link>}
+                  <ConnectLightroom connected={lightroom} />
+                </div>
+                {lrAccount && <div className="space-y-2 rounded-xl border border-realtor-border p-4">
+                  <h3 className="font-semibold">Automatic Fotello import · {lrAccount.auto_fotello ? "On" : "Off"}</h3>
+                  <p className="text-sm leading-6">Send each new Fotello batch you submit here to a private album named after the property. Only eligible bookings are included. Existing batches and active syncs stay as they are.</p>
+                  <form method="post" action={"/api/admin/lightroom/connect?automatic=" + (lrAccount.auto_fotello ? "off" : "on")}>
+                    <button className="studio-secondary">{lrAccount.auto_fotello ? "Turn off automatic import" : "Turn on automatic import"}</button>
+                  </form>
+                </div>}
+                {lightroom && <details>
+                  <summary className="cursor-pointer py-3 text-sm font-semibold">Disconnect Lightroom</summary>
+                  <p className="mb-3 text-sm">This clears the studio connection and pauses its syncs. Photos stay in each account. Revoke app access in Adobe to remove the permission.</p>
+                  <form method="post" action="/api/admin/lightroom/connect?disconnect=1">
+                    <button className="studio-secondary">Disconnect and pause syncs</button>
+                  </form>
+                </details>}
+              </>}
             </section>
           )
         }] : []),
