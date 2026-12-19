@@ -77,6 +77,10 @@ export default async function IntegrationsPage({
   const params = await searchParams;
   const lr = lightroomConfig();
   const showLightroom = canLinkLightroom(lr, admin);
+  // Sign-in can keep the query string while losing the #lightroom fragment.
+  const openLightroom = showLightroom && (
+    params.lightroom === "open" || params.lightroom === "connected" || params.lightroom === "failed"
+  );
   const lrAccount = showLightroom ? await lightroomAccount(lr).catch(() => undefined) : undefined;
   const lightroom = lrAccount === undefined ? null : !!lrAccount;
   const supabase = getServiceSupabase();
@@ -354,7 +358,11 @@ export default async function IntegrationsPage({
 
       <SettingsSections
         label="Connections"
-        initial={flashError || flashOk ? "quickbooks" : googleFlashError || googleFlashOk || googleConnectHostReady ? "google-calendar" : undefined}
+        initial={
+          openLightroom ? "lightroom" :
+          flashError || flashOk ? "quickbooks" :
+          googleFlashError || googleFlashOk || googleConnectHostReady ? "google-calendar" : undefined
+        }
         directory={(
           <section aria-label="Integration status at a glance" className="connection-groups">
           <ConnectionGroup title="Booking essentials">
