@@ -203,11 +203,16 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
   assert.equal(paused.job.paused, true);
   assert.equal((await invoke("resume", { revision: view.job.revision })).status, 409);
   remote.picks.add(id);
-  remote.rendered.set(id, edited);
   await jobs.tick(bookingId);
   assert.equal(remote.renders.length, 0);
   await data("resume", { revision: paused.job.revision });
   // Simulate the browser closing. Only the scheduled worker runs from here.
+  await jobs.tick();
+  assert.equal((await data("status")).job.returned, 0);
+  assert.equal(remote.renders.length, 1);
+  remote.rendered.set(id, edited);
+  remote.assets.get(id).updated = "2026-01-03T12:04:05Z";
+  sql("update booking_lightroom_jobs set next_at=now() where booking_id='" + bookingId + "'");
   await jobs.tick();
   view = await data("status");
   assert.equal(view.job.returned, 1, JSON.stringify(view));

@@ -51,7 +51,7 @@ export async function checkSample(
       return version;
     },
   });
-  const { name, linked, picked, returned, versions } = summary(job);
+  const { name, linked, picked, versions } = summary(job);
   const previews = [];
   // A refresh can resume an older check. Never use an ID supplied by the browser.
   for (const version of versions) {
@@ -62,7 +62,18 @@ export async function checkSample(
     else if (canRun()) {
       const bytes = await adobe.fullsize(item.id);
       if (bytes) previews.push(await preview(bytes));
+      else {
+        // Adobe expires the sample JPEG after a day. Its thumbnail lives only in the browser.
+        delete item.result;
+        await checkpoint();
+      }
     }
   }
-  return { name, linked, picked, returned, previews: previews.length === picked ? previews : [] };
+  return {
+    name,
+    linked,
+    picked,
+    returned: summary(job).returned,
+    previews: previews.length === picked ? previews : [],
+  };
 }

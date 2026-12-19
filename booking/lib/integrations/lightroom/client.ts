@@ -64,9 +64,20 @@ export async function jsonData(r: Response, limit = 8 * 1024 * 1024) {
   return v;
 }
 type Member = {
-  asset: { id: string; updated: string; payload?: { develop?: unknown } };
+  asset: { id: string; updated: string; payload?: { userUpdated?: string; develop?: unknown } };
   payload?: { order?: string };
 };
+// Lightroom can update the server record when it generates a JPEG. Use the user
+// change time and develop settings instead. Adobe does not promise JSON key order.
+function editStamp(asset: Member["asset"]) {
+  const modified = asset.payload?.userUpdated || asset.updated;
+  return digest(
+    JSON.stringify([modified, asset.payload?.develop], (_key, value: unknown) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+      return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    }),
+  );
+}
 export type AlbumEntry = { id: string; stamp: string; order: string };
 type Credentials = { clientId: string; access: string };
 function requestFor(credentials: Credentials, send: typeof fetch) {
@@ -140,7 +151,7 @@ export function lightroom(credentials: Credentials, destination: Destination, se
       seen.add(id);
       const order = row.payload?.order ?? "";
       check(/^[0-9A-Za-z_-]{0,1024}$/.test(order), "album");
-      return { id, order, stamp: digest(JSON.stringify([row.asset.updated, row.asset.payload?.develop])) };
+      return { id, order, stamp: editStamp(row.asset) };
     });
   }
   return {
@@ -152,7 +163,12 @@ export function lightroom(credentials: Credentials, destination: Destination, se
         {
           subtype: "project",
           serviceId: credentials.clientId,
-          payload: { name, userCreated: created, userUpdated: created, publishInfo: { remoteId: id } },
+          payload: {
+            name,
+            userCreated: created,
+            userUpdated: created,
+            publishInfo: { version: 3, created, updated: created, remoteId: id },
+          },
         },
         {},
         [201, 403, 409],
@@ -176,7 +192,7 @@ export function lightroom(credentials: Credentials, destination: Destination, se
             captureDate: "0000-00-00T00:00:00",
             importSource: {
               fileName: fileName(id),
-              importedOnDevice: "Pixel Blaster Media",
+              importedOnDevice: credentials.clientId,
               importedBy: adobeId(destination.account),
               importTimestamp: created,
             },
@@ -238,7 +254,14 @@ export function lightroom(credentials: Credentials, destination: Destination, se
       );
     },
     async fullsize(id: string) {
-      const res = await request(asset(id) + "/renditions/fullsize", "GET", undefined, {}, [200, 404]);
+      // Adobe invalidates edited renditions and removes them after one day.
+      // Probe before generating a replacement, including on the first check after a restart.
+      const path = asset(id) + "/renditions/fullsize";
+      const response = await request(path, "HEAD", undefined, {}, [200, 404, 405, 501]);
+      await complete(response);
+      if (response.status === 404) return null;
+      // GET also covers a server that doesn't implement HEAD, or expiry between the two calls.
+      const res = await request(path, "GET", undefined, {}, [200, 404]);
       if (res.status === 404) {
         await complete(res);
         return null;

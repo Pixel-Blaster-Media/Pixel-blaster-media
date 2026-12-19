@@ -332,3 +332,102 @@ test("iPad trial resumes one album and previews only its cropped, ordered Picks"
   assert.equal(remote.albums.size, 1);
   assert.equal(remote.assets.size, 3);
 });
+
+test("reuse both iPad Picks when Adobe's own rendering updates asset timestamps", async () => {
+  const remote = simulator(),
+    job = samplePlan();
+  const run = () =>
+    checkSample(
+      job,
+      remote.api,
+      async () => {},
+      () => true,
+    );
+  await run();
+  const [blue, , green] = job.items.map((item) => item.id);
+  remote.picks.add(blue).add(green);
+  let n = 0;
+  remote.onRender = (asset, id) => {
+    asset.updated = "2026-01-03T00:00:0" + ++n + "Z";
+    remote.rendered.set(id, asset.master);
+  };
+  await run();
+  const done = await run();
+  assert.equal(done.picked, 2);
+  assert.equal(done.returned, 2);
+  assert.equal(done.previews.length, 2);
+  assert.deepEqual(remote.renders, [blue, green]);
+  assert.equal(remote.albums.size, 1);
+  assert.equal(remote.assets.size, 3);
+});
+
+test("resume the old test without regenerating the two existing full-size JPEGs", async () => {
+  const remote = simulator(),
+    job = samplePlan();
+  const run = () =>
+    checkSample(
+      job,
+      remote.api,
+      async () => {},
+      () => true,
+    );
+  await run();
+  const [blue, , green] = job.items;
+  remote.picks.add(blue.id).add(green.id);
+  remote.rendered.set(blue.id, remote.assets.get(blue.id).master);
+  remote.rendered.set(green.id, remote.assets.get(green.id).master);
+  // The prior implementation had saved one result, a pending render and no selection.
+  blue.result = { version: randomUUID(), stamp: "old-blue-stamp" };
+  green.render = { started: Date.now(), stamp: "old-green-stamp" };
+  assert.equal((await run()).previews.length, 2);
+  assert.deepEqual(remote.renders, []);
+  assert.deepEqual(remote.reads, [blue.id, green.id]);
+  assert.equal(remote.albums.size, 1);
+  assert.equal(remote.assets.size, 3);
+  remote.rendered.delete(green.id);
+  const expired = await run();
+  assert.equal(expired.returned, 1);
+  assert.equal(expired.previews.length, 0);
+  await run();
+  await run();
+  assert.deepEqual(remote.renders, [green.id]);
+});
+
+test("only genuine edits invalidate the pending export or a stored result", async () => {
+  const remote = simulator(),
+    job = plan("Changes", booking());
+  const io = transport(remote, () => sample("#246984"));
+  await sync(job, io);
+  const id = job.items[0].id,
+    asset = remote.assets.get(id);
+  remote.picks.add(id);
+  asset.payload.develop = { crop: { left: 5, right: 90 }, exposure: 1 };
+  await sync(job, io);
+  assert.equal(remote.renders.length, 1);
+  asset.updated = "2026-03-01T01:02:03Z";
+  asset.payload.develop = { exposure: 1, crop: { right: 90, left: 5 } };
+  await sync(job, io);
+  assert.equal(remote.renders.length, 1);
+  job.items[0].render.started -= 601000;
+  await sync(job, io);
+  assert.equal(remote.renders.length, 2);
+  remote.rendered.set(id, await sample("#285154"));
+  remote.changed = () => {
+    asset.updated = "2026-03-01T01:05:55Z";
+  };
+  await sync(job, io);
+  assert.equal(io.accepted.size, 1);
+  asset.payload.userUpdated = "2026-03-01T02:05:00Z";
+  remote.changed = () => {
+    asset.payload.develop.exposure = 2;
+  };
+  await sync(job, io);
+  assert.equal(io.accepted.size, 1, "do not accept an image that changed during download");
+  assert.equal(summary(job).picked, 1);
+  assert.equal(summary(job).returned, 0);
+  remote.changed = null;
+  remote.rendered.set(id, await sample("#782162"));
+  await sync(job, io);
+  assert.equal(io.accepted.size, 2);
+  assert.equal(remote.renders.length, 2);
+});
