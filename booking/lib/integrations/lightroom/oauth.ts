@@ -4,6 +4,11 @@ import { DEFAULT_ORGANIZATION_ID } from "../../organizations/default.ts";
 import { configuredCanonicalOrigin } from "../../security/canonical-app-origin.ts";
 import { localId } from "./sync.ts";
 
+// Exact Lightroom Services grants offered for this studio's Adobe OAuth Web App.
+const photoScopes = ["lr_partner_apis", "lr_partner_rendition_apis"];
+const requestedScopes = ["offline_access", ...photoScopes, "AdobeID", "openid"];
+const scopeList = (value: string) => value.split(/[,\s]+/).filter(Boolean);
+
 type Env = Readonly<Record<string, string | undefined>>;
 export function config(env: Env = process.env) {
   const {
@@ -12,7 +17,8 @@ export function config(env: Env = process.env) {
     LIGHTROOM_OPERATOR_ID: actor,
     LIGHTROOM_TOKEN_KEY: key,
   } = env;
-  const scopes = env.LIGHTROOM_SCOPES?.split(/[,\s]+/).filter(Boolean) ?? [];
+  // A previously supplied scope list must agree with the Adobe configuration.
+  const scopes = env.LIGHTROOM_SCOPES === undefined ? requestedScopes : scopeList(env.LIGHTROOM_SCOPES);
   if (
     env.LIGHTROOM_SYNC_ENABLED !== "true" ||
     !clientId ||
@@ -20,8 +26,8 @@ export function config(env: Env = process.env) {
     !localId(actor) ||
     !key ||
     !/^[a-f0-9]{64}$/.test(key) ||
-    scopes.length < 2 ||
-    !scopes.includes("offline_access")
+    scopes.length !== requestedScopes.length ||
+    !requestedScopes.every((name) => scopes.includes(name))
   )
     return null;
   const origin = configuredCanonicalOrigin(env).origin;
@@ -31,7 +37,7 @@ export function config(env: Env = process.env) {
     clientId,
     secret,
     key,
-    scope: scopes.join(","),
+    scope: requestedScopes.join(","),
     origin,
     redirect: origin + "/api/admin/lightroom/callback",
   };
@@ -99,6 +105,15 @@ export async function exchange(
   });
   check(r.ok, r.status >= 500 || r.status === 429 ? "provider" : "access");
   const data = await jsonData(r, 65536);
+  // Adobe can omit an unchanged grant. Reject any explicitly reduced photo access.
+  if (data.scope !== undefined) {
+    check(typeof data.scope === "string", "access");
+    const granted = scopeList(data.scope);
+    check(
+      photoScopes.every((name) => granted.includes(name)),
+      "access",
+    );
+  }
   const refresh = data.refresh_token ?? ("refresh" in grant ? grant.refresh : null);
   check(
     typeof data.access_token === "string" &&

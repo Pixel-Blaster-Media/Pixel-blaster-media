@@ -222,7 +222,6 @@ test("owner only, disabled by default, PKCE, callback binding, rotating refresh 
     LIGHTROOM_CLIENT_ID: "test-only",
     LIGHTROOM_CLIENT_SECRET: "fake",
     LIGHTROOM_TOKEN_KEY: "c".repeat(64),
-    LIGHTROOM_SCOPES: "offline_access,example",
   };
   assert.equal(config(env), null);
   const c = config({ ...env, LIGHTROOM_SYNC_ENABLED: "true" });
@@ -232,6 +231,17 @@ test("owner only, disabled by default, PKCE, callback binding, rotating refresh 
   const { url, cookie } = begin(c),
     auth = new URL(url),
     state = auth.searchParams.get("state");
+  const expected = "offline_access,lr_partner_apis,lr_partner_rendition_apis,AdobeID,openid";
+  assert.equal(auth.searchParams.get("scope"), expected);
+  assert.equal(
+    auth.searchParams.get("redirect_uri"),
+    "https://pixelblastermedia.com/api/admin/lightroom/callback",
+  );
+  assert.equal(auth.searchParams.has("client_secret"), false);
+  const configured = (scopes) => config({ ...env, LIGHTROOM_SYNC_ENABLED: "true", LIGHTROOM_SCOPES: scopes });
+  assert.equal(configured(expected.split(",").reverse().join(" ")).scope, expected);
+  assert.equal(configured(expected.replace("lr_partner_rendition_apis,", "")), null);
+  assert.equal(configured(expected + ",unrelated"), null);
   const query = new URLSearchParams({ state, code: "dummy" });
   const grant = checkCallback(cookie, query);
   assert.equal(
@@ -241,10 +251,26 @@ test("owner only, disabled by default, PKCE, callback binding, rotating refresh 
   assert.throws(() => checkCallback(begin(c).cookie, query));
   query.append("code", "duplicate");
   assert.throws(() => checkCallback(cookie, query));
+  await assert.rejects(
+    exchange(c, grant, async () =>
+      json({
+        access_token: "partial",
+        refresh_token: "short",
+        expires_in: 900,
+        scope: "offline_access,lr_partner_apis",
+      }),
+    ),
+    { kind: "access" },
+  );
   const tokens = await exchange(c, grant, async (url, init) => {
     assert.equal(url, "https://ims-na1.adobelogin.com/ims/token/v3");
     assert.equal(init.body.get("code_verifier"), grant.verifier);
-    return json({ access_token: "fake-access", refresh_token: "initial", expires_in: 900 });
+    return json({
+      access_token: "fake-access",
+      refresh_token: "initial",
+      expires_in: 900,
+      scope: expected.replaceAll(",", " "),
+    });
   });
   const rotated = await exchange(c, { refresh: tokens.refresh }, async (url, init) => {
     assert.equal(init.body.get("refresh_token"), "initial");

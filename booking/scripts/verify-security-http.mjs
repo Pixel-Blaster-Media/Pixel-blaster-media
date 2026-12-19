@@ -56,7 +56,7 @@ const server = spawn(
       LIGHTROOM_CLIENT_SECRET: "test-only",
       LIGHTROOM_TOKEN_KEY: "a".repeat(64),
       LIGHTROOM_OPERATOR_ID: "12345678-1234-4321-8765-123456789abc",
-      LIGHTROOM_SCOPES: "offline_access,example",
+      LIGHTROOM_SCOPES: "offline_access,lr_partner_apis,lr_partner_rendition_apis,AdobeID,openid",
     },
     stdio: ["ignore", "pipe", "pipe"],
   },
