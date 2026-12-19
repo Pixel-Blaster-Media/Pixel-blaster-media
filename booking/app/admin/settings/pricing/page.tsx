@@ -1,3 +1,4 @@
+import SettingsSections from "../SettingsSections";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -28,7 +29,7 @@ export default async function PricingPage() {
   const streamConfigured = isStreamConfigured();
 
   return (
-    <div className="space-y-10">
+    <div className="setting-page">
       <header className="max-w-3xl">
         <Link
           href="/admin/settings"
@@ -36,41 +37,64 @@ export default async function PricingPage() {
         >
           ← Settings
         </Link>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-realtor-text">
-          Services & pricing
-        </h1>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-realtor-text">Services & pricing</h1>
         <p className="mt-2 text-sm leading-6 text-realtor-muted">
-          Manage what clients can book. Changes apply to new bookings only;
-          existing jobs keep their original price.
+          Changes apply to new bookings. Existing shoots keep their original price.
         </p>
       </header>
 
-      <Section
-        kind="bundle"
-        title="Bundles"
-        blurb="Realtors pick one bundle. Duration + price are fixed."
-        items={bundles}
-        examplesByItem={examplesByItem}
-        reusableVideos={reusableVideos}
-        streamConfigured={streamConfigured}
-      />
-      <Section
-        kind="a_la_carte"
-        title="A-La-Carte"
-        blurb="Realtors can combine multiple with quantities. Durations stack into a single booking slot."
-        items={aLaCarte}
-        examplesByItem={examplesByItem}
-        reusableVideos={reusableVideos}
-        streamConfigured={streamConfigured}
-      />
-      <Section
-        kind="addon"
-        title="Add-ons"
-        blurb='Toggled per booking. Mark "Only when cart has video" for add-ons like "put me on camera" so they hide unless the selection includes video.'
-        items={addons}
-        examplesByItem={examplesByItem}
-        reusableVideos={reusableVideos}
-        streamConfigured={streamConfigured}
+      <SettingsSections
+        label="Service categories"
+        panels={[
+          {
+            id: "bundles",
+            title: "Bundles",
+            count: bundles.length,
+            content: (
+              <Section
+                kind="bundle"
+                title="Bundles"
+                blurb="A package with one price and duration."
+                items={bundles}
+                examplesByItem={examplesByItem}
+                reusableVideos={reusableVideos}
+                streamConfigured={streamConfigured}
+              />
+            ),
+          },
+          {
+            id: "services",
+            title: "Services",
+            count: aLaCarte.length,
+            content: (
+              <Section
+                kind="a_la_carte"
+                title="Individual services"
+                blurb="Clients can combine services. Their durations add up to one shoot."
+                items={aLaCarte}
+                examplesByItem={examplesByItem}
+                reusableVideos={reusableVideos}
+                streamConfigured={streamConfigured}
+              />
+            ),
+          },
+          {
+            id: "addons",
+            title: "Add-ons",
+            count: addons.length,
+            content: (
+              <Section
+                kind="addon"
+                title="Add-ons"
+                blurb="Optional extras. You can limit an add-on to bookings that include video."
+                items={addons}
+                examplesByItem={examplesByItem}
+                reusableVideos={reusableVideos}
+                streamConfigured={streamConfigured}
+              />
+            ),
+          },
+        ]}
       />
     </div>
   );
@@ -96,17 +120,12 @@ function Section({
   return (
     <section>
       <div className="flex flex-col gap-1">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-realtor-primary">
-          {title}
-        </h2>
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-realtor-primary">{title}</h2>
         <p className="text-xs text-realtor-muted">{blurb}</p>
       </div>
       <ul className="mt-4 divide-y divide-realtor-primary/10 rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85">
         {items.map((it) => (
-          <li
-            key={it.id}
-            className={`p-4 ${it.active ? "" : "opacity-60"}`}
-          >
+          <li key={it.id} className={`p-4 ${it.active ? "" : "opacity-60"}`}>
             <CatalogItemEditor
               item={it}
               examples={examplesByItem.get(it.id) ?? []}
@@ -116,9 +135,7 @@ function Section({
           </li>
         ))}
         {items.length === 0 ? (
-          <li className="p-4 text-sm text-realtor-muted">
-            Nothing here yet — add one below.
-          </li>
+          <li className="p-4 text-sm text-realtor-muted">Add the first item below.</li>
         ) : null}
         <li>
           <NewItemForm kind={kind} />

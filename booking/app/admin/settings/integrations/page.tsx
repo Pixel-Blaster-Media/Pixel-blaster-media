@@ -1,3 +1,9 @@
+import { ConnectLightroom, LightroomTrial } from "@/components/media/LightroomSync";
+import {allowed as canLinkLightroom,connectionConfig as lightroomConfig} from "@/lib/integrations/lightroom/oauth";
+import {account as lightroomAccount} from "@/lib/integrations/lightroom/account";
+import SettingsSections from "../SettingsSections";
+import { ChevronRight } from "lucide-react";
+import { fotelloStudioMode } from "@/lib/integrations/fotello/access";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -62,11 +68,17 @@ export default async function IntegrationsPage({
     google_connected?: string;
     google_error?: string;
     google_connect_host?: string;
+    lightroom?: string;
   }>;
 }) {
   const admin = await requireAdmin();
   const isDefaultOrganization = admin.organizationId === DEFAULT_ORGANIZATION_ID;
+  const studioMode = fotelloStudioMode(admin.organizationId);
   const params = await searchParams;
+  const lr = lightroomConfig();
+  const showLightroom = canLinkLightroom(lr, admin);
+  const lrAccount = showLightroom ? await lightroomAccount(lr).catch(() => undefined) : undefined;
+  const lightroom = lrAccount === undefined ? null : !!lrAccount;
   const supabase = getServiceSupabase();
   const { data: connection } = await supabase
     .from("quickbooks_connection")
@@ -116,6 +128,7 @@ export default async function IntegrationsPage({
     iguideAppIdStatus,
     iguideAppTokenStatus,
     iguideWebhookStatus,
+    fotelloStatus,
   ]: CredentialFieldStatus[] = await Promise.all([
     isDefaultOrganization
       ? getCredentialSource(
@@ -174,6 +187,9 @@ export default async function IntegrationsPage({
       "IGUIDE_WEBHOOK_SECRET",
       admin.organizationId,
     ),
+    studioMode
+      ? getCredentialSource("fotello", "api_key", "FOTELLO_API_KEY", admin.organizationId)
+      : Promise.resolve({ source: "none" as const }),
   ]);
 
   const [autoHDREnabled, autoenhanceEnabled] = await Promise.all([
@@ -245,7 +261,7 @@ export default async function IntegrationsPage({
   const autoenhanceWebhookUrl = `${appUrl || ""}/api/integrations/autoenhance/webhook?org=${admin.organizationId}`;
 
   return (
-    <div className="space-y-7 pb-12">
+    <div className="setting-page setting-connections">
       <header className="max-w-3xl">
         <Link
           href="/admin/settings"
@@ -257,105 +273,15 @@ export default async function IntegrationsPage({
           Connections
         </h1>
         <p className="mt-2 text-sm leading-6 text-realtor-muted">
-          Most photo companies only need Calendar and Email to start. Connect
-          the rest only when it earns a place in your workflow.
+          Most photo companies only need calendar and email to start.
         </p>
         <Link
           href="/admin/integrations/jobs"
           className="mt-3 inline-flex text-sm font-semibold text-realtor-primary hover:text-realtor-text"
         >
-          Review integration exceptions →
+          Review integration issues →
         </Link>
       </header>
-
-      <section className="overflow-hidden rounded-2xl border border-realtor-primary/12 bg-realtor-surface/75 shadow-sm">
-        <div className="px-4 pb-4 pt-5 sm:px-5">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-realtor-primary/75">
-            What keeps booking running
-          </p>
-          <h2 className="mt-1 text-xl font-semibold text-realtor-text">
-            Integration status at a glance
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-realtor-muted">
-            Start with the essentials. Optional tools stay quiet until you begin setting them up.
-          </p>
-        </div>
-        <div className="grid border-t border-realtor-primary/10 lg:grid-cols-3">
-          <ConnectionGroup
-            title="Booking essentials"
-            description="Calendar and email keep everyday booking dependable."
-          >
-            <IntegrationOverviewRow
-              href="#google-calendar"
-              name="Google Calendar"
-              purpose="Availability and booking sync"
-              status={googleReady ? "Connected" : googleConnection ? "Needs attention" : "Connect"}
-              tone={googleReady ? "ready" : "attention"}
-            />
-            <IntegrationOverviewRow
-              href="#email-delivery"
-              name="Email delivery"
-              purpose="Confirmations and notifications"
-              status={isDefaultOrganization ? (resendConfigured && emailFrom ? "Configured" : "Needs attention") : "Platform managed"}
-              tone={isDefaultOrganization && !(resendConfigured && emailFrom) ? "attention" : "ready"}
-            />
-          </ConnectionGroup>
-
-          <ConnectionGroup
-            title="Production workflow"
-            description="Connect only the services your production process uses."
-          >
-            <IntegrationOverviewRow
-              href="#iguide"
-              name="iGUIDE"
-              purpose="Tours and ready-event syncing"
-              status={iguideReady ? "Ready" : iguideStarted ? "Finish setup" : "Optional"}
-              tone={iguideReady ? "ready" : iguideStarted ? "attention" : "neutral"}
-            />
-            <IntegrationOverviewRow
-              href="#autohdr"
-              name="AutoHDR"
-              purpose="Primary real-estate photo editing"
-              status={!autoHDREnabled ? "Off" : autoHDRConfigured ? "On · gated" : "Needs key"}
-              tone={!autoHDREnabled ? "neutral" : "attention"}
-            />
-            <IntegrationOverviewRow
-              href="#autoenhance"
-              name="Autoenhance"
-              purpose="Photo enhancement workflow"
-              status={!autoenhanceEnabled ? "Off" : autoenhanceReady ? "Ready" : autoenhanceConfigured ? "Needs webhook" : "Needs key"}
-              tone={!autoenhanceEnabled ? "neutral" : autoenhanceReady ? "ready" : "attention"}
-            />
-            <IntegrationOverviewRow
-              href="#quickbooks"
-              name="QuickBooks"
-              purpose="Invoices and service mapping"
-              status={connection ? quickBooksStatus : "Optional"}
-              tone={quickBooksReady ? "ready" : connection ? "attention" : "neutral"}
-            />
-          </ConnectionGroup>
-
-          <ConnectionGroup
-            title="Optional helpers"
-            description="Useful enhancements, never requirements for taking a booking."
-          >
-            <IntegrationOverviewRow
-              href="#ai-assistant"
-              name="AI assistant"
-              purpose="Admin planning and writing tools"
-              status={openAiConfigured ? "Configured" : "Optional"}
-              tone={openAiConfigured ? "ready" : "neutral"}
-            />
-            <IntegrationOverviewRow
-              href="#google-maps"
-              name="Google Maps"
-              purpose="Drive-time and route warnings"
-              status={googleMapsConfigured ? "Enhanced routes" : "Basic fallback"}
-              tone={googleMapsConfigured ? "ready" : "neutral"}
-            />
-          </ConnectionGroup>
-        </div>
-      </section>
 
       {flashError ? (
         <p
@@ -426,6 +352,93 @@ export default async function IntegrationsPage({
         </p>
       ) : null}
 
+      <SettingsSections
+        label="Connections"
+        initial={flashError || flashOk ? "quickbooks" : googleFlashError || googleFlashOk || googleConnectHostReady ? "google-calendar" : undefined}
+        directory={(
+          <section aria-label="Integration status at a glance" className="connection-groups">
+          <ConnectionGroup title="Booking essentials">
+            <IntegrationOverviewRow
+              href="#google-calendar"
+              name="Google Calendar"
+              purpose="Availability and booking sync"
+              status={googleReady ? "Connected" : googleConnection ? "Needs attention" : "Connect"}
+              tone={googleReady ? "ready" : "attention"}
+            />
+            <IntegrationOverviewRow
+              href="#email-delivery"
+              name="Email delivery"
+              purpose="Confirmations and notifications"
+              status={isDefaultOrganization ? (resendConfigured && emailFrom ? "Configured" : "Needs attention") : "Platform managed"}
+              tone={isDefaultOrganization && !(resendConfigured && emailFrom) ? "attention" : "ready"}
+            />
+          </ConnectionGroup>
+
+          <ConnectionGroup title="Production workflow">
+            <IntegrationOverviewRow
+              href="#iguide"
+              name="iGUIDE"
+              purpose="Tours, floor plans and automatic sync"
+              status={iguideReady ? "Ready" : iguideStarted ? "Finish setup" : "Optional"}
+              tone={iguideReady ? "ready" : iguideStarted ? "attention" : "neutral"}
+            />
+            {studioMode && (
+              <IntegrationOverviewRow
+                href="#fotello"
+                name="Fotello"
+                purpose="Photo editing and downloads"
+                status={fotelloStatus.source === "none" ? "Needs key" : studioMode === "review" ? "Review only" : "Key configured"}
+                tone={fotelloStatus.source === "none" ? "attention" : "ready"}
+              />
+            )}
+            {showLightroom && <IntegrationOverviewRow
+              href="#lightroom" name="Lightroom Cloud" purpose={lr?.testOnly ? "iPad test with sample images" : "iPad albums and private photo review"}
+              status={lightroom === null ? "Unavailable" : lightroom ? "Connected" : "Connect"}
+              tone={lightroom ? "ready" : "attention"}
+            />}
+            <IntegrationOverviewRow
+              href="#autohdr"
+              name="AutoHDR"
+              purpose="HDR photo editing"
+              status={!autoHDREnabled ? "Off" : autoHDRConfigured ? "On · gated" : "Needs key"}
+              tone={!autoHDREnabled ? "neutral" : "attention"}
+            />
+            <IntegrationOverviewRow
+              href="#autoenhance"
+              name="Autoenhance"
+              purpose="Photo enhancement"
+              status={!autoenhanceEnabled ? "Off" : autoenhanceReady ? "Ready" : autoenhanceConfigured ? "Needs webhook" : "Needs key"}
+              tone={!autoenhanceEnabled ? "neutral" : autoenhanceReady ? "ready" : "attention"}
+            />
+            <IntegrationOverviewRow
+              href="#quickbooks"
+              name="QuickBooks"
+              purpose="Invoices and service mapping"
+              status={connection ? quickBooksStatus : "Optional"}
+              tone={quickBooksReady ? "ready" : connection ? "attention" : "neutral"}
+            />
+          </ConnectionGroup>
+
+          <ConnectionGroup title="Optional helpers">
+            <IntegrationOverviewRow
+              href="#ai-assistant"
+              name="AI assistant"
+              purpose="Admin planning and writing tools"
+              status={openAiConfigured ? "Configured" : "Optional"}
+              tone={openAiConfigured ? "ready" : "neutral"}
+            />
+            <IntegrationOverviewRow
+              href="#google-maps"
+              name="Google Maps"
+              purpose="Drive-time and route warnings"
+              status={googleMapsConfigured ? "Enhanced routes" : "Basic fallback"}
+              tone={googleMapsConfigured ? "ready" : "neutral"}
+            />
+          </ConnectionGroup>
+      </section>
+        )}
+        panels={[
+        { id: "google-calendar", title: "Google Calendar", detail: "calendar-configuration", content: (
       <section id="google-calendar" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -774,8 +787,9 @@ export default async function IntegrationsPage({
           </div>
         </details>
       </section>
-
-      {isDefaultOrganization ? (
+        ) },
+        { id: "email-delivery", title: "Email delivery", detail: "email-configuration", content: (
+      isDefaultOrganization ? (
       <section id="email-delivery" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -877,17 +891,15 @@ export default async function IntegrationsPage({
           </div>
 
           <Link
-            href="/admin/settings/business"
+            href="/admin/settings/business#email"
             className="mt-4 inline-flex rounded-full border border-realtor-primary/20 bg-white px-4 py-2 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
           >
             Edit email identity
           </Link>
         </section>
-      )}
-
-      {/* iGUIDE — Portal API + webhook secret. Used by /admin/bookings to
-          sync tour deliverables and by the webhook receiver to verify
-          incoming events. */}
+      )
+        ) },
+        { id: "iguide", title: "iGUIDE", detail: "iguide-configuration", content: (
       <section id="iguide" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1018,13 +1030,79 @@ export default async function IntegrationsPage({
           </div>
         </details>
       </section>
-
+        ) },
+        ...(studioMode ? [{
+          id: "fotello", title: "Fotello", detail: "fotello-configuration", content: (
+            <section id="fotello" className="realtor-elevated-panel rounded-2xl p-5">
+              <h2 className="text-lg font-semibold">Fotello</h2>
+              <p className="mt-1 text-sm text-realtor-muted">
+                {studioMode === "review"
+                  ? "This studio can review existing Fotello listings and download edits."
+                  : "Open a booking and choose Photos to upload originals or check finished edits."}
+              </p>
+              <Link href="/admin/bookings" className="studio-secondary mt-4">Recent bookings</Link>
+              <details id="fotello-configuration" open={fotelloStatus.source==="none"}
+                className="mt-5 rounded-xl border border-realtor-primary/12 bg-white/55">
+                <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-realtor-primary">
+                  Team API key · {fotelloStatus.source==="none"?"Setup needed":"Configured"}
+                </summary>
+                <div className="border-t border-realtor-primary/10 p-4">
+                  <CredentialsForm provider="fotello"
+                    fields={[{name:"api_key",label:"Fotello team API key",helper:"Use the same team that owns your listings. Saving a key does not order an edit."}]}
+                    statuses={{api_key:fotelloStatus}}/>
+                </div>
+              </details>
+            </section>
+          )
+        }] : []),
+        ...(showLightroom ? [{
+          id: "lightroom", title: "Lightroom Cloud", content: (
+            <section id="lightroom" className="realtor-elevated-panel space-y-4 rounded-2xl p-5">
+              <h2 className="text-lg font-semibold">Lightroom Cloud</h2>
+              {params.lightroom === "failed" && <p role="alert">Connection failed. Check your Lightroom API access and try the same Adobe account.</p>}
+              {lightroom === null ? <p>Connection settings are currently unavailable.</p> : <>
+                {lr?.testOnly ? <>
+                  <p className="text-sm leading-6">{lightroom ? "Connected for testing. Booking sync is off." :
+                    "Connect the Adobe account you use on your iPad to try three sample images. Booking sync stays off."}</p>
+                  {lightroom && <LightroomTrial started={!!lrAccount?.sample} />}
+                </> : <>
+                <p className="text-sm leading-6">{lightroom ? "Connected. Open Photos on a booking to start a sync." :
+                  "Connect the Adobe account you use on your iPad. Choose how to sync after connecting."}</p>
+                <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
+                  <li>Send Fotello shots or uploaded photos to a private Lightroom album.</li>
+                  <li>Edit on your iPad and flag your keepers as Picks.</li>
+                  <li>Review the returned JPEGs in the booking before you approve delivery.</li>
+                </ol>
+                </>}
+                <div className="flex flex-wrap gap-2">
+                  {!lr?.testOnly && lightroom && <Link href="/admin/bookings" className="studio-primary">Open bookings</Link>}
+                  <ConnectLightroom connected={lightroom} />
+                </div>
+                {!lr?.testOnly && lrAccount && <div className="space-y-2 rounded-xl border border-realtor-border p-4">
+                  <h3 className="font-semibold">Automatic Fotello import · {lrAccount.auto_fotello ? "On" : "Off"}</h3>
+                  <p className="text-sm leading-6">Send each new Fotello batch you submit here to a private album named after the property. Only eligible bookings are included. Existing batches and active syncs stay as they are.</p>
+                  <form method="post" action={"/api/admin/lightroom/connect?automatic=" + (lrAccount.auto_fotello ? "off" : "on")}>
+                    <button className="studio-secondary">{lrAccount.auto_fotello ? "Turn off automatic import" : "Turn on automatic import"}</button>
+                  </form>
+                </div>}
+                {lightroom && <details>
+                  <summary className="cursor-pointer py-3 text-sm font-semibold">Disconnect Lightroom</summary>
+                  <p className="mb-3 text-sm">This clears the studio connection and pauses its syncs. Photos stay in each account. Revoke app access in Adobe to remove the permission.</p>
+                  <form method="post" action="/api/admin/lightroom/connect?disconnect=1">
+                    <button className="studio-secondary">Disconnect and pause syncs</button>
+                  </form>
+                </details>}
+              </>}
+            </section>
+          )
+        }] : []),
+        { id: "autohdr", title: "AutoHDR", content: (
       <section id="autohdr" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-realtor-text">AutoHDR</h2>
             <p className="mt-1 text-sm text-realtor-muted">
-              Preferred HDR editor. The key can be saved now; booking uploads remain gated until AutoHDR confirms its upload and billing contracts and private canonical ingestion is enabled.
+              You can save your AutoHDR key now. Photo uploads from bookings are still unavailable.
             </p>
           </div>
           <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700">
@@ -1044,10 +1122,11 @@ export default async function IntegrationsPage({
           provider="autohdr"
           name="AutoHDR"
           enabled={autoHDREnabled}
-          helper="Shows AutoHDR as the preferred editor. Its booking upload remains gated until the provider and canonical-storage contracts are verified."
+          helper="Show AutoHDR as the preferred editor. This setting does not send photos."
         />
       </section>
-
+        ) },
+        { id: "autoenhance", title: "Autoenhance", detail: "autoenhance-configuration", content: (
       <section id="autoenhance" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1155,7 +1234,8 @@ export default async function IntegrationsPage({
           </div>
         </details>
       </section>
-
+        ) },
+        { id: "quickbooks", title: "QuickBooks", detail: "quickbooks-configuration", content: (
       <section id="quickbooks" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1266,7 +1346,10 @@ export default async function IntegrationsPage({
         )}
           </div>
         </details>
-      </section>      <section id="ai-assistant" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
+      </section>
+        ) },
+        { id: "ai-assistant", title: "AI assistant", detail: "ai-configuration", content: (
+      <section id="ai-assistant" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold text-realtor-text">
@@ -1334,7 +1417,8 @@ export default async function IntegrationsPage({
           </div>
         </details>
       </section>
-
+        ) },
+        { id: "google-maps", title: "Google Maps", detail: "maps-configuration", content: (
       <section id="google-maps" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -1391,30 +1475,24 @@ export default async function IntegrationsPage({
           </div>
         </details>
       </section>
-
-
+        ) },
+        ]}
+      />
     </div>
   );
 }
 
 function ConnectionGroup({
   title,
-  description,
   children,
 }: {
   title: string;
-  description: string;
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 border-b border-realtor-primary/10 lg:border-b-0 lg:border-r lg:last:border-r-0">
-      <header className="px-4 pb-3 pt-4 sm:px-5">
-        <h3 className="text-sm font-semibold text-realtor-text">{title}</h3>
-        <p className="mt-1 text-xs leading-5 text-realtor-muted">
-          {description}
-        </p>
-      </header>
-      <div className="divide-y divide-realtor-primary/10 border-t border-realtor-primary/10">
+    <section>
+      <h2>{title}</h2>
+      <div className="setting-list divide-y divide-realtor-primary/10">
         {children}
       </div>
     </section>
@@ -1442,10 +1520,7 @@ function IntegrationOverviewRow({
         : "bg-realtor-soft text-realtor-muted";
 
   return (
-    <a
-      href={href}
-      className="group flex min-h-20 min-w-0 items-center justify-between gap-3 bg-white/45 px-4 py-3 transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-realtor-primary sm:px-5"
-    >
+    <a href={href} className="setting-row">
       <span className="min-w-0">
         <span className="block text-sm font-semibold text-realtor-text">
           {name}
@@ -1454,9 +1529,10 @@ function IntegrationOverviewRow({
           {purpose}
         </span>
       </span>
-      <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusClass}`}>
+      <span className={`setting-status ${statusClass}`}>
         {status}
       </span>
+      <ChevronRight size={17} aria-hidden />
     </a>
   );
 }

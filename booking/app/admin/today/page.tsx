@@ -143,7 +143,7 @@ export default async function AdminTodayPage() {
       />
       {shoots.length ? (
         <ol className="day-schedule" aria-label="Today’s shoots">
-          {shoots.map((booking) => (
+          {shoots.map((booking, index) => (
             <ShootCard
               key={booking.id}
               booking={booking}
@@ -153,6 +153,7 @@ export default async function AdminTodayPage() {
               }
               org={admin.organizationId}
               preferences={preferences}
+              spacing={preferences.showRouteWarnings ? routeSpacing(booking, shoots[index + 1]) : null}
               focus={
                 booking === next && booking.scheduled_at
                   ? Date.parse(booking.scheduled_at) <= now
@@ -199,12 +200,24 @@ export default async function AdminTodayPage() {
   );
 }
 
+function routeSpacing(booking: BookingRow, next?: BookingRow): string | null {
+  if (!booking.scheduled_ends_at || !next?.scheduled_at) return null;
+  const gap = Math.round((Date.parse(next.scheduled_at) - Date.parse(booking.scheduled_ends_at)) / 60000);
+  if (!Number.isFinite(gap)) return null;
+  const nextCity = next.properties?.city;
+  const city = nextCity && nextCity !== booking.properties?.city ? " in " + nextCity : "";
+  if (gap < 0) return "Next shoot" + city + " overlaps by " + Math.abs(gap) + " min";
+  if (gap === 0) return "Back-to-back with the next shoot" + city;
+  return gap + " min until the next shoot" + city;
+}
+
 function ShootCard({
   booking,
   draftScope,
   privateShootNotes,
   org,
   preferences,
+  spacing,
   focus,
   weather,
 }: {
@@ -213,6 +226,7 @@ function ShootCard({
   privateShootNotes: InternalShootNotesSnapshot;
   org: string;
   preferences: TodayCommandPreferences;
+  spacing: string | null;
   focus: "Now" | "Up next" | null;
   weather: ReactNode;
 }) {
@@ -295,6 +309,7 @@ function ShootCard({
               </a>
             )}
           </div>
+          {spacing && <p className="flex items-center gap-2 text-sm text-realtor-muted"><Route size={15} aria-hidden="true" />{spacing}</p>}
           <div className="day-media">
             {["confirmed", "shot", "editing"].includes(booking.status) && (
               <Link href={`/admin/bookings/${booking.id}?tab=tours#iguide`} prefetch={false}>

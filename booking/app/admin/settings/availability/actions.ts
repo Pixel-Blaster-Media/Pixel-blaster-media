@@ -36,32 +36,32 @@ export async function saveBusinessHour(
 ): Promise<ActionResult> {
   const admin = await requireAdmin();
 
-  const dow = Number(formData.get("day_of_week"));
+  const day = formData.get("day_of_week");
   const start = ((formData.get("start_time") as string | null) ?? "").trim();
   const end = ((formData.get("end_time") as string | null) ?? "").trim();
   const enabled = formData.get("enabled") === "on";
 
-  if (!Number.isInteger(dow) || dow < 0 || dow > 6) {
+  if (typeof day !== "string" || !/^[0-6]$/.test(day)) {
     return { ok: false, error: "Invalid day." };
   }
-  if (
-    !/^\d{2}:\d{2}(:\d{2})?$/.test(start) ||
-    !/^\d{2}:\d{2}(:\d{2})?$/.test(end)
-  ) {
+  const dow = Number(day);
+  const time = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
+  if (!time.test(start) || !time.test(end)) {
     return { ok: false, error: "Times must be HH:MM." };
   }
-  if (start >= end) {
+  if (start.padEnd(8, ":00") >= end.padEnd(8, ":00")) {
     return { ok: false, error: "End time must be after start time." };
   }
 
   const supabase = getServiceSupabase();
   const { error } = await supabase
     .from("business_hours")
-    .update({ start_time: start, end_time: end, enabled })
-    .eq("organization_id", admin.organizationId)
-    .eq("day_of_week", dow);
+    .upsert(
+      { organization_id: admin.organizationId, day_of_week: dow, start_time: start, end_time: end, enabled },
+      { onConflict: "organization_id,day_of_week" },
+    );
 
-  if (error) return { ok: false, error: error.message };
+  if (error) return { ok: false, error: "Could not save working hours. Please try again." };
   revalidatePath("/admin/settings/availability");
   return { ok: true };
 }

@@ -1,81 +1,101 @@
 import Link from "next/link";
+import {
+  ArrowUpRight,
+  Bell,
+  Bot,
+  BriefcaseBusiness,
+  CalendarClock,
+  CalendarDays,
+  CalendarOff,
+  Camera,
+  ChevronRight,
+  CircleDollarSign,
+  Clock3,
+  CreditCard,
+  Globe,
+  Image as Photo,
+  Landmark,
+  Layers,
+  Link2,
+  Mail,
+  MapPin,
+  SearchX,
+  SunMedium,
+  Tags,
+  Workflow,
+} from "lucide-react";
 
-type SettingsSection = {
+const icons = {
+  profile: BriefcaseBusiness,
+  pricing: Tags,
+  hours: Clock3,
+  timeOff: CalendarOff,
+  today: SunMedium,
+  notifications: Bell,
+  calendar: CalendarDays,
+  tours: Globe,
+  billing: CreditCard,
+  invoices: CircleDollarSign,
+  connections: Link2,
+  company: Landmark,
+  editing: Camera,
+  assistant: Bot,
+  notices: CalendarClock,
+  images: Photo,
+  maps: MapPin,
+  jobs: Workflow,
+  email: Mail,
+  bundle: Layers,
+};
+
+export type Setting = {
   href: string;
   title: string;
   description: string;
+  icon: keyof typeof icons;
+  keywords?: string;
+  searchOnly?: boolean;
 };
 
-type SettingsGroup = {
-  title: string;
-  description: string;
-  sections: readonly SettingsSection[];
-};
+export type SettingsGroup = { title: string; sections: readonly Setting[] };
 
-export default function SettingsHub({
-  groups,
-}: {
-  groups: readonly SettingsGroup[];
-}) {
+export default function SettingsHub({ groups }: { groups: readonly SettingsGroup[] }) {
+  if (!groups.length)
+    return (
+      <div role="status" className="setting-empty">
+        <SearchX aria-hidden size={26} />
+        <h2>No matching settings</h2>
+        <p>Try a shorter search, like “hours”, “logo” or “invoices”.</p>
+      </div>
+    );
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <nav aria-label="Studio settings" className="setting-groups">
       {groups.map((group) => (
-        <section
-          key={group.title}
-          className={
-            (group.sections.length > 1 ? "lg:col-span-2 " : "") +
-            (group.title === "Platform administration"
-              ? "overflow-hidden rounded-2xl border border-amber-200/80 bg-amber-50/45"
-              : "overflow-hidden rounded-2xl border border-realtor-primary/12 bg-realtor-surface/75")
-          }
-        >
-          <header className="px-4 pb-3 pt-4 sm:px-5">
-            <h2 className="text-base font-semibold text-realtor-text">
-              {group.title}
-            </h2>
-            <p className="mt-1 text-sm leading-5 text-realtor-muted">
-              {group.description}
-            </p>
-          </header>
-
-          <div
-            className={
-              "divide-y divide-realtor-primary/10 border-t border-realtor-primary/10 " +
-              (group.sections.length > 1
-                ? "sm:grid sm:grid-cols-3 sm:divide-y-0"
-                : "")
-            }
-          >
-            {group.sections.map((section, index) => (
-              <Link
-                key={section.href}
-                href={section.href}
-                className={
-                  "group flex min-h-20 items-center justify-between gap-4 bg-white/45 px-4 py-3.5 transition hover:bg-white/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-realtor-primary sm:px-5 " +
-                  (group.sections.length > 1 && index > 0
-                    ? "sm:border-l sm:border-realtor-primary/10"
-                    : "")
-                }
-              >
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-realtor-text">
-                    {section.title}
+        <section key={group.title} aria-label={group.title}>
+          <h2>{group.title}</h2>
+          <div className="setting-list divide-y divide-realtor-primary/10">
+            {group.sections.map((section) => {
+              const Icon = icons[section.icon];
+              return (
+                <Link key={section.href} href={section.href} prefetch={false} className="setting-row">
+                  <span className="setting-icon">
+                    <Icon aria-hidden size={20} strokeWidth={1.8} />
                   </span>
-                  <span className="mt-1 block text-xs leading-5 text-realtor-muted sm:text-sm">
-                    {section.description}
+                  <span className="min-w-0">
+                    <strong>{section.title}</strong>
+                    <small>{section.description}</small>
                   </span>
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 text-xl text-realtor-primary/55 transition group-hover:translate-x-0.5 group-hover:text-realtor-primary"
-                >
-                  →
-                </span>
-              </Link>
-            ))}
+                  {section.icon === "jobs" ? (
+                    <ArrowUpRight aria-hidden size={17} />
+                  ) : (
+                    <ChevronRight aria-hidden size={17} />
+                  )}
+                </Link>
+              );
+            })}
           </div>
         </section>
       ))}
-    </div>
+    </nav>
   );
 }

@@ -1348,6 +1348,15 @@ type ListingGalleryItemsTable = CanonicalMediaTable<{
 export interface Database {
   public: {
     Tables: {
+      lightroom_accounts: WorkflowTable<{
+        organization_id: string; actor_id: string; account_id: string; catalog_id: string;
+        sealed: string; revision: string; refresh_until: string; auto_fotello: boolean; sample: Json | null;
+      }, "refresh_until" | "auto_fotello" | "sample">;
+      booking_lightroom_jobs: WorkflowTable<{
+        organization_id: string; actor_id: string; account_id: string; catalog_id: string;
+        booking_id: string; property_id: string; owner_id: string; state: Json; revision: string; paused: boolean;
+        issue: string | null; attempts: number; next_at: string; lease_until: string; checked_at: string | null;
+      }, "paused" | "issue" | "attempts" | "next_at" | "lease_until" | "checked_at">;
       booking_fotello_sessions: WorkflowTable<{
         organization_id: string;
         booking_id: string;

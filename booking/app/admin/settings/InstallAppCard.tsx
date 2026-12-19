@@ -164,10 +164,10 @@ export default function InstallAppCard({
         </span>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-realtor-primary/80">
-            Mobile app
+            This device
           </p>
           <h2 className="mt-1 text-xl font-semibold text-realtor-text">
-            Install and notify this phone
+            App & notifications
           </h2>
           <p className="mt-1 text-sm leading-6 text-realtor-muted">
             Open the admin calendar from your Home Screen and receive important
@@ -188,9 +188,9 @@ export default function InstallAppCard({
           </div>
           {!standalone ? (
             <ol className="mt-3 space-y-1.5 text-xs leading-5 text-realtor-muted">
-              <li>iPhone: open the live site in Safari and tap Share.</li>
+              <li>On iPhone, open the site in Safari and tap Share.</li>
               <li>Choose Add to Home Screen, then turn on Open as Web App.</li>
-              <li>Android: open the browser menu and choose Install app.</li>
+              <li>On Android, open the browser menu and choose Install app.</li>
             </ol>
           ) : null}
           {installPrompt && !standalone ? (

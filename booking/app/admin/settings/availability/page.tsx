@@ -1,3 +1,4 @@
+import SettingsSections from "../SettingsSections";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -12,15 +13,7 @@ import BookingNoticeEditor from "./BookingNoticeEditor";
 export const metadata: Metadata = { title: "Availability" };
 export const dynamic = "force-dynamic";
 
-const DAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-];
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 interface BusinessHoursRow {
   day_of_week: number;
@@ -57,10 +50,10 @@ export default async function AvailabilityPage() {
     requiresCustomerBookingNotice(admin.organizationId),
   ]);
 
+  if (hoursRes.error || blocksRes.error) throw new Error("Could not load your availability.");
+
   const hours: BusinessHoursRow[] = [];
-  const byDow = new Map(
-    (hoursRes.data ?? []).map((h) => [h.day_of_week, h]),
-  );
+  const byDow = new Map((hoursRes.data ?? []).map((h) => [h.day_of_week, h]));
   for (let d = 0; d < 7; d++) {
     hours.push(
       byDow.get(d) ?? {
@@ -73,7 +66,7 @@ export default async function AvailabilityPage() {
   }
 
   return (
-    <div className="space-y-6 pb-10">
+    <div className="setting-page">
       <header className="max-w-3xl">
         <Link
           href="/admin/settings"
@@ -81,58 +74,55 @@ export default async function AvailabilityPage() {
         >
           ← Settings
         </Link>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-realtor-text">
-          Availability
-        </h1>
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-realtor-text">Availability</h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-realtor-muted">
-          Set working hours and private busy blocks. Realtors only see open
-          booking slots — never your private labels.
+          Realtors see open times. Your calendar labels stay private.
         </p>
       </header>
 
-      <BookingNoticeEditor enabled={noticeRequired} />
-
-      <section className="space-y-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary/80">
-            Weekly hours
-          </p>
-          <h2 className="mt-1 text-lg font-semibold text-realtor-text">
-            When bookings are allowed
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-realtor-muted">
-            Toggle each day open or closed, then save the days you change.
-          </p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {hours.map((h) => (
-            <HoursEditor
-              key={h.day_of_week}
-              dayOfWeek={h.day_of_week}
-              dayName={DAY_NAMES[h.day_of_week]}
-              startTime={h.start_time.slice(0, 5)}
-              endTime={h.end_time.slice(0, 5)}
-              enabled={h.enabled}
-            />
-          ))}
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary/80">
-            Busy blocks
-          </p>
-          <h2 className="mt-1 text-lg font-semibold text-realtor-text">
-            Time you do not want booked
-          </h2>
-          <p className="mt-1 text-sm leading-6 text-realtor-muted">
-            Vacations, personal appointments, holidays — anything that should
-            hide from the booking calendar.
-          </p>
-        </div>
-        <BlocksManager blocks={blocksRes.data ?? []} />
-      </section>
+      <SettingsSections
+        label="Availability options"
+        panels={[
+          {
+            id: "hours",
+            title: "Weekly hours",
+            content: (
+              <section className="space-y-3">
+                <p className="setting-hint">Set your regular week. Save each day you change.</p>
+                <div className="setting-list divide-y divide-realtor-primary/10">
+                  {hours.map((h) => (
+                    <HoursEditor
+                      key={h.day_of_week}
+                      dayOfWeek={h.day_of_week}
+                      dayName={DAY_NAMES[h.day_of_week]}
+                      startTime={h.start_time.slice(0, 5)}
+                      endTime={h.end_time.slice(0, 5)}
+                      enabled={h.enabled}
+                    />
+                  ))}
+                </div>
+              </section>
+            ),
+          },
+          {
+            id: "time-off",
+            title: "Time off",
+            content: (
+              <section className="space-y-3">
+                <p className="setting-hint">
+                  Block a holiday or appointment so clients can’t book that time.
+                </p>
+                <BlocksManager blocks={blocksRes.data ?? []} />
+              </section>
+            ),
+          },
+          {
+            id: "notice",
+            title: "Booking notice",
+            content: <BookingNoticeEditor enabled={noticeRequired} />,
+          },
+        ]}
+      />
     </div>
   );
 }

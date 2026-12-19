@@ -3,6 +3,7 @@
 
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {startFinalsPolling} from '@/lib/media/finals/operator-polling';
+import LightroomSync from './LightroomSync';
 import ResumableDownload from './ResumableDownload';
 import FinalsGallery from './FinalsGallery';
 import {useFinalsDirty} from './FinalsNavigationOwner';
@@ -10,7 +11,7 @@ import {rememberUpload} from '@/lib/media/finals/upload-journal';
 import {validateHostedFinalsPut,type FinalsUploadDestination} from '@/lib/media/finals/browser-upload';
 import {selectDeliverySources,type DeliverySourceCandidate} from '@/lib/booking/delivery-source-policy';
 
-type State={delivery?:{propertyId:string;viewOnly:boolean;requests:boolean};roomEnabled?:boolean;studioPropertyId?:string;uploadDestination?:FinalsUploadDestination;resumable?:{identity:string;packageIds:string[]};packageJob?:{status:'pending'|'running'|'retryable'|'needs_attention'}|null;status:'enabled';recoveryKey:string|null;batchId:string|null;revision:number;release:{id:string;state:string;revision:number}|null;versions:{id:string;status:string;previewUrl:string|null;width:number|null;height:number|null}[];gallery:{releaseId:string;items:{id:string;url:string}[];downloads:DeliverySourceCandidate[]}|null};
+type State={lightroom?:boolean;delivery?:{propertyId:string;viewOnly:boolean;requests:boolean};roomEnabled?:boolean;studioPropertyId?:string;uploadDestination?:FinalsUploadDestination;resumable?:{identity:string;packageIds:string[]};packageJob?:{status:'pending'|'running'|'retryable'|'needs_attention'}|null;status:'enabled';recoveryKey:string|null;batchId:string|null;revision:number;release:{id:string;state:string;revision:number}|null;versions:{id:string;status:string;previewUrl:string|null;width:number|null;height:number|null}[];gallery:{releaseId:string;items:{id:string;url:string}[];downloads:DeliverySourceCandidate[]}|null};
 type Receipt={id:string;revision:number;manifestSha256:string};
 const button='min-h-11 rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-900 disabled:opacity-50';
 /** Keyed state prevents a booking switch from carrying another booking's draft. */
@@ -89,6 +90,11 @@ function Workspace({bookingId,operator=false,incumbent=[]}:WorkspaceProps){
  return <section aria-label={operator?'Finished photo finals':'Private photo gallery'} aria-busy={busy} className="min-w-0 space-y-4 rounded-md border border-slate-200 bg-white p-4 text-slate-900">
   {!state?.gallery&&<div><h2 className="text-lg font-semibold">{operator?'Finished photos':'Your approved photos'}</h2><p className="mt-1 text-sm text-slate-600">{operator?'Add finished JPEGs and approve their order.':'Private gallery and downloads for this shoot.'} Available iGUIDE ZIPs take priority for each format.</p></div>}
   <p role="status" className="break-words text-sm text-slate-600">{message}</p>
+  {operator&&state&&!state.release&&state.lightroom&&<LightroomSync key={state.recoveryKey} bookingId={bookingId} selected={selected} busy={busy} review={versions=>run(async()=>{
+    const latest=await refresh();
+    if(!latest||latest.recoveryKey!==state.recoveryKey||latest.release||versions.some(id=>!latest.versions.some(v=>v.id===id&&v.status==='accepted')))throw new Error('Review changed');
+    change(versions);setMessage('Lightroom picks selected. Check their order before approval.');
+  })}/>}
   {!disabled&&<button className={button} disabled={busy} onClick={()=>void run(()=>refresh())}>Refresh photo status</button>}
   {operator&&state&&<details data-photo-uploads open={!state.gallery} className="space-y-4 rounded-xl border border-slate-200 p-4">
    <summary className="cursor-pointer text-sm font-semibold text-realtor-primary">{state.gallery?"Add photos or revise the delivery":"Upload and approve photos"}</summary>

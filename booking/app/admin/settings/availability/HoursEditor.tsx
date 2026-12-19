@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-
 import { saveBusinessHour } from "./actions";
 
 export default function HoursEditor({
@@ -18,109 +17,103 @@ export default function HoursEditor({
   enabled: boolean;
 }) {
   const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false);
-  const [isOpen, setIsOpen] = useState(enabled);
-
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [original, setOriginal] = useState({ enabled, start: startTime, end: endTime });
+  const [open, setOpen] = useState(enabled);
+  const [start, setStart] = useState(startTime);
+  const [end, setEnd] = useState(endTime);
+  const changed = open !== original.enabled || start !== original.start || end !== original.end;
   return (
     <form
-      action={(formData) => {
-        setError(null);
-        setOk(false);
+      aria-label={dayName + " hours"}
+      className="setting-day"
+      onChange={() => {
+        setSaved(false);
+        setError("");
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending || !changed) return;
+        const data = new FormData(event.currentTarget);
+        setError("");
         startTransition(async () => {
-          const res = await saveBusinessHour(formData);
-          if (!res.ok) setError(res.error ?? "Save failed.");
-          else setOk(true);
+          try {
+            const result = await saveBusinessHour(data);
+            if (!result.ok) {
+              setError(result.error || "Could not save this day.");
+              return;
+            }
+            setOriginal({ enabled: open, start, end });
+            setSaved(true);
+          } catch {
+            setError("Could not save this day. Please try again.");
+          }
         });
       }}
-      className={`rounded-2xl border p-4 transition ${
-        isOpen
-          ? "border-realtor-primary/15 bg-realtor-surface/85 shadow-sm shadow-realtor-text/5"
-          : "border-realtor-primary/10 bg-realtor-soft/45"
-      }`}
     >
       <input type="hidden" name="day_of_week" value={dayOfWeek} />
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-realtor-text">{dayName}</p>
-          <p className="mt-0.5 text-xs text-realtor-muted">
-            {isOpen
-              ? `${formatDisplayTime(startTime)} – ${formatDisplayTime(endTime)}`
-              : "Closed"}
-          </p>
-        </div>
-        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-realtor-muted">
-          <span>{isOpen ? "Open" : "Closed"}</span>
+      <label className="setting-day-toggle">
+        <input
+          type="checkbox"
+          className="sr-only"
+          name="enabled"
+          aria-label={"Open on " + dayName}
+          checked={open}
+          disabled={pending}
+          onChange={(e) => {
+            setOpen(e.target.checked);
+            if (!e.target.checked && (!start || !end || start >= end)) {
+              setStart(original.start);
+              setEnd(original.end);
+            }
+          }}
+        />
+        <span aria-hidden className="setting-switch-track" />
+        <strong>{dayName}</strong>
+      </label>
+      {open ? (
+        <div className="setting-times">
           <input
-            type="checkbox"
-            name="enabled"
-            checked={isOpen}
-            onChange={(event) => setIsOpen(event.currentTarget.checked)}
-            className="peer sr-only"
-          />
-          <span className="relative h-6 w-11 rounded-full border border-realtor-primary/20 bg-realtor-soft transition peer-checked:border-realtor-primary/40 peer-checked:bg-realtor-primary">
-            <span className="absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition peer-checked:translate-x-5" />
-          </span>
-        </label>
-      </div>
-
-      <div
-        className={`mt-4 grid grid-cols-1 gap-2 transition sm:grid-cols-2 ${
-          isOpen ? "opacity-100" : "opacity-45"
-        }`}
-      >
-        <label className="min-w-0 rounded-xl border border-realtor-primary/15 bg-realtor-surface p-2">
-          <span className="block text-[11px] font-semibold uppercase tracking-wider text-realtor-muted">
-            Start
-          </span>
-          <input
+            aria-label={dayName + " start"}
             type="time"
             name="start_time"
-            defaultValue={startTime}
-            readOnly={!isOpen}
-            aria-disabled={!isOpen}
-            className="relative -top-0.5 mt-1 box-border block w-full min-w-0 max-w-full appearance-none border-0 bg-transparent p-0 text-center text-sm font-semibold text-realtor-text outline-none [color-scheme:light] aria-disabled:cursor-not-allowed"
+            value={start}
+            disabled={pending}
+            onChange={(e) => setStart(e.target.value)}
+            required
           />
-        </label>
-        <label className="min-w-0 rounded-xl border border-realtor-primary/15 bg-realtor-surface p-2">
-          <span className="block text-[11px] font-semibold uppercase tracking-wider text-realtor-muted">
-            End
-          </span>
+          <span>to</span>
           <input
+            aria-label={dayName + " end"}
             type="time"
             name="end_time"
-            defaultValue={endTime}
-            readOnly={!isOpen}
-            aria-disabled={!isOpen}
-            className="relative -top-0.5 mt-1 box-border block w-full min-w-0 max-w-full appearance-none border-0 bg-transparent p-0 text-center text-sm font-semibold text-realtor-text outline-none [color-scheme:light] aria-disabled:cursor-not-allowed"
+            value={end}
+            disabled={pending}
+            onChange={(e) => setEnd(e.target.value)}
+            required
           />
-        </label>
+        </div>
+      ) : (
+        <>
+          <input type="hidden" name="start_time" value={start} />
+          <input type="hidden" name="end_time" value={end} />
+          <span className="setting-closed">Closed</span>
+        </>
+      )}
+      <div className="setting-day-save">
+        {changed && (
+          <button className="studio-primary" type="submit" disabled={pending} aria-label={"Save " + dayName}>
+            {pending ? "Saving…" : "Save"}
+          </button>
+        )}
+        {saved && <span role="status">Saved</span>}
       </div>
-
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-full border border-realtor-primary/20 px-4 py-2 text-xs font-semibold text-realtor-primary transition hover:bg-realtor-primary/10 disabled:opacity-50"
-        >
-          {pending ? "Saving…" : ok ? "✓ Saved" : "Save"}
-        </button>
-        {error ? (
-          <p className="text-xs text-red-700" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-800">
+          {error}
+        </p>
+      )}
     </form>
   );
-}
-
-function formatDisplayTime(value: string) {
-  const [hourRaw, minuteRaw] = value.split(":");
-  const hour = Number(hourRaw);
-  const minute = Number(minuteRaw);
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) return value;
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const displayHour = hour % 12 || 12;
-  return `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
 }
