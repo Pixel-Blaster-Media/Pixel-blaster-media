@@ -155,7 +155,7 @@ test('Today streams useful booking content while weather remains unresolved', as
     ] : [] }) }) },
     '@/lib/booking/internal-shoot-notes-server': { loadBookingInternalNotes: async () => new Map() },
     'lucide-react': require('lucide-react'),
-    './actions': { loadTodayCommandPreferences: async () => ({showBookingNotes:true,showShootBrief:true}) }, './weather': { loadShootWeather: () => waiting },
+    './actions': { loadTodayCommandPreferences: async () => ({showBookingNotes:true,showShootBrief:true,showRouteWarnings:true}) }, './weather': { loadShootWeather: () => waiting },
     '../AdminPageHeading': { default: ({ title }) => React.createElement('h1', null, title) },
     '../internal-shoot-notes/InternalShootNotesEditor': { default: Empty }, '../delivery/DeliverySummary': {default: Empty}, './DailyAIBriefPanel': { default: Empty }, './OfflineTodaySnapshot': { default: Empty },
   };
@@ -171,6 +171,7 @@ test('Today streams useful booking content while weather remains unresolved', as
   assert.equal((html.match(/<details open=/g) ?? []).length, 1);
   assert.match(html, /data-focus="true"><details open=""[\s\S]*?Now[\s\S]*?current\?tab=tours#iguide/);
   assert.equal(html.match(/Include balcony/g).length, 1);
+  assert.equal(html.match(/90 min until the next shoot/g).length, 1);
   assert.doesNotMatch(html, /Delivery checklist|Your day, at a glance/);
   release({ temperatureC: 18, weatherCode: 2, windKph: 9, cloudCover: 20, precipitationProbability: 10 });
   await ended; assert.match(html, /18°/);

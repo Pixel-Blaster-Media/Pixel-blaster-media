@@ -1,0 +1,18 @@
+{
+  "app/admin/settings/InstallAppCard.tsx": "3addc052a69aa1636773d6aaaf75942c4b707c4ccdc7cf12454836c7bb9c0201",
+  "app/admin/settings/SettingsDirectory.tsx": "aecec4573ad9700646ea29047b3d8209bfb80cec6ef8a1a03eb1f39ddffaa2ac",
+  "app/admin/settings/SettingsHub.tsx": "a952cc28547e96f65579a49d88beb7cd7aae4c0221171fea52368ab0cfc85dc6",
+  "app/admin/settings/SettingsSections.tsx": "1478f6435b89da31cb9f221b364189b09e99a63e94af074be675c285030218d0",
+  "app/admin/settings/availability/HoursEditor.tsx": "d714487dcdd7928c26d6105bb33f685e949e867ee0df63ab8369d028d2b241fa",
+  "app/admin/settings/availability/page.tsx": "543b35989a8dd22e5dbc6a36387894dbc1cb651020db0a2c4f04504105d7626a",
+  "app/admin/settings/business/BusinessSettingsForm.tsx": "f63ccfa312fed38b8680f94e2d43e8526d85563bc5b795bc9b79c77a3bfbdb96",
+  "app/admin/settings/business/CopyBookingLinkButton.tsx": "7fe01bbe3c8e4144b9e1d7003787370b0d67ac0756123b933fd1da576fb7e819",
+  "app/admin/settings/business/page.tsx": "a47967b48dde133fe9dbfef2002d02c45e5bcc836fb0d742fa284aa53fd65d90",
+  "app/admin/settings/integrations/page.tsx": "4cea1233c117835613acb11a334ac4916c36b04f9724d92f703c32c92e846dea",
+  "app/admin/settings/layout.tsx": "aa26e3db98e0d50afaa79094e9753a98d3ef527f653598e3d8ff04c860f10afd",
+  "app/admin/settings/page.tsx": "e946cd62caf35653b1156cd98a11658cb25f0efa148ee58cf057b753ba3f05ff",
+  "app/admin/settings/preferences/TodayForm.tsx": "298ec9ad1ce67230d92d2ca6eaa44408b78de6a1d237ff5e6c489c4ee2efd94a",
+  "app/admin/settings/preferences/page.tsx": "2c996fe0d2bde5b89d578bac6396c78c943340992c1b9e03c99d3cd4f439cb0c",
+  "app/admin/settings/pricing/page.tsx": "52f86c93b52ef3f719dc3147b0d4e6750449ff9615414588c2095ea247880419",
+  "app/admin/today/page.tsx": "a06f9b10705f956a341be5aab21d06506a6351302a542e3587f0ca8cca9975d0"
+}

@@ -1,20 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { Check, Copy } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 export default function CopyBookingLinkButton({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
-
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return (
     <button
       type="button"
+      aria-live="polite"
       onClick={async () => {
-        await navigator.clipboard.writeText(value);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1800);
+        const url = new URL(value, location.origin).href;
+        try {
+          await navigator.clipboard.writeText(url);
+          setCopied(true);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1800);
+        } catch {
+          window.prompt("Copy your public booking link", url);
+        }
       }}
-      className="rounded-full bg-realtor-primary px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-realtor-primary/20 transition hover:bg-realtor-primary/90"
+      className="studio-primary"
     >
+      {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
       {copied ? "Copied" : "Copy booking link"}
     </button>
   );

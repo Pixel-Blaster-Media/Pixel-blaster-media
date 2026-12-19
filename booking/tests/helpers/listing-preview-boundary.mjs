@@ -1,3 +1,4 @@
+import { beforeStudioSettings } from "./studio-settings-boundary.mjs";
 import { beforeStudioLists } from "./studio-lists.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -35,7 +36,7 @@ export const newPreviews = [
 
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
-  let source = readFileSync(new URL(path, root), "utf8");
+  let source = beforeStudioSettings(path, readFileSync(new URL(path, root), "utf8"));
   if (Object.hasOwn(fotelloChanges, path)) {
     assert.equal(createHash("sha256").update(source).digest("hex"), fotelloChanges[path], path);
     if (newPreviews.includes(path)) return "";

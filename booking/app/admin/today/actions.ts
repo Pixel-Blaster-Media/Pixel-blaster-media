@@ -98,7 +98,7 @@ export async function loadTodayCommandPreferences(
 
 export async function saveTodayCommandPreferences(
   formData: FormData,
-): Promise<void> {
+): Promise<{ok:boolean}> {
   const admin = await requireAdmin();
   const preferences: TodayCommandPreferences = {
     showDeliverables: formData.get("show_deliverables") === "on",
@@ -108,14 +108,17 @@ export async function saveTodayCommandPreferences(
     showShootBrief: formData.get("show_shoot_brief") === "on",
   };
 
-  await saveCredentials(
+  const result = await saveCredentials(
     "admin_settings",
     { [FIELD]: JSON.stringify(preferences) },
     admin.userId,
     admin.organizationId,
   );
+  if (!result.ok) return {ok:false};
   revalidatePath("/admin/today");
   revalidatePath("/admin/settings");
+  revalidatePath("/admin/settings/preferences");
+  return {ok:true};
 }
 
 export async function generateTodayAIBrief(): Promise<

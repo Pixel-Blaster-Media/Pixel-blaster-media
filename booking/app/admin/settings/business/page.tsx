@@ -94,27 +94,17 @@ export default async function BusinessSettingsPage({
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          href="/admin/settings"
-          className="rounded-full border border-realtor-primary/15 bg-realtor-surface px-3 py-1.5 text-xs font-semibold text-realtor-muted transition hover:border-realtor-primary/35 hover:text-realtor-primary"
-        >
-          Back to settings
-        </Link>
-      </div>
-
+    <div className="setting-page">
       <header className="max-w-3xl">
-        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-realtor-primary/80">
-          {isWelcome ? "Welcome" : "Settings"}
-        </p>
+        <Link href="/admin/settings" className="text-sm font-semibold text-realtor-primary">← Settings</Link>
+
         <h1 className="mt-2 text-2xl font-semibold text-realtor-text md:text-3xl">
           {isWelcome ? "Set up your booking system" : "Business profile"}
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-realtor-muted">
           {isWelcome
             ? "You are in. Finish these basics and your booking link will be ready to send to realtors."
-            : "The company name, brand, booking address, and email identity your clients see."}
+            : "Manage your brand, booking page, email and payment links."}
         </p>
       </header>
 
@@ -135,7 +125,7 @@ export default async function BusinessSettingsPage({
 
 function BookingLinkBar({ bookingUrl }: { bookingUrl: string }) {
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-realtor-primary/12 bg-realtor-soft/45 px-4 py-3 sm:flex-row sm:items-center sm:px-5">
+    <section className="setting-link-bar">
       <div className="min-w-0 flex-1">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-realtor-muted">
           Public booking link
@@ -150,7 +140,7 @@ function BookingLinkBar({ bookingUrl }: { bookingUrl: string }) {
           href={bookingUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-10 items-center rounded-full border border-realtor-primary/20 bg-white px-4 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+          className="studio-secondary"
         >
           Preview
         </Link>
