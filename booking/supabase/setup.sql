@@ -15543,6 +15543,7 @@ create table public.lightroom_accounts (
   account_id text not null check (account_id ~ '^[0-9a-f]{32}$'),
   catalog_id text not null check (catalog_id ~ '^[0-9a-f]{32}$'),
   auto_fotello boolean not null default false,
+  sample jsonb check (sample is null or (jsonb_typeof(sample)='object' and octet_length(sample::text)<16384)),
   sealed text not null check (length(sealed) between 40 and 65536),
   revision uuid not null,
   refresh_until timestamptz not null default '-infinity',

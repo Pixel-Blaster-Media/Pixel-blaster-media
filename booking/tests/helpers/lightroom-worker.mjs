@@ -6,6 +6,7 @@ import { loadSource } from "./source-module.mjs";
 import { simulator, keys } from "./lightroom-simulator.mjs";
 import * as api from "../../lib/integrations/lightroom/client.ts";
 import * as media from "../../lib/integrations/lightroom/media.ts";
+import * as samples from "../../lib/integrations/lightroom/sample.ts";
 import * as sync from "../../lib/integrations/lightroom/sync.ts";
 import * as oauth from "../../lib/integrations/lightroom/oauth.ts";
 import { readBoundedJsonBody } from "../../lib/security/bounded-json-body.ts";
@@ -34,7 +35,7 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
       assert.throws(() => sql("set role " + role + ";select * from " + table));
   }
   const c = { org, actor, clientId: keys.clientId, key: crypto.randomBytes(32).toString("hex") };
-  const remote = simulator();
+  let remote = simulator();
   const dependencies = {
     "node:crypto": crypto,
     "@/lib/supabase/server": { getServiceSupabase: () => db },
@@ -106,6 +107,67 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
     },
     { Response },
   );
+  // The operator can rehearse the Adobe leg before enabling private booking storage.
+  const trial = { ...c, testOnly: true };
+  let testMode = true;
+  const sampleRoute = loadSource(
+    "app/api/admin/lightroom/sample/route.ts",
+    {
+      ...dependencies,
+      "@/lib/auth/require-admin": { requireAdmin: async () => ({ organizationId: org, userId }) },
+      "@/lib/integrations/lightroom/oauth": { ...oauth, connectionConfig: () => (testMode ? trial : c) },
+      "@/lib/integrations/lightroom/account": account,
+      "@/lib/integrations/lightroom/client": api,
+      "@/lib/integrations/lightroom/sample": samples,
+      "@/lib/security/bounded-json-body": { readBoundedJsonBody },
+      "@/lib/security/finals-request-origin": {
+        finalsRequestSameOrigin: async (r) => r.headers.get("origin") === wire,
+      },
+    },
+    { Response },
+  );
+  const sampleRequest = (op, fields = {}, origin = wire) =>
+    sampleRoute.POST(
+      new Request(wire + "/api/admin/lightroom/sample", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin },
+        body: JSON.stringify({ op, ...fields }),
+      }),
+    );
+  assert.equal((await sampleRequest("check")).status, 409);
+  assert.equal((await sampleRequest("start", {}, "https://wrong.invalid")).status, 403);
+  userId = crypto.randomUUID();
+  assert.equal((await sampleRequest("start")).status, 403);
+  userId = actor;
+  assert.equal((await sampleRequest("start", { bookingId })).status, 400);
+  await assert.rejects(account.setAutomatic(trial, true));
+  assert.equal(remote.assets.size, 0);
+  const competing = await Promise.all([sampleRequest("start"), sampleRequest("start")]);
+  assert.ok(competing.some((r) => r.status === 200));
+  assert.ok(competing.every((r) => [200, 409].includes(r.status)));
+  const sent = await sampleRequest("start");
+  assert.equal(sent.status, 200, await sent.clone().text());
+  assert.equal((await sent.json()).linked, 3);
+  assert.equal(remote.albums.size, 1);
+  assert.equal(remote.assets.size, 3);
+  const [blue, , green] = remote.assets.keys();
+  remote.picks.add(blue).add(green);
+  remote.albumPhotos.set(green, "0000");
+  remote.rendered.set(blue, remote.assets.get(blue).master);
+  remote.rendered.set(green, remote.assets.get(green).master);
+  const checked = await sampleRequest("check");
+  assert.equal(checked.status, 200, await checked.clone().text());
+  assert.match(checked.headers.get("cache-control"), /no-store/);
+  const result = await checked.json();
+  assert.equal(result.previews.length, 2);
+  assert.equal(result.previews[0].width, 3200);
+  assert.doesNotMatch(JSON.stringify(result), /fixture-token|sealed|account_id|catalog_id|source|stamp/);
+  assert.doesNotMatch(JSON.stringify((await account.account(c)).sample), /jpeg|base64|fixture-token/);
+  assert.equal(sql("select count(*) from booking_lightroom_jobs"), "0");
+  testMode = false;
+  assert.equal((await sampleRequest("start")).status, 404);
+  remote = simulator();
+
   const invoke = (op, fields = {}, origin = wire) =>
     route.POST(
       new Request(wire + "/api/admin/lightroom/" + bookingId, {

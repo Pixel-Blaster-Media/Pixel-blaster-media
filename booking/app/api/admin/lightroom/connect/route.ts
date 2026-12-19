@@ -1,16 +1,17 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
-import { allowed, begin, config } from "@/lib/integrations/lightroom/oauth";
+import { allowed, begin, connectionConfig } from "@/lib/integrations/lightroom/oauth";
 import { disconnect, setAutomatic } from "@/lib/integrations/lightroom/account";
 
 export async function POST(request: Request) {
-  const c = config();
+  const c = connectionConfig();
   try {
     if (!c || !(await finalsRequestSameOrigin(request)) || !allowed(c, await requireAdmin("json")))
       return new Response(null, { status: 403 });
     const query = new URL(request.url).searchParams;
     const automatic = query.get("automatic");
+    if (c.testOnly && automatic !== null) return new Response(null, { status: 403 });
     if (automatic === "on" || automatic === "off") {
       await setAutomatic(c, automatic === "on");
       const response = NextResponse.redirect(c.origin + "/admin/settings/integrations#lightroom", 303);

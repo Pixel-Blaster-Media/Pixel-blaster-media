@@ -10,18 +10,8 @@ import { identify, lightroom, SyncError } from "../lib/integrations/lightroom/cl
 import { validate } from "../lib/integrations/lightroom/media.ts";
 import { plan, summary, sync } from "../lib/integrations/lightroom/sync.ts";
 
-// Synthetic colour cards. No filesystem inputs, customer data or EXIF.
-async function card(n) {
-  const width = 3200,
-    height = 2000;
-  const stripe = await sharp({ create: { width: width / 4, height, channels: 3, background: "#e6dabc" } })
-    .png()
-    .toBuffer();
-  return sharp({ create: { width, height, channels: 3, background: ["#246984", "#b9553e", "#498559"][n] } })
-    .composite([{ input: stripe, left: (n * width) / 4, top: 0 }])
-    .jpeg({ quality: 95 })
-    .toBuffer();
-}
+import { card } from "../lib/integrations/lightroom/sample.ts";
+
 async function main() {
   const args = process.argv.slice(2),
     live = args.length === 1 && args[0] === "--adobe-test";

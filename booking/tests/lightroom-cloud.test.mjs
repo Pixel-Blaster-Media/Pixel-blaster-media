@@ -4,9 +4,11 @@ import { randomUUID, createHash } from "node:crypto";
 import sharp from "sharp";
 import { lightroom, identify, jpeg, MAX_JPEG } from "../lib/integrations/lightroom/client.ts";
 import { originalFromFotello, validate } from "../lib/integrations/lightroom/media.ts";
+import { samplePlan, checkSample } from "../lib/integrations/lightroom/sample.ts";
 import { plan, sync, summary, verifySource } from "../lib/integrations/lightroom/sync.ts";
 import {
   config,
+  connectionConfig,
   allowed,
   begin,
   checkCallback,
@@ -224,6 +226,11 @@ test("owner only, disabled by default, PKCE, callback binding, rotating refresh 
     LIGHTROOM_TOKEN_KEY: "c".repeat(64),
   };
   assert.equal(config(env), null);
+  const trial = { ...env, LIGHTROOM_SYNC_ENABLED: "test" };
+  assert.equal(config(trial), null);
+  assert.equal(connectionConfig(trial).testOnly, true);
+  assert.equal(connectionConfig({ ...env, LIGHTROOM_SYNC_ENABLED: "TEST" }), null);
+  assert.equal(connectionConfig({ ...trial, LIGHTROOM_OPERATOR_ID: "" }), null);
   const c = config({ ...env, LIGHTROOM_SYNC_ENABLED: "true" });
   assert.ok(c);
   assert.ok(allowed(c, { organizationId: c.org, userId: c.actor }));
@@ -282,4 +289,46 @@ test("owner only, disabled by default, PKCE, callback binding, rotating refresh 
   assert.deepEqual(unseal(c, account, catalog, sealed), rotated);
   assert.throws(() => unseal(c, account, "different", sealed));
   assert.throws(() => unseal({ ...c, actor: randomUUID() }, account, catalog, sealed));
+});
+
+test("iPad trial resumes one album and previews only its cropped, ordered Picks", async () => {
+  const remote = simulator();
+  const job = samplePlan();
+  const run = () =>
+    checkSample(
+      job,
+      remote.api,
+      async () => {},
+      () => true,
+    );
+  assert.equal((await run()).linked, 3);
+  const [blue, red, green] = job.items.map((item) => item.id);
+  remote.albumPhotos.set(green, "0000");
+  remote.picks.add(green).add(blue);
+  remote.rendered.set(blue, remote.assets.get(blue).master);
+  assert.deepEqual((await run()).previews, []);
+  remote.rendered.set(
+    green,
+    await sharp(remote.assets.get(green).master)
+      .extract({ left: 180, top: 0, width: 2680, height: 2000 })
+      .jpeg()
+      .toBuffer(),
+  );
+  const view = await run();
+  assert.equal(view.returned, 2);
+  assert.deepEqual(
+    view.previews.map((image) => image.width),
+    [2680, 3200],
+  );
+  for (const p of view.previews) {
+    const preview = await sharp(Buffer.from(p.jpeg, "base64")).metadata();
+    assert.ok(preview.width <= 320 && preview.height <= 200);
+    assert.equal(preview.exif, undefined);
+  }
+  assert.deepEqual(await run(), view);
+  remote.picks.delete(green);
+  assert.equal((await run()).previews.length, 1);
+  assert.ok(!remote.renders.includes(red));
+  assert.equal(remote.albums.size, 1);
+  assert.equal(remote.assets.size, 3);
 });

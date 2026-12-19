@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { allowed, checkCallback, config } from "@/lib/integrations/lightroom/oauth";
+import { allowed, checkCallback, connectionConfig } from "@/lib/integrations/lightroom/oauth";
 import { connect } from "@/lib/integrations/lightroom/account";
 
 export async function GET(request: NextRequest) {
-  const c = config();
+  const c = connectionConfig();
   if (!c) return new Response(null, { status: 404 });
   let status = "failed";
   try {

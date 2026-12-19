@@ -304,3 +304,132 @@ export function ConnectLightroom({ connected }: { connected: boolean }) {
     </>
   );
 }
+
+type SampleView = {
+  name: string;
+  linked: number;
+  picked: number;
+  returned: number;
+  previews: { width: number; height: number; jpeg: string }[];
+};
+
+export function LightroomTrial({ started }: { started: boolean }) {
+  const [view, setView] = useState<SampleView>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [until, setUntil] = useState(0);
+  const active = useRef(false);
+
+  const request = useCallback(async (op: "start" | "check", manual: boolean) => {
+    if (active.current) return;
+    active.current = true;
+    setError("");
+    setPending(true);
+    try {
+      const r = await fetch("/api/admin/lightroom/sample", {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op }),
+      });
+      const next = await r.json();
+      if (!r.ok) {
+        setError(next.error || "Sign in to the studio and check the Lightroom connection.");
+        setUntil(0);
+        return;
+      }
+      setView(next);
+      if (next.previews.length >= 2 && next.linked === 3) setUntil(0);
+      else if (manual) setUntil(Date.now() + 1200000);
+    } catch {
+      setUntil(0);
+      setError("Check your connection and try again. The same sample album will be used.");
+    } finally {
+      setPending(false);
+      active.current = false;
+    }
+  }, []);
+  useEffect(() => {
+    if (!until) return;
+    function check() {
+      if (Date.now() >= until) setUntil(0);
+      else if (!document.hidden) void request("check", false);
+    }
+    const id = window.setInterval(check, 20000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [until, request]);
+
+  const resume = started || !!view;
+  return (
+    <div className="space-y-3 rounded-xl border border-realtor-border p-4 text-sm leading-6">
+      <h3 className="break-words text-base font-semibold">{view?.name || "Try it on your iPad"}</h3>
+      {!view && (
+        <p>
+          {started
+            ? "Check the existing test album for your edits."
+            : "This adds three colour cards to a private Lightroom album. The album stays in Adobe until you remove it. No Fotello credits or client photos are used."}
+        </p>
+      )}
+      {view && (
+        <>
+          <p role="status">
+            {view.linked} of 3 in Lightroom · {view.picked} picked · {view.returned} returned
+          </p>
+          {view.linked === 3 && view.previews.length < 2 && (
+            <p>
+              Open this album on your iPad. Crop one card, move the green one first, then flag green and blue
+              as Picks. Let Lightroom finish syncing and come back here.
+            </p>
+          )}
+          {!!view.previews.length && (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {view.previews.map((image, i) => (
+                <figure key={i}>
+                  {/* Small in-memory test previews carry no image metadata. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    className="aspect-[8/5] w-full rounded-lg bg-black/5 object-contain"
+                    alt={"Lightroom Pick " + (i + 1)}
+                    src={"data:image/jpeg;base64," + image.jpeg}
+                  />
+                  <figcaption className="text-xs mt-1">
+                    {i + 1} · {image.width} × {image.height}
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          )}
+          {view.previews.length >= 2 && (
+            <p>
+              Check the crop and order above. These previews are private and stay out of client galleries.
+            </p>
+          )}
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          className="studio-primary"
+          type="button"
+          disabled={pending}
+          onClick={() => void request(resume ? "check" : "start", true)}
+        >
+          {pending ? (resume ? "Checking…" : "Sending…") : resume ? "Check for edits" : "Send 3 test images"}
+        </button>
+        {until > 0 && (
+          <button className="studio-secondary" type="button" onClick={() => setUntil(0)}>
+            Pause checks
+          </button>
+        )}
+      </div>
+      {until > 0 && (
+        <p className="text-xs">Checks every 20 seconds while this page is visible, for up to 20 minutes.</p>
+      )}
+    </div>
+  );
+}

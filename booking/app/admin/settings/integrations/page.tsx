@@ -1,5 +1,5 @@
-import { ConnectLightroom } from "@/components/media/LightroomSync";
-import {allowed as canLinkLightroom,config as lightroomConfig} from "@/lib/integrations/lightroom/oauth";
+import { ConnectLightroom, LightroomTrial } from "@/components/media/LightroomSync";
+import {allowed as canLinkLightroom,connectionConfig as lightroomConfig} from "@/lib/integrations/lightroom/oauth";
 import {account as lightroomAccount} from "@/lib/integrations/lightroom/account";
 import SettingsSections from "../SettingsSections";
 import { ChevronRight } from "lucide-react";
@@ -392,7 +392,7 @@ export default async function IntegrationsPage({
               />
             )}
             {showLightroom && <IntegrationOverviewRow
-              href="#lightroom" name="Lightroom Cloud" purpose="iPad albums and private photo review"
+              href="#lightroom" name="Lightroom Cloud" purpose={lr?.testOnly ? "iPad test with sample images" : "iPad albums and private photo review"}
               status={lightroom === null ? "Unavailable" : lightroom ? "Connected" : "Connect"}
               tone={lightroom ? "ready" : "attention"}
             />}
@@ -1061,6 +1061,11 @@ export default async function IntegrationsPage({
               <h2 className="text-lg font-semibold">Lightroom Cloud</h2>
               {params.lightroom === "failed" && <p role="alert">Connection failed. Check your Lightroom API access and try the same Adobe account.</p>}
               {lightroom === null ? <p>Connection settings are currently unavailable.</p> : <>
+                {lr?.testOnly ? <>
+                  <p className="text-sm leading-6">{lightroom ? "Connected for testing. Booking sync is off." :
+                    "Connect the Adobe account you use on your iPad to try three sample images. Booking sync stays off."}</p>
+                  {lightroom && <LightroomTrial started={!!lrAccount?.sample} />}
+                </> : <>
                 <p className="text-sm leading-6">{lightroom ? "Connected. Open Photos on a booking to start a sync." :
                   "Connect the Adobe account you use on your iPad. Choose how to sync after connecting."}</p>
                 <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
@@ -1068,11 +1073,12 @@ export default async function IntegrationsPage({
                   <li>Edit on your iPad and flag your keepers as Picks.</li>
                   <li>Review the returned JPEGs in the booking before you approve delivery.</li>
                 </ol>
+                </>}
                 <div className="flex flex-wrap gap-2">
-                  {lightroom && <Link href="/admin/bookings" className="studio-primary">Open bookings</Link>}
+                  {!lr?.testOnly && lightroom && <Link href="/admin/bookings" className="studio-primary">Open bookings</Link>}
                   <ConnectLightroom connected={lightroom} />
                 </div>
-                {lrAccount && <div className="space-y-2 rounded-xl border border-realtor-border p-4">
+                {!lr?.testOnly && lrAccount && <div className="space-y-2 rounded-xl border border-realtor-border p-4">
                   <h3 className="font-semibold">Automatic Fotello import · {lrAccount.auto_fotello ? "On" : "Off"}</h3>
                   <p className="text-sm leading-6">Send each new Fotello batch you submit here to a private album named after the property. Only eligible bookings are included. Existing batches and active syncs stay as they are.</p>
                   <form method="post" action={"/api/admin/lightroom/connect?automatic=" + (lrAccount.auto_fotello ? "off" : "on")}>

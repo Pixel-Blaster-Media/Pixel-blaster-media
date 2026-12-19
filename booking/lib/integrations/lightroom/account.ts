@@ -8,7 +8,7 @@ export const accountScope = (c: Config) => ({ organization_id: c.org, actor_id: 
 const table = () => getServiceSupabase().from("lightroom_accounts");
 export async function account(c: Config) {
   const r = await table()
-    .select("account_id,catalog_id,revision,auto_fotello")
+    .select("account_id,catalog_id,revision,auto_fotello,sample")
     .match(accountScope(c))
     .maybeSingle();
   check(!r.error);
@@ -34,6 +34,7 @@ export async function connect(c: Config, grant: { code: string; verifier: string
   check(!r.error && r.data?.revision === record.revision);
 }
 export async function setAutomatic(c: Config, enabled: boolean) {
+  check(!c.testOnly, "access");
   const prior = await account(c);
   check(prior, "access");
   const r = await table()
