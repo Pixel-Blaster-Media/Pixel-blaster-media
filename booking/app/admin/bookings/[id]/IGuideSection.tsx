@@ -114,7 +114,9 @@ export default function IGuideSection({
     setError(null);
     setOkMessage(null);
     startSaving(async () => {
-      const res = await saveIGuideId(bookingId, inputValue);
+      const res = await saveIGuideId(bookingId, inputValue, {
+        previousPortal: portalId, previousAlias: savedId,
+      });
       if (!res.ok) {
         setError(res.error ?? "Save failed.");
         return;
@@ -130,7 +132,7 @@ export default function IGuideSection({
       if (res.portalId !== undefined && res.portalId !== null) {
         setPortalId(res.portalId);
       }
-      if (res.iguideId !== undefined && res.iguideId !== null) {
+      if (res.iguideId !== undefined) {
         setSavedId(res.iguideId);
       }
       setInputValue("");
@@ -250,25 +252,16 @@ export default function IGuideSection({
     setError(null);
     setOkMessage(null);
     startSaving(async () => {
-      const saved = await saveIGuideId(bookingId, tour.id);
+      const saved = await saveIGuideId(bookingId, tour.id, {
+        alias: tour.alias, previousPortal: portalId, previousAlias: savedId,
+      });
       if (!saved.ok) {
         setError(saved.error ?? "Could not link that iGUIDE.");
         return;
       }
 
       setPortalId(saved.portalId ?? tour.id);
-      if (tour.alias) {
-        const aliasSaved = await saveIGuideId(bookingId, tour.alias);
-        if (!aliasSaved.ok) {
-          setError(
-            `The Portal ID was linked, but its public alias could not be saved: ${
-              aliasSaved.error ?? "save failed"
-            }`,
-          );
-          return;
-        }
-        if (aliasSaved.iguideId) setSavedId(aliasSaved.iguideId);
-      }
+      setSavedId(saved.iguideId ?? null);
       setTourPickerOpen(false);
       setTourSearch("");
 
@@ -329,7 +322,7 @@ export default function IGuideSection({
     const query = tourSearch.trim().toLowerCase();
     if (!query) return portalTours ?? [];
     return (portalTours ?? []).filter((tour) =>
-      [tour.address, tour.alias, tour.id, tour.status]
+      [tour.address, tour.alias, tour.id, tour.status, tour.updatedAt]
         .filter(Boolean)
         .some((value) => value!.toLowerCase().includes(query)),
     );
@@ -580,8 +573,10 @@ export default function IGuideSection({
                         <span className="block break-words text-sm font-semibold text-realtor-text">
                           {tour.address || tour.alias || tour.id}
                         </span>
-                        <span className="mt-0.5 block break-all text-xs text-realtor-muted">
-                          {[tour.id, tour.status, tour.updatedAt && "Updated " + tour.updatedAt.slice(0, 10), tour.alias].filter(Boolean).join(" · ")}
+                        <span className="mt-0.5 block break-words text-xs text-realtor-muted">
+                          {[tour.id, tour.status].filter(Boolean).join(" · ")}
+                          {tour.updatedAt && <span className="block">Updated {tour.updatedAt.slice(0, 10)}</span>}
+                          {tour.alias && <span className="block break-all">{tour.alias}</span>}
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full border border-realtor-primary/15 px-2.5 py-1 text-[10px] font-semibold text-realtor-primary">

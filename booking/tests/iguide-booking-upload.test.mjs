@@ -350,6 +350,25 @@ test("create once, register release, keep the unit, check the saved order withou
   assert.equal(f.count("permit") + f.count("process"), 0);
 });
 
+test("one picker save binds both identifiers, retires an old alias and rejects stale tabs", async () => {
+  const f = setup(false);
+  const select = (id, alias, previousPortal = null, previousAlias = null) =>
+    f.actions.saveIGuideId(f.book.id, id, { alias, previousPortal, previousAlias });
+  assert.equal((await select(tour, "bad alias")).ok, false);
+  assert.equal(f.book.iguide_portal_id, null);
+  assert.equal((await select(tour, "current_alias")).ok, true);
+  assert.equal((await select("igOther30", "other_alias")).ok, false);
+  assert.equal(f.book.iguide_id, "current_alias");
+  assert.equal(f.book.iguide_portal_id, tour);
+  const prior = { previousPortal: tour, previousAlias: "current_alias" };
+  assert.equal((await f.actions.saveIGuideId(f.book.id, "other_alias", prior)).ok, false);
+  assert.equal((await f.actions.saveIGuideId(f.book.id, tour, prior)).ok, true);
+  assert.equal(f.book.iguide_id, "current_alias");
+  assert.equal((await f.actions.saveIGuideId(f.book.id, "igNext03", prior)).ok, true);
+  assert.equal(f.book.iguide_id, null);
+  assert.equal(f.book.iguide_portal_id, "igNext03");
+});
+
 test("lost create receipt blocks a second order, a definite rejection allows correction", async () => {
   for (const status of [0, 400]) {
     const f = setup(false);

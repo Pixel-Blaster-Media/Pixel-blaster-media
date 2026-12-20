@@ -1212,6 +1212,7 @@ function isSafePublicUrl(url: string): boolean {
 export async function saveIGuideId(
   bookingId: string,
   rawInput: string,
+  choice?: { alias?: string | null; previousPortal: string | null; previousAlias: string | null },
 ): Promise<
   ActionResult & {
     iguideId?: string | null;
@@ -1222,6 +1223,12 @@ export async function saveIGuideId(
   if (!admin) return { ok: false, error: "Booking not found." };
 
   const trimmed = rawInput.trim();
+  if (choice?.alias !== undefined && (
+    !parseIGuidePortalId(trimmed) ||
+    (choice.alias !== null && (typeof choice.alias !== "string" || !choice.alias || parseIGuideAlias(choice.alias) !== choice.alias))
+  )) {
+    return { ok: false, error: "Check the selected tour and its public alias." };
+  }
   const { data: locked, error: lockError } = await getServiceSupabase()
     .from("iguide_jobs")
     .select("id")
@@ -1256,7 +1263,12 @@ export async function saveIGuideId(
   // Try portal id first — it's the higher-signal match ("igXXXXX" is
   // unambiguous, whereas a bare alphanumeric string could be either).
   const portalId = parseIGuidePortalId(trimmed);
-  const alias = portalId ? null : parseIGuideAlias(trimmed);
+  const alias = portalId
+    ? choice?.alias !== undefined ? choice.alias : choice?.previousPortal === portalId ? choice.previousAlias : null
+    : parseIGuideAlias(trimmed);
+  if (!portalId && choice?.previousPortal && choice.previousAlias && choice.previousAlias !== alias) {
+    return { ok: false, error: "Choose the matching tour or clear the old link before pasting a different one." };
+  }
 
   if (!portalId && !alias) {
     return {
@@ -1296,17 +1308,26 @@ export async function saveIGuideId(
     }
     update.iguide_portal_id = portalId;
   }
-  if (alias) {
-    update.iguide_id = alias;
-  }
+  update.iguide_id = alias;
 
-  const { error } = await service
+  // A selection replaces both identifiers in one write, including clearing
+  // the old alias for an unpublished tour. A stale picker must not win.
+  const write = service
     .from("bookings")
     .update(update)
     .eq("id", bookingId)
-    .eq("organization_id", admin.organizationId);
+    .eq("organization_id", admin.organizationId)
+    .neq("status", "cancelled");
+  if (choice) {
+    if (choice.previousPortal) write.eq("iguide_portal_id", choice.previousPortal);
+    else write.is("iguide_portal_id", null);
+    if (choice.previousAlias) write.eq("iguide_id", choice.previousAlias);
+    else write.is("iguide_id", null);
+  }
+  const { data: saved, error } = await write.select("id").maybeSingle();
 
   if (error) return { ok: false, error: "Could not complete this action." };
+  if (!saved) return { ok: false, error: "The tour link changed. Refresh the booking and check the current job." };
 
   revalidatePath(`/admin/bookings/${bookingId}`);
   revalidatePath("/admin/iguide");
