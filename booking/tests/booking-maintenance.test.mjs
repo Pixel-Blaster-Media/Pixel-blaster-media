@@ -1,3 +1,4 @@
+import { beforeShootReview } from './helpers/shoot-review-boundary.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -32,6 +33,6 @@ test('maintenance preserves the published UI outside the calendar and portal cha
   for (const file of files) {
     const source = readFileSync(new URL(file, cwd), 'utf8');
     const prior = execFileSync('git', ['show', base + ':booking/' + file], { cwd, encoding: 'utf8' });
-    assert.equal(beforeMaintenanceUi(file, source), prior, file);
+    assert.equal(beforeMaintenanceUi(file, beforeShootReview(file, source)), prior, file);
   }
 });
