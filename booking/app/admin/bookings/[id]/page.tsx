@@ -458,6 +458,7 @@ export default async function BookingDetailPage({
           <MediaWorkflow
             key={activeTabId}
             tab={activeTabId}
+            order={[...booking.services, ...booking.add_ons]}
             fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}
             lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
             listing={listing}

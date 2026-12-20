@@ -50,6 +50,7 @@ export default function MediaWorkflow({
   autoenhance,
   video,
   manualLinks,
+  order = [],
 }: {
   tab: WorkspaceTabId;
   bookingId: string;
@@ -67,6 +68,7 @@ export default function MediaWorkflow({
   autoenhance: ReactNode;
   video: ReactNode;
   manualLinks: ReactNode;
+  order?: string[];
 }) {
   const { photos, previewOnly, photoLinks, floors, pdfs, videos, tours, received } = listing;
   const kind = listing.packageType ?? packageType;
@@ -175,6 +177,27 @@ export default function MediaWorkflow({
   return (
     <>
       <ReleaseWatch waiting={waiting} />
+      {!cancelled && (linked || order.some((slug) => ["blue_print","ultimate","social_media_plus","social_media_special","iguide_tour","iguide_measurements"].includes(slug))) && (
+        <section className="studio-panel space-y-1 px-4 py-3 text-sm" aria-label="Shoot progress">
+          <h2 className="font-semibold">
+            {!linked ? "Connect this shoot to iGUIDE" : waiting ? "Waiting for iGUIDE" :
+              previewOnly || !photos.length ? "Check the finished photos" : "Check the gallery order"}
+          </h2>
+          <p className="text-realtor-muted">
+            {!linked ? "Start here or choose an existing tour. Check the unit and shoot date." :
+              waiting ? "After PLANIX shows Uploaded, you can close this tab. Check the linked job before uploading again." :
+              "Finish locally, add final JPEGs to the linked iGUIDE, then sync. Check exterior, foyer and interiors before sending."}
+          </p>
+          <div className="flex flex-wrap gap-x-5">
+            <Link prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline"
+              href={`/admin/bookings/${bookingId}?tab=tours#iguide`}>
+              {linked ? "Check iGUIDE & sync" : "Set up or link iGUIDE"}
+            </Link>
+            {received && <Link prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline"
+              href={`/admin/bookings/${bookingId}?tab=delivery`}>Review delivery</Link>}
+          </div>
+        </section>
+      )}
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">

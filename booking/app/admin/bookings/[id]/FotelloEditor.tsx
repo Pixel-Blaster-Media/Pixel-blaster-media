@@ -520,12 +520,13 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       )}
       {listing && (
         <div className="space-y-3">
-          {!batch && (
-            <p className={text}>
-              Linked for private review only. Download the finished originals or open the listing in
-              Fotello.
-            </p>
-          )}
+          <p className={text}>
+            {processing && !busy && !session?.claim && !canSend(session)
+              ? "Fotello is processing. You can close this tab and check back later. "
+              : ""}
+            Private edits only. Check the count, download originals, then finish locally.
+            Upload only your final JPEGs to the listing.
+          </p>
           {counts && (
             <p className="text-sm font-semibold">
               {counts.processed} of {Math.max(counts.total, shots.length)} photos available
@@ -637,7 +638,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       )}
       {!!busy && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm" role="status">
-          <span>{busy}</span>
+          <span>{busy} Keep this tab open until the step finishes.</span>
           {/^(Uploading|Sending edit|Creating listing)/.test(busy) && (
             <button
               type="button"
