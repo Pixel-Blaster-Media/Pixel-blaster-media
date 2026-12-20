@@ -57,7 +57,7 @@ export async function GET(req: NextRequest) {
     .maybeSingle<IGuideBookingRow>();
 
   if (bookingError) {
-    console.error("[iguide.download] booking authorization failed", bookingError);
+    console.error("[iguide.download] booking authorization failed", bookingError.code);
     return new NextResponse("Could not authorize this download.", { status: 500 });
   }
   if (!booking) {

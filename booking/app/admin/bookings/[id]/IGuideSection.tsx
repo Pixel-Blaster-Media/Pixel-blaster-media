@@ -550,6 +550,10 @@ export default function IGuideSection({
 
         {tourPickerOpen ? (
           <div className="rounded-2xl border border-realtor-primary/15 bg-white/80 p-3 shadow-sm">
+            <p className="mb-2 text-sm">
+              {scanAddress && <strong className="block">{scanAddress}</strong>}
+              Check the unit, date and Portal ID before choosing a tour. For repeat shoots, check the job in iGUIDE.
+            </p>
             <label className="block">
               <span className="text-xs font-semibold text-realtor-muted">Search your iGUIDEs</span>
               <input
@@ -573,11 +577,11 @@ export default function IGuideSection({
                       className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-realtor-primary/10 bg-realtor-surface px-3 py-2 text-left transition hover:border-realtor-primary/30 hover:bg-realtor-primary/5 disabled:opacity-60"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-realtor-text">
+                        <span className="block break-words text-sm font-semibold text-realtor-text">
                           {tour.address || tour.alias || tour.id}
                         </span>
-                        <span className="mt-0.5 block truncate text-xs text-realtor-muted">
-                          {[tour.alias, tour.status, tour.id].filter(Boolean).join(" · ")}
+                        <span className="mt-0.5 block break-all text-xs text-realtor-muted">
+                          {[tour.id, tour.status, tour.updatedAt && "Updated " + tour.updatedAt.slice(0, 10), tour.alias].filter(Boolean).join(" · ")}
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full border border-realtor-primary/15 px-2.5 py-1 text-[10px] font-semibold text-realtor-primary">

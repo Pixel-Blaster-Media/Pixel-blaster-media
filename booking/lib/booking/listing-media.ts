@@ -15,8 +15,13 @@ function object(value: Json | undefined) {
 export function currentListingRow(row: ListingRow, booking: Booking) {
   if (row.source !== "iguide") return true;
   const meta = object(row.metadata);
-  if (meta.manual_entry === true) return true;
   if (meta.portal_id && meta.portal_id !== booking.iguide_portal_id) return false;
+  if (meta.manual_entry === true) {
+    // Old overrides have no portal_id. A relink must retire both sizes, even
+    // when only one URL in the pair belongs to the previous shoot.
+    const links = [row.url, metadataString(meta, "mls_photo_zip_url"), metadataString(meta, "high_res_photo_zip_url")];
+    return !!booking.iguide_id && links.every((url) => !url || parseIGuideAlias(url) === booking.iguide_id);
+  }
   const alias = metadataString(row.metadata, "alias") ?? parseIGuideAlias(row.url);
   if (booking.iguide_id && alias) return booking.iguide_id === alias;
   return Boolean(meta.portal_id && meta.portal_id === booking.iguide_portal_id);

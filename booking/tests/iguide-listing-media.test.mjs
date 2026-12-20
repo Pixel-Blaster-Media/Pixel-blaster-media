@@ -41,7 +41,7 @@ function harness() {
     iguide_portal_id: portal,
     status: "editing",
   };
-  const tables = { bookings: [booking], deliverables: [], iguide_jobs: [] };
+  const tables = { bookings: [booking], deliverables: [], iguide_jobs: [], iguide_webhook_events: [] };
   const fixture = { media: [], assets: {}, credentials: true };
   const db = {
     from(name) {
@@ -51,6 +51,19 @@ function harness() {
       let remove = false;
       const query = {
         select() {
+          return query;
+        },
+        insert(payload) {
+          const id = "event-" + rows.length;
+          rows.push({ id, ...payload });
+          return query.eq("id", id);
+        },
+        single() {
+          return query.maybeSingle();
+        },
+        ilike(key, pattern) {
+          assert.equal(key, "properties.postal_code");
+          assert.equal(pattern, "%X%1%X%1%X%1%");
           return query;
         },
         update(changes) {
@@ -80,7 +93,10 @@ function harness() {
           const matches = rows.filter((row) => filters.every((fn) => fn(row)));
           if (query.changes) for (const row of matches) Object.assign(row, query.changes);
           if (remove) for (const row of matches) rows.splice(rows.indexOf(row), 1);
-          return { data: structuredClone(matches), error: null };
+          const data = structuredClone(matches);
+          if (name === "iguide_jobs") for (const job of data)
+            job.bookings = structuredClone(tables.bookings.find((b) => b.id === job.booking_id));
+          return { data, error: null, count: matches.length + (fixture.truncated ? 1 : 0) };
         },
         then(resolve) {
           resolve(query.returns());
@@ -165,7 +181,7 @@ function harness() {
       },
       getAssetUrls: async (p, { organizationId }) => {
         assert.equal(organizationId, org);
-        assert.equal(p, booking.iguide_portal_id);
+        assert.equal(p, booking.iguide_portal_id ?? portal);
         if (fixture.status)
           return { ok: false, status: fixture.status, error: "signed-url-secret" };
         return { ok: true, data: { languages: { en: fixture.assets } } };
@@ -189,6 +205,8 @@ function harness() {
     );
   return {
     booking,
+    tables,
+    notify: (event) => sync.syncIGuideFromWebhook(event, { organizationId: org }),
     fixture,
     release,
     rows: tables.deliverables,
@@ -197,6 +215,47 @@ function harness() {
     resync: () => sync.syncIGuideForBooking({ ...booking }, { organizationId: org }),
   };
 }
+
+test("direct tour requires a unique complete unit match, then replays against the saved job", async () => {
+  const event = {
+    type: "ready", iguideId: portal, iguideAlias: alias, workOrderId: "WO1",
+    property: { streetNumber: "44", streetName: "Sample Rd.", city: "Example", postalCode: "X1X1X1", unit: "3" },
+    urls: { publicUrl: base, mediaUrls: { en: rich } },
+  };
+  const h = harness();
+  Object.assign(h.booking, { iguide_id: null, iguide_portal_id: null, unit_number: "3",
+    properties: { street_address: "44 Sample Road", city: "Example", postal_code: "X1X 1X1" } });
+  const other = { ...h.booking, id: "other", unit_number: "30" };
+  h.tables.bookings.push(other);
+  for (const unit of [null, "03", "4"]) {
+    assert.equal((await h.notify({ ...event, property: { ...event.property, unit } })).skipped, "unmatched");
+  }
+  h.booking.unit_number = null;
+  h.booking.properties.street_address = "44 Sample Road 3";
+  assert.equal((await h.notify(event)).skipped, "unmatched");
+  h.booking.properties.street_address = "44 Sample Road";
+  other.unit_number = h.booking.unit_number = "3";
+  other.status = "delivered";
+  assert.equal((await h.notify(event)).skipped, "unmatched");
+  other.unit_number = "30";
+  h.fixture.truncated = true;
+  assert.equal((await h.notify(event)).skipped, "unmatched");
+  h.fixture.truncated = false;
+  h.fixture.status = 404;
+  assert.equal((await h.notify(event)).skipped, "not_owned");
+  assert.equal(h.tables.iguide_webhook_events.length, 0);
+  h.fixture.status = 0;
+  for (let i = 0; i < 2; i++) {
+    const result = await h.notify(event);
+    assert.equal(result.ok, true);
+    assert.equal(result.bookingId, h.booking.id);
+    assert.equal(h.booking.iguide_portal_id, portal);
+    assert.equal(other.iguide_portal_id, null);
+    assert.equal(h.tables.iguide_webhook_events.length, 1);
+    assert.equal(h.tables.iguide_jobs.length, 1);
+    assert.equal(h.rows.length, 3);
+  }
+});
 
 test("a sparse authenticated refresh and a repeated release retain both plan formats, ZIPs and a single gallery", async () => {
   const h = harness();

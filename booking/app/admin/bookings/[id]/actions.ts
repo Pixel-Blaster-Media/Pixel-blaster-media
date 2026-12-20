@@ -1437,12 +1437,15 @@ export async function saveIGuidePhotoDownloads(
   const service = getServiceSupabase();
   const { data: booking, error: bookingError } = await service
     .from("bookings")
-    .select("id, property_id")
+    .select("id, property_id, iguide_id, iguide_portal_id")
     .eq("id", bookingId)
     .eq("organization_id", admin.organizationId)
-    .single<BookingMinimalRow>();
+    .single<BookingMinimalRow & { iguide_id: string | null; iguide_portal_id: string | null }>();
 
   if (bookingError || !booking) return { ok: false, error: "Booking not found." };
+
+  if ([mlsUrl, highResUrl].some((url) => url && (!booking.iguide_id || parseIGuideAlias(url) !== booking.iguide_id)))
+    return { ok: false, error: "Link the published iGUIDE for this shoot first. Both ZIPs must match that tour." };
 
   const externalId = `${booking.id}:iguide-photo-downloads`;
 
@@ -1473,6 +1476,8 @@ export async function saveIGuidePhotoDownloads(
         mls_photo_zip_url: mlsUrl,
         high_res_photo_zip_url: highResUrl,
         manual_entry: true,
+        portal_id: booking.iguide_portal_id,
+        alias: booking.iguide_id,
         last_synced_at: new Date().toISOString(),
       },
       ready_at: new Date().toISOString(),

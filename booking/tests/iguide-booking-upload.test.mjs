@@ -112,6 +112,11 @@ function database(tables) {
           );
           return q;
         },
+        ilike(k, v) {
+          assert.equal(k, "properties.postal_code");
+          assert.match(v, /%/);
+          return q;
+        },
         neq(k, v) {
           filters.push((row) => row[k] !== v);
           return q;
@@ -132,7 +137,8 @@ function database(tables) {
           return q.maybeSingle();
         },
         returns() {
-          return { data: query(), error: null };
+          const data = query();
+          return { data, count: data.length, error: null };
         },
         then(resolve) {
           resolve(q.returns());

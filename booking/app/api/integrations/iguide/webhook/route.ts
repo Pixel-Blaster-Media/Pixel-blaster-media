@@ -67,10 +67,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!isReadyEvent(body)) {
-    console.warn(
-      "[iguide.webhook] Ignoring event (unsupported type or no iguideId).",
-      summarize(body),
-    );
+    console.warn("[iguide.webhook] Ignoring event (unsupported type or no iguideId).");
     // 200 so iGuide doesn't retry — retrying won't help for malformed events.
     return NextResponse.json({ ok: true, skipped: "unsupported_event" });
   }
@@ -82,7 +79,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (!result.ok) {
-    console.error("[iguide.webhook] sync failed", result.error);
+    console.error("[iguide.webhook] sync failed");
     // 500 triggers iGuide's retry — appropriate for transient failures.
     return NextResponse.json(
       { ok: false, error: "sync_failed" },
@@ -113,7 +110,7 @@ async function resolveWebhookOrganizationId(
     .returns<IGuideCredentialRow[]>();
 
   if (error) {
-    console.warn("[iguide.webhook] failed to resolve webhook organization", error);
+    console.warn("[iguide.webhook] failed to resolve webhook organization", error.code);
     return null;
   }
 
@@ -155,14 +152,4 @@ function isReadyEvent(body: unknown): body is IGuideReadyEvent {
   if (obj.type !== "ready") return false;
   if (typeof obj.iguideId !== "string" || !obj.iguideId.trim()) return false;
   return true;
-}
-
-/** Log-friendly summary of an unknown payload (never logs secrets). */
-function summarize(body: unknown): Record<string, unknown> {
-  if (!body || typeof body !== "object") return { kind: typeof body };
-  const obj = body as Record<string, unknown>;
-  return {
-    type: obj.type,
-    keys: Object.keys(obj).slice(0, 12),
-  };
 }
