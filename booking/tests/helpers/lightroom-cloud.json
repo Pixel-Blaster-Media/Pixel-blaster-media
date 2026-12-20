@@ -1,5 +1,8 @@
 {
-  "app/admin/settings/integrations/page.tsx": "bdfb140aebe6efdd943ba8bec610fe1ab1583f4745e6df9d8c6d1516f6fd6df6",
+  "app/admin/settings/integrations/page.tsx": "03fcc71379b7a9ac330ae01f7d2e2fcdc9f8c22fdec22bd84bbaffef981f8094",
   "components/media/PhotoFinalsWorkspace.tsx": "182e8c7352fd08204a43b3bb8cf1c75cf453289494d7667b7856bccfd5980774",
-  "components/media/LightroomSync.tsx": "645e4cbdea158c479399eaab78bee893f23b17bf496ae4777f42c3e40225bb9e"
+  "components/media/LightroomSync.tsx": "7ff643114e71d34d4079557430bdc328016cdb1e33f14fa1d1d584bcc453d48d",
+  "app/admin/bookings/[id]/page.tsx": "082e60b7e2fd633a871ee286354e048ad8f83c51bd4a417f0ca54035b29e0153",
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": "b0c6e7d14aef381f43d68d4ef8db7d5146702bf118d61cffb17c258c9bdd7999",
+  "components/media/StudioLightroom.tsx": "9157bd6589848c53023943476e8464607573ab2bccf4fae782a28d3b82440af4"
 }

@@ -10,9 +10,11 @@ const requestedScopes = ["offline_access", ...photoScopes, "AdobeID", "openid"];
 const scopeList = (value: string) => value.split(/[,\s]+/).filter(Boolean);
 
 type Env = Readonly<Record<string, string | undefined>>;
-// Only a full activation allows booking routes, Fotello submission hooks and the scheduler.
+// Studio has its own private review store. The existing finals mode stays separate.
 export function config(env: Env = process.env) {
-  return env.LIGHTROOM_SYNC_ENABLED === "true" ? connectionConfig(env) : null;
+  return env.LIGHTROOM_SYNC_ENABLED === "true" || env.LIGHTROOM_SYNC_ENABLED === "studio"
+    ? connectionConfig(env)
+    : null;
 }
 
 export function connectionConfig(env: Env = process.env) {
@@ -25,7 +27,7 @@ export function connectionConfig(env: Env = process.env) {
   // A previously supplied scope list must agree with the Adobe configuration.
   const scopes = env.LIGHTROOM_SCOPES === undefined ? requestedScopes : scopeList(env.LIGHTROOM_SCOPES);
   if (
-    (env.LIGHTROOM_SYNC_ENABLED !== "true" && env.LIGHTROOM_SYNC_ENABLED !== "test") ||
+    !["true", "test", "studio"].includes(env.LIGHTROOM_SYNC_ENABLED ?? "") ||
     !clientId ||
     !secret ||
     !localId(actor) ||
@@ -39,6 +41,7 @@ export function connectionConfig(env: Env = process.env) {
   return {
     actor,
     testOnly: env.LIGHTROOM_SYNC_ENABLED === "test",
+    studio: env.LIGHTROOM_SYNC_ENABLED === "studio",
     org: DEFAULT_ORGANIZATION_ID,
     clientId,
     secret,

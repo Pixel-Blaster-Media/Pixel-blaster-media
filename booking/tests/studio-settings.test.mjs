@@ -16,7 +16,7 @@ const { findSettings } = loadSource("app/admin/settings/SettingsDirectory.tsx", 
   "./SettingsHub": { default: noop },
 });
 
-async function directory({ platform = false, enabled = false, slug = "north", calendar = true } = {}) {
+async function directory({ platform = false, enabled = false, slug = "north", calendar = true, lr = null } = {}) {
   const tables = {
     organizations: { data: { name: "North", slug, primary_color: "#202020", email_from_name: "North" } },
     catalog_items: { count: 1 },
@@ -33,6 +33,10 @@ async function directory({ platform = false, enabled = false, slug = "north", ca
       "@/lib/auth/require-platform-admin": { hasPlatformAdminAccess: async () => platform },
       "@/lib/integrations/fotello/access": {
         fotelloStudioMode: (org) => (org === studio && enabled ? "review" : null),
+      },
+      "@/lib/integrations/lightroom/oauth": {
+        connectionConfig: () => lr,
+        allowed: (config, admin) => config?.org === admin.organizationId && config.actor === admin.userId,
       },
       "@/lib/supabase/server": {
         getServiceSupabase: () => ({
@@ -96,8 +100,25 @@ test("restricted shortcuts are absent from the data sent to search", async () =>
   const { groups, links } = await directory();
   assert.deepEqual(links("companies"), []);
   assert.deepEqual(links("fotello"), []);
-  assert.doesNotMatch(JSON.stringify(groups), /companies|fotello/i);
+  assert.doesNotMatch(JSON.stringify(groups), /companies|fotello|lightroom/i);
   assert.deepEqual((await directory({ platform: true })).links("companies"), ["/admin/settings/companies"]);
+});
+
+test("only the Lightroom operator gets the searchable shortcut with a sign-in fallback", async () => {
+  const lr = { org: studio, actor: "owner", testOnly: true, secret: "never-send-this" };
+  const { groups, links } = await directory({ lr });
+  const target = "/admin/settings/integrations?lightroom=open#lightroom";
+  assert.ok(links("").includes(target));
+  for (const query of ["Lightroom", "Adobe", "iPad", "picks", "check for edits", "recent imports"]) {
+    assert.deepEqual(links(query), [target]);
+  }
+  assert.doesNotMatch(JSON.stringify(groups), /never-send-this/);
+  for (const other of [{ ...lr, actor: "colleague" }, { ...lr, org: "south" }]) {
+    assert.doesNotMatch(JSON.stringify((await directory({ lr: other })).groups), /lightroom|never-send-this/i);
+  }
+  const live = await directory({ lr: { ...lr, testOnly: false }, enabled: true });
+  assert.deepEqual(live.links("Lightroom"), [target]);
+  assert.deepEqual(live.links("iPad test"), []);
 });
 
 test("missing setup leads to the relevant panel without advertising an incomplete booking link", async () => {

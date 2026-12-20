@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request:Request){
-  if(process.env.LIGHTROOM_SYNC_ENABLED==="true" && finalsCronAuthorized(request,process.env.CRON_SECRET)){
+  if((process.env.LIGHTROOM_SYNC_ENABLED==="true" || process.env.LIGHTROOM_SYNC_ENABLED==="studio") && finalsCronAuthorized(request,process.env.CRON_SECRET)){
     const [main,sync]=await Promise.allSettled([existingSchedule(request),import("@/lib/integrations/lightroom/jobs").then(m=>m.tick())]);
     if(main.status==="rejected"||sync.status==="rejected")return NextResponse.json({ok:false},{status:503});
     return main.value;

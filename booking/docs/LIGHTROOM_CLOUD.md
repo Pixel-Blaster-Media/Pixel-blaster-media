@@ -2,7 +2,24 @@
 
 The photographer can edit on an iPad while the booking system moves the JPEGs in both directions. This pilot is disabled by default. The offline demo does not contact Adobe, Fotello or the booking site.
 
-## Studio workflow
+## Private review for real shoots
+
+Use `LIGHTROOM_SYNC_ENABLED=studio` to give the configured Pixel Blaster photographer a private Lightroom section on the booking’s **Photos** tab. The same operator can search Settings for Lightroom Cloud. The Adobe account and grant from the iPad test carry over.
+
+1. Open a confirmed, shot or editing booking. Pick **one set per booking**. Select visible download-enabled iGUIDE photos, choose finished JPEGs on this device, or use the whole eligible Fotello batch ordered in the booking system. The source remains fixed once sent. Confirm the booking and your selection first. Keep the tab open during device uploads.
+2. Tap **Send to Lightroom**. The background worker handles the transfer and checks for edits every five minutes. In **Recently Added** on the iPad edit the same photos, mark finished images as Picks and let Adobe sync. A custom folder is optional.
+3. Return to **Photos → Lightroom Cloud**. **Check now** runs another pass. When the selected set is complete, review the thumbnails and download full-size JPEGs. Only currently linked Picks are available. Further edits can return a newer version. The client gallery, delivery, payments and notifications are unchanged. Download any edits you want to keep outside Lightroom before marking the booking delivered.
+4. Automatic Fotello import is a separate opt-in in Settings for future orders and uses the whole batch. Leave it off to choose your own source. Lightroom never places a Fotello order.
+
+### Private review configuration
+
+Use the same Adobe configuration and existing Lightroom tables described below. For studio mode, provision a dedicated private Supabase Storage bucket named `pbm-lightroom-private-v1`, JPEG only, 33,554,432 bytes per object. Keep anonymous and authenticated access to its objects denied. Verify bucket privacy, signed create-only upload and CORS, a complete byte-for-byte read through the server, duplicate rejection and a failed anonymous download using temporary synthetic images before activation. The site checks the bucket settings before use. Only the server can read Picks, after validating the current operator, Adobe account, booking, property and owner. Device uploads use a signed PUT to a unique source path scoped to the same identities. Signed upload URLs must stay private until expiry.
+
+This mode supports 100 photos per booking, each up to 32 MiB and subject to JPEG decoder limits. Lightroom receives the album address and the selected images, which can include EXIF. Private originals from device uploads and returned versions use Supabase space and remain stored until explicitly removed. Monitor storage usage and manage retention for abandoned uploads and prior edits. No automatic deletion runs. Pausing or switching back to `test` stops new sync work after any in-flight calls. It leaves stored files and existing grant in place. Use the same grant, environment and project on resumption.
+
+The private review mode has no release or publishing operations. Leave all photo-finals flags and attestations unchanged. The separate `true` setting below is only for the independently certified photo-finals workflow.
+
+## Photo-finals workflow
 
 1. In **Settings → All connections → Lightroom Cloud**, connect the same Adobe account used by Lightroom on the iPad. Lightroom needs cloud sync and enough storage for full originals.
 2. Choose **Turn on automatic import** once to include future eligible batches that you submit through the booking site's Fotello editor. The last confirmed shot queues the batch. Once Fotello has accepted all the orders, the booking page can close. The worker waits for the individual edits and copies their original-resolution JPEGs to a private album named for the property. Normal Fotello submission still has its own explicit charge confirmation.
@@ -35,7 +52,7 @@ The app checks for a [current full-size JPEG](https://developer.adobe.com/lightr
 
 This checks Adobe authorization and the two-way photo transfer. The private booking storage and scheduled workflow still require separate verification before enabling booking sync.
 
-## Activation for an operator
+## Adobe setup and separate photo-finals activation
 
 1. Confirm user-authenticated Lightroom API access in the [Adobe Developer Console](https://developer.adobe.com/console/). A Lightroom subscription alone does not establish API access. Request access from Adobe if Lightroom is absent. The integration needs album and asset creation, master upload, album reads with pick filtering and full-size rendition generation and retrieval.
 2. Register the production callback `https://pixelblastermedia.com/api/admin/lightroom/callback` for a web OAuth client. It must match the canonical `NEXT_PUBLIC_APP_URL`. While the project is in development, save the iPad account's Adobe email under **Beta users**. Adobe sends no beta invitation. The booking app requests the five Lightroom Services permissions shown in the console, `offline_access`, `lr_partner_apis`, `lr_partner_rendition_apis`, `AdobeID` and `openid`. Do not paste keys, tokens or authorization URLs into chat or logs.

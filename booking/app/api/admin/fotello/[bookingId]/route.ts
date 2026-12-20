@@ -121,7 +121,8 @@ export async function POST(
     // Only this operator's final newly confirmed send can enqueue the batch.
     // Nothing here can retry an order or change the paid response.
     const { batch, listingId: listing, claim } = result.session;
-    if (process.env.LIGHTROOM_SYNC_ENABLED === "true" && userId === process.env.LIGHTROOM_OPERATOR_ID &&
+    if ((process.env.LIGHTROOM_SYNC_ENABLED === "true" || process.env.LIGHTROOM_SYNC_ENABLED === "studio") &&
+        userId === process.env.LIGHTROOM_OPERATOR_ID &&
         listing && batch && !claim && current.batch?.shots.some(s => s.status === "waiting") &&
         batch.shots.length > 0 && batch.shots.every(s => s.variantId && s.editId)) {
       after(async () => {

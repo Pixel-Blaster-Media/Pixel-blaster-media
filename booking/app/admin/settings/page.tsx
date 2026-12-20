@@ -3,6 +3,7 @@ import { requireAdmin } from "@/lib/auth/require-admin";
 import { hasPlatformAdminAccess } from "@/lib/auth/require-platform-admin";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { fotelloStudioMode } from "@/lib/integrations/fotello/access";
+import { allowed as canLinkLightroom, connectionConfig } from "@/lib/integrations/lightroom/oauth";
 import AdminPageHeading from "../AdminPageHeading";
 import CopyBookingLinkButton from "./business/CopyBookingLinkButton";
 import SettingsDirectory from "./SettingsDirectory";
@@ -10,7 +11,7 @@ import type { Setting, SettingsGroup } from "./SettingsHub";
 
 export const metadata = { title: "Settings" };
 
-function studioSettings(platform: boolean, fotello: boolean): SettingsGroup[] {
+function studioSettings(platform: boolean, fotello: boolean, lightroom: "test" | "live" | null): SettingsGroup[] {
   const editing: Setting[] = fotello
     ? [
         {
@@ -22,6 +23,15 @@ function studioSettings(platform: boolean, fotello: boolean): SettingsGroup[] {
         },
       ]
     : [];
+  if (lightroom) {
+    editing.push({
+      href: "/admin/settings/integrations?lightroom=open#lightroom",
+      title: "Lightroom Cloud",
+      icon: "images",
+      description: lightroom === "test" ? "Check for edits in your iPad test" : "Albums and photo sync",
+      keywords: "Adobe LR light room picks flag iPad recent imports photo sync",
+    });
+  }
   const groups: SettingsGroup[] = [
     {
       title: "Bookings",
@@ -232,7 +242,12 @@ export default async function SettingsPage() {
     loadEssentialSetup(admin.organizationId),
     hasPlatformAdminAccess(admin),
   ]);
-  const groups = studioSettings(platform, !!fotelloStudioMode(admin.organizationId));
+  const lr = connectionConfig();
+  const groups = studioSettings(
+    platform,
+    !!fotelloStudioMode(admin.organizationId),
+    canLinkLightroom(lr, admin) ? (lr.testOnly ? "test" : "live") : null,
+  );
   const remainingItems = readiness.items.filter((item) => !item.done);
   return (
     <div className="settings-home">

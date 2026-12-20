@@ -11,7 +11,7 @@ import { readyMedia } from "./realtor-media";
 import { buildDeliveryLinks } from "./delivery-links";
 
 // URLs come exclusively from the current authorized release, never a query.
-async function loadPhoto(url: string, mls: boolean, parent: AbortSignal) {
+export async function loadPhoto(url: string, mls: boolean, parent: AbortSignal) {
   const parsed = new URL(url);
   if (
     parsed.protocol !== "https:" ||

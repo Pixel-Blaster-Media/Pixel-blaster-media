@@ -63,6 +63,9 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
   sql(`insert into bookings (organization_id,property_id,owner_id,id,status) values ('${org}','${property}','${actor}','${other}','shot');
     insert into booking_fotello_sessions (organization_id,booking_id,property_id,listing_id,revision,state)
     values ('${org}','${other}','${property}','test-listing','${crypto.randomUUID()}','${JSON.stringify({ batch: { shots: receipt.shots } })}')`);
+  const studioFiles = new Map();
+  const photoId = "7".repeat(32);
+  let visible = true;
   const jobs = loadSource("lib/integrations/lightroom/jobs.ts", {
     ...dependencies,
     "./account": account,
@@ -75,6 +78,18 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
       },
     },
     "./sync": sync,
+    "./studio": {
+      galleryFor: async () => visible ? [{ id: photoId }] : [],
+      galleryPhoto: async (_ctx, id) => { assert.equal(id, photoId); return original; },
+      privateStore: async ({ scope }) => ({
+        async accept(data) {
+          const v = crypto.randomUUID();
+          studioFiles.set(scope.bookingId + v, data);
+          return v;
+        },
+        pick: async v => studioFiles.get(scope.bookingId + v),
+      }),
+    },
     "@/lib/media/finals/production": { createProductionFinalsRuntime: async () => runtime },
     "@/lib/listing-workflow/review": {
       activeAdmin: async (o, u) => {
@@ -237,6 +252,36 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
   assert.equal(remote.albums.size, 2);
   await account.setAutomatic(c, false);
   assert.equal((await account.account(c)).auto_fotello, false);
+  const studioId = crypto.randomUUID();
+  sql(`insert into bookings (organization_id, property_id, owner_id, id, status)
+       select organization_id, id, owner_id, '${studioId}', 'shot' from properties where id='${property}'`);
+  c.studio = true;
+  await assert.rejects(jobs.start(c, studioId, { source: "iguide", versions: ["6".repeat(32)] }), { kind: "changed" });
+  const privateBatch = { source: "iguide", versions: [photoId] };
+  await jobs.start(c, studioId, privateBatch);
+  await assert.rejects(jobs.start(c, studioId, privateBatch), { kind: "changed" });
+  await jobs.tick(studioId);
+  const studioView = await jobs.status(c, studioId);
+  assert.equal(studioView.job.linked, 1, JSON.stringify(studioView));
+  const asset = Array.from(remote.assets.keys()).at(-1);
+  remote.picks.add(asset);
+  remote.rendered.set(asset, edited);
+  await jobs.tick(studioId);
+  const [version] = (await jobs.status(c, studioId)).job.versions;
+  assert.ok(version);
+  assert.deepEqual(await jobs.reviewPick(c, studioId, version), edited);
+  await assert.rejects(jobs.reviewPick(c, other, version));
+  visible = false;
+  await assert.rejects(jobs.reviewPick(c, studioId, version));
+  visible = true;
+  await jobs.tick(studioId);
+  assert.equal(studioFiles.size, 1, "rechecking the same edit must not duplicate it");
+  remote.picks.delete(asset);
+  await jobs.tick(studioId);
+  await assert.rejects(jobs.reviewPick(c, studioId, version));
+  sql("update bookings set status='cancelled' where id='" + studioId + "'");
+  await assert.rejects(jobs.status(c, studioId));
+  c.studio = false;
   await account.disconnect(c);
   assert.equal((await data("status")).connected, false);
   assert.equal(sql("select paused from booking_lightroom_jobs where booking_id='" + bookingId + "'"), "t");
