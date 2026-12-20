@@ -27,6 +27,23 @@ test("approved email links follow current releases and withdrawal before send re
   assert.equal(report.mockedEmailCount, 4);
 });
 const future = tomorrowMorning();
+test("review thumbnails use the visible portal order and labels, and exclude hidden originals", async () => {
+  const f = workflowFixture();
+  const [first, hidden, cover] = f.state.items;
+  f.copies.push({ sourceId: first.id, mode: "stage" });
+  f.tables.listing_gallery_layouts.push({
+    ...f.scopeKeys, gallery: f.state.release.id, revision: uid(),
+    photo_order: [cover.id, first.id, hidden.id, first.id + ":stage"], hidden: [hidden.id],
+  });
+  const { review } = await f.read();
+  assert.equal(review.galleries.length, 1);
+  const { items } = review.galleries[0];
+  assert.equal(items.length, 3);
+  assert.ok(items[0].url.endsWith("?image=" + cover.id));
+  assert.ok(items[1].url.endsWith("?image=" + first.id));
+  assert.equal(items[2].edit, "Staged");
+  assert.ok(!JSON.stringify(review).includes(hidden.id));
+});
 const stub = {
   photos: 7,
   external: false,

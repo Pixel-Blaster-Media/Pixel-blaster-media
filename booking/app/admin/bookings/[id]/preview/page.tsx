@@ -4,7 +4,10 @@ import ListingDelivery from "@/components/media/ListingDelivery";
 
 export const dynamic = "force-dynamic";
 
-export default async function RealtorPreview({ params }: { params: Promise<{ id: string }> }) {
+export default async function RealtorPreview({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
+}) {
   const admin = await requireAdmin();
   const { id } = await params;
   return (
@@ -17,7 +20,7 @@ export default async function RealtorPreview({ params }: { params: Promise<{ id:
           Back to studio
         </Link>
       </div>
-      <ListingDelivery bookingId={id} viewer={{ ...admin, role: "admin" }} />
+      <ListingDelivery bookingId={id} viewer={{ ...admin, role: "admin" }} tab={(await searchParams).tab} />
     </div>
   );
 }

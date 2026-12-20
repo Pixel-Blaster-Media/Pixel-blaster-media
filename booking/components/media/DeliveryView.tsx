@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- Session-bound media cannot pass through a shared optimizer. */
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Download, Files, LockKeyhole, MapPin, X } from "lucide-react";
+import { ArrowUpRight, Download, Files, LockKeyhole, MapPin, X, Orbit, Map } from "lucide-react";
 import ListingGallery, { PlanGallery } from "@/app/admin/bookings/[id]/ListingGallery";
 import CopyLinkButton from "@/app/portal/[propertyId]/CopyLinkButton";
 import type { RealtorMedia } from "@/lib/booking/realtor-media";
@@ -109,6 +109,19 @@ export default function DeliveryView({
   const files = videos.filter((v) => !v.streaming);
   const canSave =
     download && !!(packages.length || pdfs.length || files.length || photoLinks.length || plans);
+  const photoSave = download && !!(packages.length || photoLinks.length);
+  const hasTour = !!(tours.length || embed);
+  const hasPlans = !!(pdfs.length || plans);
+  const tourPanel = useRef<HTMLElement>(null);
+  const plansPanel = useRef<HTMLElement>(null);
+  function view(section: "plans" | "tours") {
+    setChosen(section);
+    requestAnimationFrame(() => {
+      const panel = section === "plans" ? plansPanel.current : tourPanel.current;
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: "start" });
+    });
+  }
   const showDownloads = () => dialog.current?.showModal();
   return (
     <main
@@ -144,8 +157,8 @@ export default function DeliveryView({
             className="absolute inset-0 -z-20 h-full w-full object-cover"
           />
         )}
-        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#081c22]/90 via-[#102329]/50 to-black/20" />
-        <div className="flex min-h-48 flex-col justify-between gap-6 p-6 sm:min-h-56 sm:flex-row sm:items-center sm:p-9">
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#081c22]/90 via-[#102329]/75 to-black/45" />
+        <div className="flex min-h-48 flex-col justify-between gap-5 p-5 sm:min-h-56 sm:p-8">
           <div className="min-w-0">
             <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.16em] !text-white">
               {!download ? (
@@ -156,7 +169,7 @@ export default function DeliveryView({
               {!download
                 ? "View only"
                 : canSave
-                  ? "Ready to download"
+                  ? "Downloads available"
                   : tabs.length
                     ? "Your listing"
                     : "In progress"}
@@ -171,70 +184,60 @@ export default function DeliveryView({
               </p>
             )}
           </div>
-          {canSave && (
-            <button
-              type="button"
-              onClick={showDownloads}
-              disabled={editing}
-              className={button + " shrink-0 !bg-white shadow-sm disabled:cursor-default disabled:opacity-80"}
-            >
-              <Download size={18} />
-              {editing ? "Save or cancel to download" : "Download files"}
-            </button>
+          {(canSave || hasTour || hasPlans) && (
+            <div className="grid gap-2 sm:flex sm:flex-wrap" role="group" aria-label="Listing actions">
+              {canSave && (
+                <button type="button" onClick={showDownloads} disabled={editing}
+                  className={button + " !bg-white shadow-sm disabled:opacity-80"}>
+                  <Download size={18} aria-hidden />
+                  {editing ? "Save or cancel to download" : photoSave ? "Download Photos" : "Download files"}
+                </button>
+              )}
+              {hasTour && <button type="button" className={button} onClick={() => view("tours")}>
+                <Orbit size={18} aria-hidden /> View 3D Tour
+              </button>}
+              {hasPlans && <button type="button" className={button} onClick={() => view("plans")}>
+                <Map size={18} aria-hidden /> View Floor Plans
+              </button>}
+            </div>
           )}
         </div>
       </header>
-      {download && !editing && (mls || full || unbranded || pdfs.length > 0 || plans > 0 || website) && (
-        <section
-          aria-label="Get ready to list"
-          className="rounded-2xl border border-realtor-primary/15 bg-white px-4 py-4 sm:px-5"
-        >
-          <h2 className="text-lg font-semibold tracking-tight">Get ready to list</h2>
+      {cover && coverError === cover && (
+        <p role="status" className="text-sm text-realtor-muted">Cover preview unavailable. Refresh for the latest files or try the other listing links.</p>
+      )}
+      {download && !editing && (mls || full || unbranded || pdfs.length > 0 || website) && (
+        <section aria-label="Get ready to list" className="space-y-2">
+          <div className="flex flex-wrap items-stretch gap-2 max-sm:[&>*]:grow">
+            {mls && (
+              <a className={button} href={portalFile(mls.url)} target="_blank" rel="noreferrer">
+                <Download size={16} aria-hidden /> MLS photos · ZIP
+              </a>
+            )}
+            {full && (
+              <a className={button} href={portalFile(full.url)} target="_blank" rel="noreferrer">
+                <Download size={16} aria-hidden /> Full size · ZIP
+              </a>
+            )}
+            {unbranded && <CopyLinkButton url={unbranded.url} label="Copy unbranded tour" />}
+            {pdfs.length === 1 && (
+              <a className={button} href={pdfs[0].url} target="_blank" rel="noreferrer">
+                <Download size={16} aria-hidden /> Download floor plans
+              </a>
+            )}
+            {website && (
+              <a className={button} href={website} target="_blank" rel="noreferrer">
+                <ArrowUpRight size={16} aria-hidden /> View website
+              </a>
+            )}
+          </div>
           {(mls || full) && (
-            <p className="mt-1 text-sm text-realtor-muted">
+            <p className="text-sm text-realtor-muted">
               {picked.length || (!media.previewOnly && photos.length)
                 ? "Saved order · Hidden photos excluded · MLS size is provisional."
                 : "Original iGUIDE archive · Provider order and filenames."}
             </p>
           )}
-          <div className="mt-3 flex flex-wrap items-stretch gap-2 max-sm:[&>*]:w-full">
-            {mls && (
-              <a
-                className={button + " !bg-realtor-primary !text-white"}
-                href={portalFile(mls.url)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Download size={16} />
-                MLS photos · ZIP
-              </a>
-            )}
-            {full && (
-              <a className={button} href={portalFile(full.url)} target="_blank" rel="noreferrer">
-                <Download size={16} />
-                Full size · ZIP
-              </a>
-            )}
-            {unbranded && <CopyLinkButton url={unbranded.url} label="Copy unbranded tour" />}
-            {pdfs.length === 1 ? (
-              <a className={button} href={pdfs[0].url} target="_blank" rel="noreferrer">
-                <Download size={16} />
-                Floor plans
-              </a>
-            ) : (
-              (pdfs.length > 1 || plans > 0) && (
-                <button type="button" className={button} onClick={() => setChosen("plans")}>
-                  Choose floor plans
-                </button>
-              )
-            )}
-            {website && (
-              <a className={button} href={website} target="_blank" rel="noreferrer">
-                <ArrowUpRight size={16} />
-                View website
-              </a>
-            )}
-          </div>
         </section>
       )}
       {tabs.length ? (
@@ -339,13 +342,16 @@ export default function DeliveryView({
         </section>
       )}
       {active === "tours" && (
-        <section className="space-y-4">
+        <section ref={tourPanel} tabIndex={-1} aria-label="3D tour" className="scroll-mt-24 space-y-4">
+          <h2 className="text-lg font-semibold">Interactive 3D tour</h2>
+          <p className="text-sm text-realtor-muted">If the tour asks for access, contact your photographer. Other listing files are separate.</p>
           <div className="flex flex-wrap gap-3">{links(tours, false, true)}</div>
           {embed && <TourPreview src={embed} share={download} />}
         </section>
       )}
       {active === "plans" && (
-        <section className="space-y-4">
+        <section ref={plansPanel} tabIndex={-1} aria-label="Floor plans" className="scroll-mt-24 space-y-4">
+          <h2 className="text-lg font-semibold">Floor plans</h2>
           <div className="flex flex-wrap gap-3">{links(pdfs, true)}</div>
           {download && <FloorPlanPreview pdfs={pdfs} />}
           {measurements}
@@ -439,8 +445,8 @@ export default function DeliveryView({
                 <button
                   className={button}
                   onClick={() => {
-                    setChosen("plans");
                     dialog.current?.close();
+                    view("plans");
                   }}
                 >
                   Choose individual floors
