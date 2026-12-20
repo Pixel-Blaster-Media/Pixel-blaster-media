@@ -18,6 +18,9 @@ type Item = {
   name?: string;
 };
 type Saved = { sourceId: string; mode: "stage" | "declutter" };
+// Only the isolated review host supplies a tool. No production endpoint,
+// session flag or gallery mutation is introduced by this slot.
+type PhotoTool = (item: Item) => React.ReactNode;
 type StudioContext = {
   propertyId: string;
   bookingId: string;
@@ -64,7 +67,9 @@ export default function FinalsGallery({
   onCover,
   onOrganizing,
   onResumeAllowed,
+  photoTool,
 }: {
+  photoTool?: PhotoTool;
   onOrganizing?: (open: boolean) => void;
   onResumeAllowed?: (allowed: boolean) => void;
   onCover?: (url: string) => void;
@@ -399,6 +404,7 @@ export default function FinalsGallery({
         {active !== null && photos[active] && (
           <Preview
             items={photos}
+            photoTool={delivery?.operator && !delivery.preview ? photoTool : undefined}
             initial={active}
             openEditor={openEditor}
             feedback={feedback}
@@ -419,6 +425,7 @@ export default function FinalsGallery({
 }
 function Preview({
   items,
+  photoTool,
   initial,
   openEditor,
   close,
@@ -429,6 +436,7 @@ function Preview({
   preset,
 }: {
   canSave: boolean;
+  photoTool?: PhotoTool;
   feedback: ReturnType<typeof usePhotoFeedback>;
   preset?: StagingRequest;
   items: Item[];
@@ -586,6 +594,7 @@ function Preview({
             </div>
           )}
           <PhotoActions key={items[index].id} feedback={feedback} item={items[index]} />
+          {!items[index].original && photoTool?.(items[index])}
           <nav aria-label="Photo controls" className="flex shrink-0 justify-between gap-2">
             <button className={control} onClick={() => move(index - 1)}>
               Previous photo
