@@ -157,7 +157,7 @@ export default function DeliveryView({
             className="absolute inset-0 -z-20 h-full w-full object-cover"
           />
         )}
-        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#081c22]/90 via-[#102329]/75 to-black/45" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#081c22]/90 via-[#102329]/75 to-black/60" />
         <div className="flex min-h-48 flex-col justify-between gap-5 p-5 sm:min-h-56 sm:p-8">
           <div className="min-w-0">
             <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[.16em] !text-white">

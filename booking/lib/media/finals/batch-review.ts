@@ -8,13 +8,21 @@ export function batchReview(files: CheckedFile[], accepted: string[]) {
   const conflicts = new Set<string>();
   const gaps: string[] = [];
   const last = new Map<string, number>();
-  let repeated = 0, unavailable = 0, reused = 0;
+  let repeated = 0,
+    unavailable = 0,
+    reused = 0;
   for (const file of files) {
     const name = file.name.toLowerCase();
     if (names.has(name) && names.get(name) !== file.id) conflicts.add(file.name);
     names.set(name, file.id);
-    if (!allowed.has(file.id)) { unavailable++; continue; }
-    if (ids.has(file.id)) { repeated++; continue; }
+    if (!allowed.has(file.id)) {
+      unavailable++;
+      continue;
+    }
+    if (ids.has(file.id)) {
+      repeated++;
+      continue;
+    }
     ids.add(file.id);
     if (file.reused) reused++;
     const parts = /^(.*?)(\d{1,8})\.jpe?g$/i.exec(name);
@@ -30,5 +38,5 @@ export function batchReview(files: CheckedFile[], accepted: string[]) {
 
 export function replaceAt(order: string[], oldId: string, newId: string) {
   if (!order.includes(oldId) || order.includes(newId)) return order;
-  return order.map((id) => id === oldId ? newId : id);
+  return order.map((id) => (id === oldId ? newId : id));
 }

@@ -106,7 +106,9 @@ export function FeedbackList({
 }) {
   if (!f.enabled) return null;
   const requests = f.rows.filter((r) => r.status === "open");
-  const count = f.rows.filter((r) => r.favourite && items.some((p) => p.id === r.photo_id)).length;
+  const favourites = new Set(f.rows.filter((r) => r.favourite).map((r) => r.photo_id));
+  const picks = items.map((item, index) => ({ item, index })).filter(({ item }) => favourites.has(item.id));
+  const count = picks.length;
   return (
     <>
       {f.error && (
@@ -120,6 +122,20 @@ export function FeedbackList({
           {count} visible favourite{count === 1 ? "" : "s"} ·{" "}
           {f.staff ? "Realtor’s picks" : "Used first in your marketing kit"}
         </p>
+      )}
+      {f.staff && !!count && (
+        <div role="group" aria-label="Realtor’s picks" className="flex gap-2 overflow-x-auto pb-2">
+          {picks.map(({ item, index }) => (
+            <button key={item.id} type="button" className="min-h-11 min-w-16 shrink-0 text-sm"
+              aria-label={"Open favourite photo " + (index + 1)} onClick={() => open(index)}>
+              {item.url && (
+                /* eslint-disable-next-line @next/next/no-img-element -- Only the authenticated viewer may fetch this. */
+                <img src={item.url} referrerPolicy="no-referrer" loading="lazy" alt="" className="h-16 w-24 rounded-lg object-cover" />
+              )}
+              {item.name || item.label || "Photo " + (index + 1)}
+            </button>
+          ))}
+        </div>
       )}
       {!!requests.length && (
         <details open={f.staff} className="rounded-xl border border-realtor-primary/15 p-4 text-sm">

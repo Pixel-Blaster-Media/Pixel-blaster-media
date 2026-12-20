@@ -476,9 +476,11 @@ export default function DeliveryApproval(props: Props) {
   const [pending, run] = useTransition();
   const [notice, report] = useState<Notice | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
   const router = useRouter();
   function submit(action: Action, options?: Options) {
-    if (pending) return;
+    if (pending || submitting.current) return;
+    submitting.current = true;
     run(async () => {
       try {
         let result: { ok: boolean; message?: string; error?: string; billingWarning?: string };
@@ -511,6 +513,8 @@ export default function DeliveryApproval(props: Props) {
               ? "Couldn’t confirm the test email. Check your inbox."
               : "We couldn’t confirm the outcome. Check the email provider before sending again.",
         });
+      } finally {
+        submitting.current = false;
       }
       if (action !== "test") router.refresh();
       top.current?.scrollIntoView({ block: "nearest" });
