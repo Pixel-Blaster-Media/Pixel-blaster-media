@@ -1230,7 +1230,7 @@ async function findSingleBookingByAddress(
   // Keep fields separate. "44 Road 3" and unit 3 at "44 Road" are different
   // listings. Postal spacing is immaterial, unit punctuation and zeroes aren't.
   const postal = normalizePostalCode(property?.postalCode);
-  if (!/^[A-Z0-9-]+$/.test(postal) || !property?.streetNumber || !property.streetName || !property.city)
+  if (!/^[A-Z0-9][A-Z0-9-]{2,11}$/.test(postal) || !property?.streetNumber || !property.streetName || !property.city)
     return { booking: null };
   const street = normalizeAddress(property.streetNumber + " " + property.streetName);
   const city = normalizeAddress(property.city);
@@ -1268,7 +1268,10 @@ async function findSingleBookingByAddress(
 
   if (matches.length !== 1) return { booking: null };
   const match = matches[0];
-  if (match.iguide_portal_id || match.iguide_id) return { booking: null };
+  // Older deliveries and unconfirmed requests can make a match ambiguous,
+  // but must never acquire new media based on an address alone.
+  if (!["confirmed", "shot", "editing"].includes(match.status) || match.iguide_portal_id || match.iguide_id)
+    return { booking: null };
   return {
     booking: {
       id: match.id,
@@ -1370,11 +1373,12 @@ function asJsonObject(value: unknown): Json {
 }
 
 function normalizePostalCode(value: string | null | undefined): string {
-  return (value ?? "").replace(/\s+/g, "").toUpperCase();
+  return typeof value === "string" ? value.replace(/\s+/g, "").toUpperCase() : "";
 }
 
 function normalizeAddress(value: string | null | undefined): string {
-  return (value ?? "")
+  return (typeof value === "string" ? value : "")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/\b(street|st)\b/g, "st")
     .replace(/\b(avenue|ave)\b/g, "ave")
@@ -1382,7 +1386,7 @@ function normalizeAddress(value: string | null | undefined): string {
     .replace(/\b(drive|dr)\b/g, "dr")
     .replace(/\b(court|ct)\b/g, "ct")
     .replace(/\b(lane|ln)\b/g, "ln")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\-/]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
 }

@@ -20,6 +20,7 @@ import {
 } from "@/lib/integrations/iguide/parse-id";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { validListingRelations } from "@/lib/booking/listing-tenant-boundary";
+import { currentListingRow } from "@/lib/booking/listing-media";
 import type {
   DeliverableSource,
   DeliverableType,
@@ -160,7 +161,7 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
       .single<PropertyRow>();
   const bookingResult = website.booking_id ? await service
     .from("bookings")
-    .select("id, organization_id, owner_id, property_id")
+    .select("id, organization_id, owner_id, property_id, iguide_id, iguide_portal_id")
     .eq("id", website.booking_id)
     .eq("organization_id", website.organization_id)
     .eq("owner_id", website.owner_id)
@@ -170,12 +171,16 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
       !validListingRelations(website, property, bookingResult.data)) return null;
 
   // Do not even load media before establishing the parent relationship.
-  const { data: deliverables, error: deliverablesError } = await service
+  const media = service
       .from("deliverables")
       .select("id, type, source, url, thumbnail_url, metadata, ready_at, created_at")
       .eq("property_id", website.property_id)
       .eq("organization_id", website.organization_id)
-      .not("ready_at", "is", null)
+      .not("ready_at", "is", null);
+  // A property can have multiple shoots. Keep legacy property-only pages
+  // unchanged, and scope every booking-linked page to its own release.
+  if (website.booking_id) media.eq("booking_id", website.booking_id);
+  const { data: deliverables, error: deliverablesError } = await media
       .order("created_at", { ascending: false })
       .returns<DeliverableRow[]>();
   if (deliverablesError) return null;
@@ -183,6 +188,7 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
   const ready = (deliverables ?? []).filter(
     (deliverable) =>
       deliverable.source !== "fotello" &&
+      (!bookingResult.data || currentListingRow(deliverable, bookingResult.data)) &&
       deliverable.url &&
       deliverable.url !== "about:blank",
   );

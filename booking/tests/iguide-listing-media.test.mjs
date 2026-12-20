@@ -238,6 +238,14 @@ test("direct tour requires a unique complete unit match, then replays against th
   other.status = "delivered";
   assert.equal((await h.notify(event)).skipped, "unmatched");
   other.unit_number = "30";
+  for (const status of ["requested", "delivered"]) {
+    h.booking.status = status;
+    assert.equal((await h.notify(event)).skipped, "unmatched");
+  }
+  h.booking.status = "editing";
+  h.booking.properties.street_address = "44 Côte Road";
+  assert.equal((await h.notify({ ...event, property: { ...event.property, streetName: "Càte Rd" } })).skipped, "unmatched");
+  h.booking.properties.street_address = "44 Sample Road";
   h.fixture.truncated = true;
   assert.equal((await h.notify(event)).skipped, "unmatched");
   h.fixture.truncated = false;
