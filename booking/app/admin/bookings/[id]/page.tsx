@@ -292,7 +292,7 @@ export default async function BookingDetailPage({
   const listing = listingMedia(readyDeliverables, booking);
   const edits = activeTabId === "media" && property && profile
     ? await readListingEdits({ id: booking.id, property_id: property.id, owner_id: profile.id,
-      organization_id: admin.organizationId, status: booking.status })
+      organization_id: admin.organizationId, status: booking.status }).catch(() => null)
     : [];
   const linked = Boolean(booking.iguide_portal_id || booking.iguide_id);
   const packageType =
@@ -460,7 +460,11 @@ export default async function BookingDetailPage({
         activeTabId={activeTabId}
         baseHref={`/admin/bookings/${booking.id}`}
         media={
-          <MediaWorkflow
+          edits === null ? (
+            <p role="alert" className="rounded-xl border border-amber-200 p-4 text-sm">
+              Couldn’t verify the listing photos. Refresh this booking to try again.
+            </p>
+          ) : <MediaWorkflow
             key={activeTabId}
             tab={activeTabId}
             fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}

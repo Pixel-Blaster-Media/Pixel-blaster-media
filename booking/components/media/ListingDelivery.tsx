@@ -90,17 +90,19 @@ export default async function ListingDelivery({
           .maybeSingle<{ slug: string; booking_id: string | null }>()
       : null,
     privatePhotos(identity, download).catch(() => false as const),
-    readListingEdits(booking),
+    readListingEdits(booking).catch(() => null),
   ]);
   const slug = website?.data?.booking_id === bookingId ? website.data.slug : null;
   const gallery = photos ? photos.gallery : null;
-  const assets = realtorMedia(media.data ?? [], booking, gallery?.downloads ?? [], slug, edits);
+  // Never fall back to an unedited provider gallery on an approval lookup
+  // failure. Independent website and delivered package links stay available.
+  const assets = realtorMedia(edits ? media.data ?? [] : [], booking, gallery?.downloads ?? [], slug, edits ?? []);
   const items = (gallery?.items ?? []).map((item) =>
     operator && !download ? { ...item, url: item.url + "&preview=1" } : item,
   );
   return (
     <>
-      {(media.error || website?.error || photos === false) && (
+      {(media.error || website?.error || photos === false || !edits) && (
         <p role="alert" className="mb-4 rounded-xl border border-amber-200 p-4 text-sm">
           Some files couldn’t be loaded. Refresh the listing to try again.
         </p>
