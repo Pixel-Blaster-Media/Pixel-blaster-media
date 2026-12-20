@@ -1,3 +1,4 @@
+import { config as lightroomConfig, allowed as canSync } from "@/lib/integrations/lightroom/oauth";
 import { fotelloMode } from "@/lib/integrations/fotello/access";
 import RealtorAccess from "./RealtorAccess";
 import { currentListingRow, listingMedia } from "@/lib/booking/listing-media";
@@ -186,6 +187,7 @@ export default async function BookingDetailPage({
   const activeTabId = parseWorkspaceTab(query.tab);
   const followUpWarning = followUpWarningMessage(query.follow_up);
   const admin = await requireAdmin();
+  const lr = lightroomConfig();
   const supabase = await getServerSupabase();
   const providerFlags = activeTabId === "media"
     ? Promise.all([
@@ -457,6 +459,7 @@ export default async function BookingDetailPage({
             key={activeTabId}
             tab={activeTabId}
             fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}
+            lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
             listing={listing}
             photoDownloads={booking.realtor_media_access === "download"}
             linked={linked}

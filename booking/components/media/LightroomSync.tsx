@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cloud, Flag, RefreshCw } from "lucide-react";
+import { StudioReview, StudioSources, type LightroomPhoto } from "./StudioLightroom";
 
 type View = {
   connected: boolean;
+  gallery?: string[];
   automatic?: boolean;
   name?: string;
   batch?: string;
@@ -26,11 +28,12 @@ type View = {
 };
 type Props = {
   bookingId: string;
-  selected: string[];
-  busy: boolean;
-  review: (versions: string[]) => Promise<void>;
+  selected?: string[];
+  busy?: boolean;
+  studioPhotos?: LightroomPhoto[];
+  review?: (versions: string[]) => Promise<void>;
 };
-export default function LightroomSync({ bookingId, selected, busy, review }: Props) {
+export default function LightroomSync({ bookingId, selected = [], busy = false, review, studioPhotos }: Props) {
   const [view, setView] = useState<View>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -167,10 +170,10 @@ export default function LightroomSync({ bookingId, selected, busy, review }: Pro
             <Flag size={16} aria-hidden className="mt-0.5 shrink-0" />
             {job.paused
               ? "Transfers are paused. Your existing photos stay in place."
-              : "Flag your finished photos as Picks in Lightroom. They come back here automatically for private review."}
+              : "Open Recently Added in Lightroom and flag your finished photos as Picks. They come back here automatically for private review."}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {ready && !job.issue && (
+            {ready && !job.issue && review && (
               <button
                 type="button"
                 className="studio-primary"
@@ -204,11 +207,16 @@ export default function LightroomSync({ bookingId, selected, busy, review }: Pro
               {job.paused ? "Resume sync" : "Pause sync"}
             </button>
           </div>
+          {studioPhotos && ready && !job.issue && <StudioReview bookingId={bookingId} versions={job.versions} />}
           <p className="text-xs text-realtor-muted">
             {job.checked ? "Last checked " + new Date(job.checked).toLocaleString() : "First check pending"} ·{" "}
             {job.source}
           </p>
         </>
+      ) : studioPhotos ? (
+        <StudioSources bookingId={bookingId} busy={disabled} fotello={count} batch={view.batch}
+          photos={(view.gallery ?? []).flatMap(id => studioPhotos.find(p => p.id === id) ?? [])}
+          send={fields => request("start", fields)} />
       ) : (
         <>
           <p className="leading-6">

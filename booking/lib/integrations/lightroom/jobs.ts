@@ -9,6 +9,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { createProductionFinalsRuntime } from "@/lib/media/finals/production";
 import { account, accountScope, client } from "./account";
+import { galleryFor, galleryPhoto, privateStore } from "./studio";
 import { check, digest, reasons, SyncError, type Issue } from "./client";
 import { authorizedVersions, originalFromBooking, originalFromFotello, returnForReview } from "./media";
 import { allowed, config, type Config } from "./oauth";
@@ -43,11 +44,17 @@ async function context(c: Config, bookingId: string) {
       .eq("id", b.property_id)
       .is("archived_at", null)
       .maybeSingle(),
-    createProductionFinalsRuntime(identity),
+    c.studio ? null : createProductionFinalsRuntime(identity),
   ]);
   check(!addr.error && addr.data, "changed");
-  check(runtime, "storage");
-  const versions = await authorizedVersions(runtime, identity);
+  check(c.studio || runtime, "storage");
+  if (c.studio) {
+    const owner = await db.from("properties").select("id").match({
+      id: b.property_id, owner_id: b.owner_id, organization_id: c.org,
+    }).is("archived_at", null).maybeSingle();
+    check(!owner.error && owner.data, "changed");
+  }
+  const versions = runtime ? await authorizedVersions(runtime, identity) : [];
   const address = [addr.data.street_address, b.unit_number ? "Unit " + b.unit_number : "", addr.data.city]
     .filter(Boolean)
     .join(", ");
@@ -104,6 +111,7 @@ export async function status(c: Config, bookingId: string) {
     return {
       connected: true,
       automatic: acct.auto_fotello,
+      ...(c.studio && { gallery: (await galleryFor(ctx.identity)).map((p) => p.id) }),
       name: ctx.address,
       fotello: count,
       batch: source && count ? fingerprint(source) : null,
@@ -116,8 +124,10 @@ export async function status(c: Config, bookingId: string) {
       job.owner_id === ctx.identity.ownerId,
     "changed",
   );
-  const view = summary(job.state as unknown as Plan);
-  if (!view.versions.every((id) => ctx.versions.includes(id))) view.versions = [];
+  const state = job.state as unknown as Plan;
+  check(!!state.studio === !!c.studio, "changed");
+  const view = summary(state);
+  if (!c.studio && !view.versions.every((id) => ctx.versions.includes(id))) view.versions = [];
   return {
     connected: true,
     job: {
@@ -129,6 +139,35 @@ export async function status(c: Config, bookingId: string) {
       issue: job.issue ? (reasons[job.issue as Issue] ?? reasons.provider) : null,
     },
   };
+}
+
+// Issued only after the same operator, tenant, booking and property checks as a sync.
+export async function signUpload(c: Config, bookingId: string) {
+  check(c.studio && await account(c) && !(await jobFor(c, bookingId)), "changed");
+  const ctx = await context(c, bookingId);
+  return (await privateStore(ctx.identity)).upload();
+}
+
+export async function reviewPick(c: Config, bookingId: string, version: string) {
+  check(c.studio && localId(version), "changed");
+  const ctx = await context(c, bookingId);
+  const canRead = async () => {
+    const [acct, row] = await Promise.all([account(c), jobFor(c, bookingId)]);
+    check(row && acct && row.account_id === acct.account_id && row.catalog_id === acct.catalog_id &&
+      row.property_id === ctx.scopeRow.property_id && row.owner_id === ctx.identity.ownerId, "changed");
+    const state = row.state as unknown as Plan;
+    check(state.studio && summary(state).versions.includes(version), "changed");
+    if (state.studio === "iguide") {
+      const visible = new Set((await galleryFor(ctx.identity)).map((p) => p.id));
+      check(state.items.every((item) => visible.has(item.source)), "changed");
+    }
+  };
+  await canRead();
+  const bytes = await (await privateStore(ctx.identity)).pick(version);
+  const fresh = await context(c, bookingId);
+  check(fresh.identity.ownerId === ctx.identity.ownerId && fresh.scopeRow.property_id === ctx.scopeRow.property_id, "changed");
+  await canRead();
+  return bytes;
 }
 
 // No retrospective scan. Consume only the post-commit receipt of the current batch.
@@ -159,6 +198,16 @@ export async function start(c: Config, bookingId: string, body: Record<string, u
       "fotello",
     );
     source = from;
+  } else if (c.studio) {
+    check(Array.isArray(body.versions) && body.versions.length > 0 && body.versions.length <= 100, "changed");
+    if (body.source === "iguide") {
+      const visible = new Set((await galleryFor(ctx.identity)).map((p) => p.id));
+      check(body.versions.every((id) => visible.has(id)), "changed");
+      source = { kind: "iguide", versions: body.versions };
+    } else {
+      check(body.source === "uploads" && body.versions.every(localId), "changed");
+      source = { kind: "booking", versions: body.versions };
+    }
   } else {
     check(
       body.source === "booking" &&
@@ -169,6 +218,10 @@ export async function start(c: Config, bookingId: string, body: Record<string, u
     source = { kind: "booking", versions: body.versions };
   }
   const state = plan(ctx.address, source);
+  if (c.studio) {
+    await privateStore(ctx.identity);
+    state.studio = source.kind === "booking" ? "uploads" : source.kind;
+  }
   check(ctx.versions.length + state.items.length <= 100, "storage");
   const saved = await table().insert({
     ...ctx.scopeRow,
@@ -218,12 +271,17 @@ async function run(c: Config, row: Job, deadline: number) {
   try {
     const ctx = await context(c, row.booking_id);
     check(ctx.scopeRow.property_id === row.property_id && ctx.identity.ownerId === row.owner_id, "changed");
+    check(!!job.studio === !!c.studio, "changed");
     const source: Source | null = job.listing
       ? await ctx.fotello()
-      : { kind: "booking", versions: ctx.versions };
+      : job.studio === "iguide"
+        ? { kind: "iguide", versions: (await galleryFor(ctx.identity)).map((p) => p.id) }
+        : { kind: "booking", versions: job.studio === "uploads" ? job.items.map((i) => i.source) : ctx.versions };
     check(source, "changed");
     verifySource(job, source);
     const linked = await client(c, row);
+    let store: Awaited<ReturnType<typeof privateStore>> | undefined;
+    const workingCopies = async () => (store ??= await privateStore(ctx.identity));
     const key =
       job.listing && job.items.some((i) => i.phase === "new" || i.phase === "asset")
         ? await getCredentialStrict("fotello", "api_key", "FOTELLO_API_KEY", c.org)
@@ -259,13 +317,20 @@ async function run(c: Config, row: Job, deadline: number) {
       },
       async original(item) {
         await checkActive();
-        if (!job.listing) return originalFromBooking(ctx.runtime, ctx.identity, item.source);
+        if (job.studio === "uploads") return (await workingCopies()).original(item.source);
+        if (job.studio === "iguide") return galleryPhoto(ctx.identity, item.source);
+        if (!job.listing) {
+          check(ctx.runtime, "storage");
+          return originalFromBooking(ctx.runtime, ctx.identity, item.source);
+        }
         check(key, "fotello");
         return originalFromFotello(fotelloV1(key), job.listing, item);
       },
-      async accept(bytes) {
+      async accept(bytes, item) {
         await checkActive();
         try {
+          if (job.studio) return await (await workingCopies()).accept(bytes, item);
+          check(ctx.runtime, "storage");
           return await returnForReview(ctx.runtime, ctx.identity, bytes);
         } catch (error) {
           throw error instanceof SyncError ? error : new SyncError("storage");

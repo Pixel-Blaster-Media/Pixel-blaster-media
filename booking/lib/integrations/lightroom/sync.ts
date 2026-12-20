@@ -3,7 +3,9 @@ import { adobeId, check, digest, type AlbumEntry, type Lightroom } from "./clien
 import { validId, type Shot } from "../fotello/editor.ts";
 
 export type Source =
-  { kind: "fotello"; listing: string; shots: Shot[] } | { kind: "booking"; versions: string[] };
+  { kind: "fotello"; listing: string; shots: Shot[] } |
+  { kind: "booking"; versions: string[] } |
+  { kind: "iguide"; versions: string[] };
 export type Item = {
   id: string;
   source: string; // Authorized booking version or Fotello variant, never a URL.
@@ -14,6 +16,7 @@ export type Item = {
   result?: { stamp: string; version: string };
 };
 export type Plan = {
+  studio?: "iguide" | "uploads" | "fotello";
   album: string;
   created: string;
   name: string;
@@ -43,7 +46,7 @@ export function plan(name: string, source: Source): Plan {
         return { source: shot.variantId, edit: shot.editId };
       })
     : source.versions.map((version) => {
-        check(localId(version), "changed");
+        check(source.kind === "iguide" ? typeof version === "string" && /^[a-f0-9]{32}$/.test(version) : localId(version), "changed");
         return { source: version };
       });
   check(
@@ -90,7 +93,7 @@ export function summary(job: Plan) {
     new Set(versions).size === versions.length;
   return {
     name: job.name,
-    source: job.listing ? "Fotello" : "Booking",
+    source: job.listing ? "Fotello" : job.studio === "iguide" ? "iGUIDE" : job.studio === "uploads" ? "Uploaded JPEGs" : "Booking",
     linked,
     total: job.items.length,
     picked: job.picked.length,
@@ -102,7 +105,7 @@ export function summary(job: Plan) {
 export type Transport = {
   adobe: Lightroom;
   original(item: Item): Promise<Buffer | null>;
-  accept(data: Buffer): Promise<string>;
+  accept(data: Buffer, item: Item): Promise<string>;
   checkpoint(): Promise<void>;
   canRun(): boolean;
 };
@@ -214,7 +217,7 @@ export async function sync(job: Plan, io: Transport) {
     }
     await checkpoint();
     if (!canRun()) return;
-    const version = await io.accept(bytes);
+    const version = await io.accept(bytes, item);
     check(
       localId(version) && !items.some((other) => other !== item && other.result?.version === version),
       "storage",
