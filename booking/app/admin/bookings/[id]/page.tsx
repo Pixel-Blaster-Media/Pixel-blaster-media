@@ -1,3 +1,4 @@
+import { readListingEdits } from "@/lib/booking/listing-edits";
 import { config as lightroomConfig, allowed as canSync } from "@/lib/integrations/lightroom/oauth";
 import { fotelloMode } from "@/lib/integrations/fotello/access";
 import RealtorAccess from "./RealtorAccess";
@@ -289,6 +290,10 @@ export default async function BookingDetailPage({
   const readyDeliverables = visibleDeliverables.filter((d) => d.ready_at);
   const iguidePhotoDownloads = findIGuidePhotoDownloads(readyDeliverables);
   const listing = listingMedia(readyDeliverables, booking);
+  const edits = activeTabId === "media" && property && profile
+    ? await readListingEdits({ id: booking.id, property_id: property.id, owner_id: profile.id,
+      organization_id: admin.organizationId, status: booking.status })
+    : [];
   const linked = Boolean(booking.iguide_portal_id || booking.iguide_id);
   const packageType =
     iguideJob?.iguide_id === booking.iguide_portal_id ? iguideJob?.package_type : null;
@@ -460,6 +465,7 @@ export default async function BookingDetailPage({
             tab={activeTabId}
             fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}
             lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
+            edits={edits}
             listing={listing}
             photoDownloads={booking.realtor_media_access === "download"}
             linked={linked}

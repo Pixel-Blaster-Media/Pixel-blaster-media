@@ -2,7 +2,8 @@ import "server-only";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { readDeliveryRows, type Viewer } from "@/lib/booking/delivery-reader";
 import { readyMedia, type DeliveryBooking } from "@/lib/booking/realtor-media";
-import { keyedPhotos } from "@/lib/booking/iguide-photo-keys";
+import { readListingEdits } from "@/lib/booking/listing-edits";
+import { listingPhotos } from "@/lib/booking/iguide-photo-keys";
 import { listingMedia } from "@/lib/booking/listing-media";
 import { currentPhotos, layoutFor } from "./review";
 import { scopeOf } from "./activity";
@@ -12,7 +13,8 @@ export async function galleryIds(b: DeliveryBooking, viewer: Viewer, gallery: st
     const rows = await readDeliveryRows(b);
     if (rows.error) throw Error("Photos unavailable");
     const media = listingMedia(readyMedia(rows.data ?? [], b), b);
-    return media.previewOnly ? [] : keyedPhotos(media.photos).map((p) => p.id);
+    const current = listingPhotos(b.id, media, await readListingEdits(b));
+    return current.previewOnly ? [] : current.photos.map((p) => p.id);
   }
   const current = await currentPhotos(b, viewer.userId, viewer.role === "admin");
   return current?.releaseId === gallery ? current.ids : [];

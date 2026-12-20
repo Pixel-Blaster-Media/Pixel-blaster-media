@@ -2,7 +2,8 @@ import {recordActivity} from "@/lib/listing-workflow/activity";
 import { getCurrentUserResult } from "@/lib/auth/current-user";
 import { deliveryBooking, readDeliveryRows } from "@/lib/booking/delivery-reader";
 import { readyMedia } from "@/lib/booking/realtor-media";
-import { keyedPhotos } from "@/lib/booking/iguide-photo-keys";
+import { readListingEdits } from "@/lib/booking/listing-edits";
+import { listingPhotos } from "@/lib/booking/iguide-photo-keys";
 import { listingMedia } from "@/lib/booking/listing-media";
 import { boundedFinalsJson, finalsJson } from "@/lib/media/finals/http";
 import { UUID } from "@/lib/media/finals/manifest";
@@ -70,7 +71,8 @@ async function handle(req: Request, { params }: { params: Promise<{ bookingId: s
     if (gallery === "iguide") {
       const { data, error } = await readDeliveryRows(booking);
       if (error || !data) throw Error();
-      ids = keyedPhotos(listingMedia(readyMedia(data, booking), booking).photos).map((photo) => photo.id);
+      const media = listingMedia(readyMedia(data, booking), booking);
+      ids = listingPhotos(booking.id, media, await readListingEdits(booking)).photos.map(p => p.id);
     } else {
       const release = await resolveDeliveryGallery(booking.property_id, booking.id);
       if (

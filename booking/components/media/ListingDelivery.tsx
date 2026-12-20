@@ -1,3 +1,4 @@
+import { readListingEdits } from "@/lib/booking/listing-edits";
 import { Suspense } from "react";
 import { fetchIGuideRESO } from "@/lib/integrations/iguide/client";
 import { notFound } from "next/navigation";
@@ -77,7 +78,7 @@ export default async function ListingDelivery({
   };
   const download = booking.realtor_media_access === "download";
   const db = await getServerSupabase();
-  const [media, website, photos] = await Promise.all([
+  const [media, website, photos, edits] = await Promise.all([
     readDeliveryRows(booking),
     download
       ? db
@@ -89,10 +90,11 @@ export default async function ListingDelivery({
           .maybeSingle<{ slug: string; booking_id: string | null }>()
       : null,
     privatePhotos(identity, download).catch(() => false as const),
+    readListingEdits(booking),
   ]);
   const slug = website?.data?.booking_id === bookingId ? website.data.slug : null;
   const gallery = photos ? photos.gallery : null;
-  const assets = realtorMedia(media.data ?? [], booking, gallery?.downloads ?? [], slug);
+  const assets = realtorMedia(media.data ?? [], booking, gallery?.downloads ?? [], slug, edits);
   const items = (gallery?.items ?? []).map((item) =>
     operator && !download ? { ...item, url: item.url + "&preview=1" } : item,
   );

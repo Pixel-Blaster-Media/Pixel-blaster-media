@@ -1079,7 +1079,7 @@ export default async function IntegrationsPage({
                 <ol className="list-decimal space-y-2 pl-5 text-sm leading-6">
                   <li>{lr?.studio ? "Choose iGUIDE photos, upload JPEGs or sync a Fotello order." : "Send Fotello shots or uploaded photos to a private Lightroom album."}</li>
                   <li>Open Recently Added on your iPad and flag your keepers as Picks.</li>
-                  <li>{lr?.studio ? "Review and download your edits in Photos. Your realtor’s gallery stays unchanged." : "Review the returned JPEGs in the booking before you approve delivery."}</li>
+                  <li>{lr?.studio ? "Review Picks in Photos. Only edits you choose are added to the shared listing." : "Review the returned JPEGs in the booking before you approve delivery."}</li>
                 </ol>
                 </>}
                 <div className="flex flex-wrap gap-2">

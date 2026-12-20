@@ -19,6 +19,8 @@ type View = {
     picked: number;
     returned: number;
     versions: string[];
+    matched?: boolean;
+    listing?: { version: string; current?: string; replace: boolean; preview: string }[];
     paused: boolean;
     revision: string;
     checked: string | null;
@@ -31,9 +33,10 @@ type Props = {
   selected?: string[];
   busy?: boolean;
   studioPhotos?: LightroomPhoto[];
+  onListingChange?: () => void;
   review?: (versions: string[]) => Promise<void>;
 };
-export default function LightroomSync({ bookingId, selected = [], busy = false, review, studioPhotos }: Props) {
+export default function LightroomSync({ bookingId, selected = [], busy = false, review, studioPhotos, onListingChange }: Props) {
   const [view, setView] = useState<View>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -207,7 +210,12 @@ export default function LightroomSync({ bookingId, selected = [], busy = false, 
               {job.paused ? "Resume sync" : "Pause sync"}
             </button>
           </div>
-          {studioPhotos && ready && !job.issue && <StudioReview bookingId={bookingId} versions={job.versions} />}
+          {studioPhotos && onListingChange && ((ready && !job.issue) || !!job.listing?.length) && (
+            <StudioReview bookingId={bookingId} onListingChange={onListingChange} versions={job.issue ? [] : job.versions}
+              matched={!!job.matched} listing={job.listing ?? []} busy={disabled || job.working}
+              change={async (version, action) =>
+                !!(await request("listing", { version, action, revision: job.revision }))?.job} />
+          )}
           <p className="text-xs text-realtor-muted">
             {job.checked ? "Last checked " + new Date(job.checked).toLocaleString() : "First check pending"} ·{" "}
             {job.source}
