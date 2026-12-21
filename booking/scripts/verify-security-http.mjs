@@ -135,6 +135,29 @@ async function productionProxyHeaders(method, path, timestamp = Math.floor(Date.
 }
 
 async function runAssertions() {
+  const bounced = await request("GET",
+    "/api/integrations/quickbooks/callback?code=unit-code&realmId=133776&state=unit-state&next=https://example.invalid/",
+    CANONICAL_HOST);
+  expectStatus("quickbooks_no_consent_replay", bounced, 302);
+  const login = new URL(bounced.headers.location);
+  assert.equal(login.origin, new URL(CANONICAL_URL).origin);
+  assert.equal(login.pathname, "/auth/sign-in");
+  assert.equal(login.searchParams.get("next"), "/admin/settings/integrations");
+  assert.doesNotMatch(bounced.headers.location, /unit-code|133776|unit-state|realmId|https.*https/);
+  assert.equal(bounced.body, "");
+  const invoice = await request("GET",
+    "/api/admin/quickbooks/invoice/31000000-0000-4000-8000-000000000003", CANONICAL_HOST);
+  expectStatus("quickbooks_staff_invoice_unauthorized", invoice, 401);
+  assert.equal(invoice.headers.location, undefined);
+  for (const res of [bounced, invoice]) {
+    assert.equal(res.headers["referrer-policy"], "no-referrer");
+    assert.match(res.headers["cache-control"], /no-store/);
+  }
+  const disconnected = await request("GET", "/auth/quickbooks-disconnected.html", CANONICAL_HOST);
+  expectStatus("quickbooks_disconnect_page", disconnected, 200);
+  assert.equal(disconnected.headers["referrer-policy"], "no-referrer");
+  assert.match(disconnected.body, /QuickBooks disconnected/);
+
   let response = await request("GET", "/book?step=1", DIRECT_HOST);
   expectStatus("alias_get_redirect", response, 307);
   assert.equal(response.headers.location, `${CANONICAL_URL}/book?step=1`);

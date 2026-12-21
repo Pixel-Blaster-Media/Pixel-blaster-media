@@ -52,6 +52,16 @@ const nextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      // Next can preserve a configured header over a route-handler header.
+      // Never forward a consent code or staff invoice URL as a referrer.
+      ...[
+        "/api/integrations/quickbooks/callback",
+        "/api/admin/quickbooks/invoice/:bookingId",
+        "/auth/quickbooks-disconnected.html",
+      ].map((source) => ({
+        source,
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      })),
       {
         source: "/sw.js",
         headers: [
