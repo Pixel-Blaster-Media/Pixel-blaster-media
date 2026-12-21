@@ -121,8 +121,23 @@ Intuit may require additional company information and production review.
 The connection in another product, including a bookkeeping assistant, does
 not authorize Booking.
 
-Register the exact callback for the matching environment. Production uses
-`https://pixelblastermedia.com/api/integrations/quickbooks/callback`.
+Booking uses its own sign-in. Set these production values in Intuit Developer.
+
+| Intuit field | Value |
+| --- | --- |
+| Host domain | `pixelblastermedia.com` |
+| Launch URL | `https://pixelblastermedia.com/auth/sign-in` |
+| Connect or reconnect URL | `https://pixelblastermedia.com/admin/settings/integrations` |
+| Disconnect URL | `https://pixelblastermedia.com/auth/quickbooks-disconnected.html` |
+| OAuth redirect URI | `https://pixelblastermedia.com/api/integrations/quickbooks/callback` |
+
+The disconnect page explains how to remove the saved connection after
+revoking access in Intuit. Opening the page never modifies an account.
+Only an authenticated studio administrator can disconnect in Booking.
+Use the operator's approved public privacy policy and licence agreement.
+Intuit must approve the production assessment before issuing live keys.
+[Review Intuit's production checklist](https://developer.intuit.com/app/developer/qbo/docs/go-live/publish-app).
+
 Use separate development keys, an isolated database and a Canadian sandbox
 for testing. Never point a sandbox at the live database. A company’s invoice
 history binds the studio to that environment and company.

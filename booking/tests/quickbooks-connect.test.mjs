@@ -221,3 +221,16 @@ test("accepted consent validates company and resets existing invoice permissions
   assert.equal(row.invoice_mode,"paused");
   for (const key of ["default_item_id","taxable_code","untaxed_code","tax_percent","refresh_until"]) assert.equal(row[key],null);
 });
+
+test("the Intuit disconnect landing page is public guidance with no account actions", () => {
+  const html = fs.readFileSync(new URL("../public/auth/quickbooks-disconnected.html", import.meta.url), "utf8");
+  assert.match(html, /<h1>QuickBooks disconnected<\/h1>/);
+  assert.match(html, /existing invoices stay in QuickBooks/);
+  assert.match(html, /Connect QuickBooks/);
+  assert.match(html, /Invoicing stays paused/);
+  assert.match(html, /name="referrer" content="no-referrer"/);
+  assert.match(html, /default-src 'none'/);
+  assert.doesNotMatch(html, /<(script|form|input|iframe|object|embed)\b|\son\w+=|http-equiv="refresh"/i);
+  assert.deepEqual([...html.matchAll(/\b(?:href|src|action)="([^"]*)"/gi)].map(([, url]) => url),
+    ["/admin/settings/integrations#quickbooks"]);
+});
