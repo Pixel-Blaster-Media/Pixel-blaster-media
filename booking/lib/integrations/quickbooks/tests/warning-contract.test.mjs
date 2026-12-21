@@ -56,6 +56,8 @@ for (const outcome of [
       r: { ...approval, photoApproval: true },
       options: { extras: "", when: "", confirmed: true, hold: false },
       job: null,
+      // submit() takes this lock before entering the transition callback.
+      submitting: { current: true },
       top: { current: null },
       report: (notice) => {
         context.message = notice.text;
@@ -76,6 +78,7 @@ for (const outcome of [
     if (!outcome.ok) assert.ok(result.message.includes(outcome.error));
     vm.runInNewContext(compile("globalThis.run=" + callback.getText(ui)), context);
     await context.run();
+    assert.equal(context.submitting.current, false, "delivery controls stayed locked");
     assert.ok(context.message?.includes(billingWarning), "UI warning missing");
     assert.equal(context.error, !outcome.ok);
     if (!outcome.ok) {
