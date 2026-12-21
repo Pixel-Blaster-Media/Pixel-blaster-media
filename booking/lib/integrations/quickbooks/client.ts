@@ -1,20 +1,17 @@
 import "server-only";
 
-import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
+import { randomUUID } from "node:crypto";
+import { getQuickBooksConnectConfiguration } from "./connect-config";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
-import {
-  apiBaseUrl,
-  refreshAccessToken,
-  type QBOEnvironment,
-} from "./oauth";
+import { apiBaseUrl, refreshAccessToken, type QBOEnvironment } from "./oauth";
 
 /**
  * Authenticated QuickBooks Online REST client.
  *
  * Usage:
- *   const qb = await getQBClient();     // throws if not connected
+ *   const qb = await getQBClient({ organizationId });     // throws if not connected
  *   const customer = await qb.query(...);
  *
  * Auto-refreshes the access token when it's within 60s of expiry, and
@@ -23,11 +20,10 @@ import {
  * each time, and the old one stops working after a grace window.
  */
 
-type ConnectionRow =
-  Database["public"]["Tables"]["quickbooks_connection"]["Row"];
+type ConnectionRow = Database["public"]["Tables"]["quickbooks_connection"]["Row"];
 
-import { createQBOTransport, QBOError } from './transport';
-export { QBOError } from './transport';
+import { createQBOTransport, QBOError } from "./transport";
+export { QBOError } from "./transport";
 
 export interface QBOClient {
   environment: QBOEnvironment;
@@ -46,11 +42,8 @@ export interface QBOClient {
 }
 
 export interface QBConnectionScope {
-  organizationId?: string;
-}
-
-function qbOrganizationId(scope?: QBConnectionScope): string {
-  return scope?.organizationId ?? DEFAULT_ORGANIZATION_ID;
+  organizationId: string;
+  settingsVersion?: string;
 }
 
 /**
@@ -58,32 +51,31 @@ function qbOrganizationId(scope?: QBConnectionScope): string {
  * return a client. Throws if no connection exists — caller should
  * surface that as "connect QuickBooks first" in the UI.
  */
-export async function getQBClient(
-  scope?: QBConnectionScope,
-): Promise<QBOClient> {
+export async function getQBClient(scope: QBConnectionScope): Promise<QBOClient> {
   const supabase = getServiceSupabase();
-  const orgId = qbOrganizationId(scope);
+  const orgId = scope.organizationId;
   const { data: conn, error } = await supabase
     .from("quickbooks_connection")
     .select("*")
     .eq("organization_id", orgId)
     .maybeSingle<ConnectionRow>();
 
-  if (error) throw new Error(`QBO connection lookup failed: ${error.message}`);
+  if (error) throw new Error("Unable to read QuickBooks connection.");
   if (!conn) throw new QBOError("QuickBooks is not connected.", 401, "");
 
-  const clientId = process.env.QUICKBOOKS_CLIENT_ID;
-  const clientSecret = process.env.QUICKBOOKS_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error(
-      "QUICKBOOKS_CLIENT_ID / QUICKBOOKS_CLIENT_SECRET not configured.",
-    );
+  const config = getQuickBooksConnectConfiguration(process.env, orgId);
+  if (
+    !config.ok ||
+    config.environment !== conn.environment ||
+    !/^[0-9]{1,64}$/.test(conn.realm_id) ||
+    (scope.settingsVersion && scope.settingsVersion !== conn.settings_version)
+  ) {
+    throw new QBOError("Check the company and environment in QuickBooks settings.", 409);
   }
-
-  const accessToken = await ensureFreshToken(conn, clientId, clientSecret);
+  const accessToken = await ensureFreshToken(conn, config.clientId, config.clientSecret);
   const base = apiBaseUrl(conn.environment);
 
-  const request = createQBOTransport({base, realmId:conn.realm_id, accessToken});
+  const request = createQBOTransport({ base, realmId: conn.realm_id, accessToken });
 
   return {
     environment: conn.environment,
@@ -99,40 +91,46 @@ export async function getQBClient(
  * Check the stored access token; if it's missing or within 60s of
  * expiry, refresh via the refresh_token and persist both new tokens.
  */
-async function ensureFreshToken(
-  conn: ConnectionRow,
-  clientId: string,
-  clientSecret: string,
-): Promise<string> {
+async function ensureFreshToken(conn: ConnectionRow, clientId: string, clientSecret: string): Promise<string> {
   const now = Date.now();
-  const expiresAt = conn.access_token_expires_at
-    ? new Date(conn.access_token_expires_at).getTime()
-    : 0;
+  const expiresAt = conn.access_token_expires_at ? new Date(conn.access_token_expires_at).getTime() : 0;
 
   if (conn.access_token && expiresAt - now > 60_000) {
     return conn.access_token;
   }
 
-  const tokens = await refreshAccessToken({
-    refreshToken: conn.refresh_token,
-    clientId,
-    clientSecret,
-  });
-
-  const newExpiry = new Date(now + tokens.expires_in * 1000).toISOString();
+  // Compare-and-swap on a non-secret version. An overlapping request must not
+  // rotate the same refresh token or overwrite a newer OAuth connection.
   const supabase = getServiceSupabase();
-  const { error } = await supabase
+  const claim = randomUUID();
+  const { data: lease, error } = await supabase
+    .from("quickbooks_connection")
+    .update({ token_version: claim, refresh_until: new Date(now + 30_000).toISOString() })
+    .eq("organization_id", conn.organization_id)
+    .eq("settings_version", conn.settings_version)
+    .eq("token_version", conn.token_version)
+    .or("refresh_until.is.null,refresh_until.lt." + new Date(now).toISOString())
+    .select("id")
+    .maybeSingle();
+  if (error || !lease) throw new QBOError("QuickBooks is reconnecting. Try again shortly.", 409);
+
+  const tokens = await refreshAccessToken({ refreshToken: conn.refresh_token, clientId, clientSecret });
+  const { data: saved, error: saveError } = await supabase
     .from("quickbooks_connection")
     .update({
       access_token: tokens.access_token,
-      access_token_expires_at: newExpiry,
+      access_token_expires_at: new Date(now + tokens.expires_in * 1000).toISOString(),
       refresh_token: tokens.refresh_token,
+      token_version: randomUUID(),
+      refresh_until: null,
     })
-    .eq("id", conn.id);
-
-  if (error) {
-    console.error("[qbo] failed to persist refreshed token", error);
-  }
-
+    .eq("organization_id", conn.organization_id)
+    .eq("token_version", claim)
+    .eq("realm_id", conn.realm_id)
+    .eq("environment", conn.environment)
+    .select("id")
+    .maybeSingle();
+  if (saveError || !saved)
+    throw new QBOError("QuickBooks session could not be saved. Reconnect in Settings.", 409);
   return tokens.access_token;
 }

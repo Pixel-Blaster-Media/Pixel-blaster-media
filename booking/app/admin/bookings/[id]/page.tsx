@@ -258,6 +258,10 @@ export default async function BookingDetailPage({
       loadLifecycleNotices(booking.id),
     ]);
 
+  const invoiceCheck = booking.quickbooks_invoice_id && activeTabId === "details"
+    ? await import("@/lib/integrations/quickbooks/sync")
+        .then(m => m.invoiceCheckInfo(admin.organizationId,booking.id)).catch(() => null)
+    : null;
   const property = booking.properties;
   const profile = booking.profiles;
   const selectedCatalogItemIds = selectedCatalogIdsForBooking(
@@ -608,6 +612,7 @@ export default async function BookingDetailPage({
               selectedCatalogItemIds={selectedCatalogItemIds}
               invoice={
                 <InvoiceSection
+                  key={[booking.id, booking.quickbooks_invoice_id, booking.quickbooks_invoice_status, invoiceCheck?.checked_at].join(":")}
                   bookingId={booking.id}
                   initial={{
                     id: booking.quickbooks_invoice_id,
@@ -615,7 +620,9 @@ export default async function BookingDetailPage({
                     url: booking.quickbooks_invoice_url,
                     status: booking.quickbooks_invoice_status,
                     totalCents: booking.quickbooks_invoice_total_cents,
-                    syncedAt: booking.quickbooks_invoice_synced_at,
+                    syncedAt: invoiceCheck?.checked_at ?? booking.quickbooks_invoice_synced_at,
+                    balanceCents: invoiceCheck?.balance_cents ?? null,
+                    checkFailed: invoiceCheck?.check_failed ?? false,
                   }}
                 />
               }

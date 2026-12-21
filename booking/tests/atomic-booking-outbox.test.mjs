@@ -237,7 +237,7 @@ test("inline and scheduled integration attempts share the durable dispatcher", (
   );
   assert.match(
     quickBooksInvoiceSource,
-    /\.select\("quantity, unit_price_cents, item_name"\)/,
+    /\.select\("quantity, unit_price_cents, item_name, catalog_item_id, invoice_taxable"\)/,
   );
   assert.match(quickBooksInvoiceSource, /description: line\.item_name/);
   assert.doesNotMatch(quickBooksInvoiceSource, /catalog_items\(name\)/);

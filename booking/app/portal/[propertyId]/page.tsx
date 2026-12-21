@@ -1,3 +1,4 @@
+import { canShowInvoice } from "@/lib/integrations/quickbooks/portal";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/require-user";
@@ -16,10 +17,7 @@ type Shoot = {
   status: BookingStatus;
   scheduled_at: string | null;
   created_at: string;
-  quickbooks_invoice_number: string | null;
-  quickbooks_invoice_url: string | null;
-  quickbooks_invoice_status: string | null;
-  quickbooks_invoice_total_cents: number | null;
+  quickbooks_invoice_id: string | null;
 };
 function date(shoot: Shoot) {
   return new Intl.DateTimeFormat("en-CA", {
@@ -45,7 +43,7 @@ export default async function PropertyDetailPage({
   const { data, error, status } = await db
     .from("properties")
     .select(
-      "id,street_address,bookings(id,status,scheduled_at,created_at,quickbooks_invoice_number,quickbooks_invoice_url,quickbooks_invoice_status,quickbooks_invoice_total_cents)",
+      "id,street_address,bookings(id,status,scheduled_at,created_at,quickbooks_invoice_id)",
     )
     .eq("organization_id", user.organizationId)
     .eq("owner_id", user.userId)
@@ -64,6 +62,8 @@ export default async function PropertyDetailPage({
   const shoots = data.bookings.filter((b) => b.status !== "cancelled");
   const shoot = query.booking ? shoots.find((b) => b.id === query.booking) : latestPortalBooking(shoots);
   if (query.booking && !shoot) notFound();
+  const showInvoice = shoot?.quickbooks_invoice_id &&
+    await canShowInvoice(user, shoot.id).catch(() => false);
   return (
     <div className="realtor-theme min-w-0 space-y-5">
       {query.booked === "1" && (
@@ -101,20 +101,10 @@ export default async function PropertyDetailPage({
             {shoot.scheduled_at ? date(shoot) : "Date to be confirmed"}
           </span>
         )}
-        {shoot?.quickbooks_invoice_url && (
-          <a
-            href={shoot.quickbooks_invoice_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="font-semibold text-realtor-primary underline"
-          >
-            Invoice {shoot.quickbooks_invoice_number}
-            {shoot.quickbooks_invoice_total_cents != null &&
-              " · " +
-                new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD" }).format(
-                  shoot.quickbooks_invoice_total_cents / 100,
-                )}
-            {shoot.quickbooks_invoice_status && " · " + shoot.quickbooks_invoice_status}
+        {shoot && showInvoice && (
+          <a href={"/portal/invoices/" + shoot.id}
+            className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline">
+            View invoice and balance
           </a>
         )}
         <RebookForm bookingId={shoot?.id} propertyId={data.id} />

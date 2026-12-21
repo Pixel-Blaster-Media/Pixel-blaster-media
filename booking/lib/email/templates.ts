@@ -156,7 +156,7 @@ export function shootConfirmedEmail({
       <div class="actions">
         ${manageLink ? `<a href="${escape(manageLink)}" class="primary">Change or cancel booking</a>` : ""}
         ${secondaryActions.map((action) => `<a href="${escape(action.url)}" class="secondary">${escape(action.label)}</a>`).join("")}
-        ${invoiceLink ? `<a href="${escape(invoiceLink)}" class="secondary">View or pay invoice</a>` : ""}
+        ${invoiceLink ? `<a href="${escape(invoiceLink)}" class="secondary">View invoice and balance</a>` : ""}
       </div>
       <p class="note">Reply to this email if you would like to add something to the package or if any property details change.</p>
     </div></div></body></html>
@@ -557,7 +557,7 @@ export function deliveryReadyEmail({
             ${renderIGuideDeliveryMeasurements(measurements)}
             ${invoiceUrl ? `<tr><td style="padding:0 26px 24px;">
               <h2 style="margin:0 0 6px;color:#152c2d;font-size:16px;line-height:22px;">Billing</h2>
-              <a href="${escape(invoiceUrl)}" style="color:#126e73;font-size:14px;line-height:22px;font-weight:bold;text-decoration:underline;">Pay your invoice →</a>
+              <a href="${escape(invoiceUrl)}" style="color:#126e73;font-size:14px;line-height:22px;font-weight:bold;text-decoration:underline;">View your invoice →</a>
             </td></tr>` : ""}
             <tr><td style="padding:17px 26px;border-top:1px solid #e3edeb;color:#526868;font-size:13px;line-height:20px;">Need a change or have a question? Just reply to this email.</td></tr>
           </table>

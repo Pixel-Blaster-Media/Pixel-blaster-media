@@ -17,7 +17,8 @@ import { googleCalendarRedirectUri } from "@/lib/integrations/google-calendar/re
 import { getCredentialSource } from "@/lib/integrations/credentials";
 import { isPhotoEditingProviderEnabled } from "@/lib/integrations/provider-enablement";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
-import { getQBClient, QBOError } from "@/lib/integrations/quickbooks/client";
+import { canadianCatalog, mappingMatches, type Catalog } from "@/lib/integrations/quickbooks/canada";
+import { getQBClient } from "@/lib/integrations/quickbooks/client";
 import { getQuickBooksConnectConfiguration, quickBooksConnectErrorMessage } from "@/lib/integrations/quickbooks/connect-config";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
@@ -48,17 +49,6 @@ export const dynamic = "force-dynamic";
 type ConnectionRow =
   Database["public"]["Tables"]["quickbooks_connection"]["Row"];
 
-interface QBOItem {
-  Id: string;
-  Name: string;
-  Type: string;
-  Active?: boolean;
-}
-
-interface ItemQueryResponse {
-  QueryResponse: { Item?: QBOItem[] };
-}
-
 export default async function IntegrationsPage({
   searchParams,
 }: {
@@ -84,9 +74,9 @@ export default async function IntegrationsPage({
   const lrAccount = showLightroom ? await lightroomAccount(lr).catch(() => undefined) : undefined;
   const lightroom = lrAccount === undefined ? null : !!lrAccount;
   const supabase = getServiceSupabase();
-  const { data: connection } = await supabase
+  const { data: connection, error: qbReadError } = await supabase
     .from("quickbooks_connection")
-    .select("*")
+    .select("company_name,environment,connected_at,default_item_id,taxable_code,untaxed_code,tax_percent,invoice_mode,settings_version")
     .eq("organization_id", admin.organizationId)
     .maybeSingle<ConnectionRow>();
   const googleConnection = await getGoogleCalendarConnection({
@@ -96,21 +86,12 @@ export default async function IntegrationsPage({
     organizationId: admin.organizationId,
   });
 
-  let items: QBOItem[] | null = null;
-  let itemError: string | null = null;
+  let catalog: Catalog | null = null;
   if (connection) {
     try {
-      const qb = await getQBClient({ organizationId: admin.organizationId });
-      const res = await qb.query<ItemQueryResponse>(
-        "SELECT Id, Name, Type, Active FROM Item WHERE Type = 'Service' MAXRESULTS 100",
-      );
-      items = (res.QueryResponse.Item ?? []).filter((i) => i.Active !== false);
-    } catch (err) {
-      itemError =
-        err instanceof QBOError
-          ? `Could not load items (${err.status}): ${err.message}`
-          : String(err);
-    }
+      const qb = await getQBClient({ organizationId: admin.organizationId, settingsVersion: connection.settings_version });
+      catalog = await canadianCatalog(qb);
+    } catch { /* Keep the disconnect and pause controls available. */ }
   }
 
   const flashError = params.qbo_error;
@@ -206,27 +187,19 @@ export default async function IntegrationsPage({
   const autoenhanceConfigured = autoenhanceApiKeyStatus.source !== "none";
   const autoenhanceReady =
     autoenhanceConfigured && autoenhanceWebhookStatus.source !== "none";
-  const quickBooksConnectConfig = getQuickBooksConnectConfiguration(process.env);
+  const quickBooksConnectConfig = getQuickBooksConnectConfiguration(process.env, admin.organizationId);
+  const cronSecretLength = process.env.CRON_SECRET?.length ?? 0;
+  const quickBooksScheduleConfigured = cronSecretLength >= 32 && cronSecretLength <= 512;
   const quickBooksConfigured = quickBooksConnectConfig.ok;
-  const quickBooksDefaultItemAvailable = Boolean(
-    connection?.default_item_id &&
-      items?.some((item) => item.Id === connection?.default_item_id),
-  );
   const quickBooksReady = Boolean(
-    quickBooksConfigured &&
-      connection &&
-      !itemError &&
-      quickBooksDefaultItemAvailable,
+    quickBooksConfigured && connection && catalog && catalog.company === connection.company_name &&
+    connection.invoice_mode !== "paused" && mappingMatches(catalog, connection),
   );
-  const quickBooksStatus = !connection
-    ? "Not connected"
-    : !quickBooksConfigured
-      ? "Needs credentials"
-      : itemError
-        ? "Needs attention"
-        : !quickBooksDefaultItemAvailable
-          ? "Needs item mapping"
-          : `Ready · ${connection.environment}`;
+  const quickBooksStatus = qbReadError ? "Unavailable" : !connection
+    ? "Not connected" : !quickBooksConfigured ? "Needs credentials"
+    : !catalog ? "Needs attention" : connection.invoice_mode === "paused" ? "Invoicing paused"
+    : !quickBooksReady ? "Review settings"
+    : connection.invoice_mode === "automatic" ? "Automatic" : "Manual approval";
   const openAiConfigured = openAiApiKeyStatus.source !== "none";
   const googleMapsConfigured = googleMapsApiKeyStatus.source !== "none";
   const iguideConfigured =
@@ -295,10 +268,9 @@ export default async function IntegrationsPage({
           {quickBooksConnectErrorMessage(flashError)}
         </p>
       ) : null}
-      {flashOk ? (
+      {flashOk && connection?.invoice_mode === "paused" ? (
         <p className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          QuickBooks connected. Pick a default service item below and you're
-          ready to invoice.
+          QuickBooks connected. Invoicing stays paused until you confirm the company, service and tax settings.
         </p>
       ) : null}
       {googleFlashError ? (
@@ -1244,15 +1216,14 @@ export default async function IntegrationsPage({
       </section>
         ) },
         { id: "quickbooks", title: "QuickBooks", detail: "quickbooks-configuration", content: (
-      <section id="quickbooks" className="scroll-mt-24 realtor-elevated-panel rounded-2xl p-5">
-        <div className="flex items-start justify-between gap-4">
+      <section id="quickbooks" className="scroll-mt-24 realtor-elevated-panel min-w-0 rounded-2xl p-4 md:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-realtor-text">
               QuickBooks Online
             </h2>
             <p className="mt-1 text-sm text-realtor-muted">
-              Creates QuickBooks customers and invoices from confirmed
-              bookings using your pricing items.
+              Create invoices for shoots and track what clients still owe.
             </p>
           </div>
           <span
@@ -1269,6 +1240,10 @@ export default async function IntegrationsPage({
           </span>
         </div>
 
+        {connection && !quickBooksScheduleConfigured &&
+          <p role="status" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            Scheduled balance checks need setup. Use Refresh status on a booking to check its balance.
+          </p>}
         <details
           id="quickbooks-configuration"
           open={Boolean((connection && !quickBooksReady) || !quickBooksConfigured || flashError)}
@@ -1278,78 +1253,50 @@ export default async function IntegrationsPage({
             Manage connection & invoice mapping
           </summary>
           <div className="border-t border-realtor-primary/10 px-4 pb-4">
-        {connection ? (
+        {qbReadError ? (
+          <p className="mt-4 text-sm" role="alert">We couldn’t check your connection. Reload this page before making changes.</p>
+        ) : connection ? (
           <div className="mt-5 space-y-4">
-            <dl className="grid gap-y-1 text-sm md:grid-cols-[180px_1fr]">
-              <dt className="text-realtor-muted">Realm (company) id</dt>
-              <dd className="text-realtor-text">
-                <code className="text-xs">{connection.realm_id}</code>
-              </dd>
-              <dt className="text-realtor-muted">Connected</dt>
-              <dd className="text-realtor-text">
-                {new Date(connection.connected_at).toLocaleString()}
-              </dd>
-              <dt className="text-realtor-muted">Default service item</dt>
-              <dd className="text-realtor-text">
-                {connection.default_item_id ? (
-                  items?.find((i) => i.Id === connection.default_item_id)?.Name ??
-                  connection.default_item_id
-                ) : (
-                  <span className="text-amber-700">Not set — pick one below</span>
-                )}
-              </dd>
-            </dl>
-
-            {itemError ? (
-              <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                {itemError}
+            <div className="rounded-xl bg-realtor-soft p-4">
+              <p className="text-xs font-semibold uppercase tracking-wide text-realtor-muted">
+                {connection.environment === "production" ? "Live QuickBooks company" : "Test company · sandbox"}
               </p>
-            ) : (
-              <ItemPicker
-                items={items ?? []}
-                currentItemId={connection.default_item_id}
-              />
-            )}
-
-            <DisconnectButton />
+              <p className="mt-1 break-words font-semibold">{catalog?.company || connection.company_name || "Check connection"}</p>
+              <p className="mt-1 text-sm">{quickBooksStatus}</p>
+              {quickBooksReady && <p className="mt-2 text-sm">
+                Open a booking and choose Details → Invoice and billing to review or check an invoice.
+              </p>}
+            </div>
+            {!catalog && <p role="alert" className="text-sm text-amber-900">
+              We couldn’t verify the company, services or sales tax codes. Reload this page or reconnect to QuickBooks.
+            </p>}
+            <ItemPicker key={connection.settings_version} catalog={catalog} version={connection.settings_version}
+              environment={connection.environment} current={{
+                item: connection.default_item_id ?? "", taxable: connection.taxable_code ?? "",
+                untaxed: connection.untaxed_code ?? "", mode: connection.invoice_mode,
+              }} />
+            <div className="flex flex-wrap items-center gap-3 border-t border-realtor-primary/15 pt-3">
+              {!catalog && quickBooksConfigured && <ConnectButton />}
+              <DisconnectButton />
+            </div>
           </div>
         ) : (
           <div className="mt-5 space-y-3">
             <p className="text-sm text-realtor-muted">
-              First-time setup:
+              Choose your Canadian QuickBooks Online company in Intuit. You’ll review its service and sales tax codes here before creating invoices.
             </p>
-            <ol className="list-inside list-decimal space-y-1 text-sm text-realtor-muted">
-              <li>
-                Create an app at{" "}
-                <a
-                  className="text-realtor-primary underline"
-                  href="https://developer.intuit.com"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  developer.intuit.com
-                </a>
-                .
-              </li>
-              <li>
-                Set the redirect URI to{" "}
-                <code className="break-all text-xs">
-                  {quickBooksConnectConfig.ok ? quickBooksConnectConfig.redirectUri : "Configure NEXT_PUBLIC_APP_URL first"}
-                </code>
-                .
-              </li>
-              <li>
-                Copy the Client ID + Client Secret into <code>QUICKBOOKS_CLIENT_ID</code>{" "}
-                / <code>QUICKBOOKS_CLIENT_SECRET</code> env vars.
-              </li>
-              <li>
-                Set <code>QUICKBOOKS_ENVIRONMENT</code> to{" "}
-                <code>sandbox</code> for testing or <code>production</code> when you're
-                ready.
-              </li>
-              <li>Click Connect below to grant access.</li>
-            </ol>
-            <ConnectButton configurationError={quickBooksConnectConfig.ok ? undefined : quickBooksConnectConfig.message} />
+            {quickBooksConnectConfig.ok ? <>
+              <p className="text-sm font-semibold">{quickBooksConnectConfig.environment === "production" ? "Live connection" : "Sandbox connection"}</p>
+              <details className="text-sm text-realtor-muted">
+                <summary className="cursor-pointer py-2">Intuit app setup</summary>
+                Use this exact redirect address in Intuit
+                <code className="block break-all text-xs">{quickBooksConnectConfig.redirectUri}</code>
+              </details>
+            </> :
+              <p className="text-sm">{quickBooksConnectConfig.code === "studio_unavailable"
+                ? quickBooksConnectConfig.message
+                : "The site owner needs to finish Intuit app setup. Keep using QuickBooks as usual until the connection is ready."}</p>}
+            <ConnectButton configurationError={quickBooksConnectConfig.ok ? undefined : "QuickBooks setup is pending."} />
           </div>
         )}
           </div>

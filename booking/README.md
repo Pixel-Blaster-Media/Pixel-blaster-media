@@ -208,50 +208,20 @@ Other knobs:
 
 ### Setting up QuickBooks Online
 
-One-time setup (takes ~5 min):
+Follow the [Canadian QuickBooks guide](docs/QUICKBOOKS.md) for Intuit setup,
+the first invoice, troubleshooting, and rollback. Booking uses the Accounting
+API to create invoices and read balances. It does not submit payments or send
+QuickBooks emails.
 
-1. Sign into <https://developer.intuit.com> with the same Intuit account
-   that owns your QBO company data.
-2. **Dashboard → Create an app → Scorekeeper / Platform app**, pick
-   **com.intuit.quickbooks.accounting** as the scope.
-3. In the app's **Keys & OAuth** tab:
-   - Copy the **Client ID** → env var `QUICKBOOKS_CLIENT_ID`.
-   - Copy the **Client Secret** → env var `QUICKBOOKS_CLIENT_SECRET`.
-   - Add a **Redirect URI** of exactly:
-     ```
-     ${NEXT_PUBLIC_APP_URL}/api/integrations/quickbooks/callback
-     ```
-     Whitespace and trailing slash matter — Intuit matches verbatim.
-4. Set `QUICKBOOKS_ENVIRONMENT` to `sandbox` (recommended for testing)
-   or `production` when you're ready to create real invoices.
-5. Redeploy so the new env vars take effect.
-6. Sign in to the admin site, open `/admin/settings/integrations`, click
-   **Connect QuickBooks**, grant consent. You're done.
-7. Pick a **default service item** (e.g. your existing "Services" item
-   in QB). All invoice lines reference this item — a QBO quirk; the
-   line descriptions carry the actual service name.
-8. Head to `/admin/settings/pricing` and set a real price for every
-   service + add-on. Any row still at $0 will block invoice creation.
+A new company connection starts **paused**. Confirm the company, service,
+sales tax and **Only when I approve each invoice** in Settings → Connections
+→ QuickBooks. From a confirmed booking open **Details → Invoice and billing
+→ Review invoice**. Check for an invoice you may have created separately in
+QuickBooks before you confirm. The booking shows the balance and last check.
 
-Per-booking flow once set up:
-
-- Open a booking → the **Invoice** section at the bottom has a
-  **Create invoice** button once the booking has a realtor + property.
-- Click it → we upsert the realtor as a QB Customer (matched by email),
-  build an invoice with one line per selected service + add-on, and POST
-  it to QuickBooks.
-- The invoice appears in QB exactly like a manually-created one; click
-  **Open in QuickBooks ↗** on the booking to jump there.
-- Mark it **paid** inside QB as usual. Back on the booking, click
-  **Refresh status** to pull the current balance / status.
-
-Failure modes that are handled gracefully:
-
-- Expired access tokens → auto-refreshed via the refresh token.
-- Expired refresh token (~100 days idle) → surface "reconnect" prompt.
-- Missing price → invoice creation is blocked with a useful error.
-- Duplicate create on the same booking → no-op, returns the existing
-  invoice id.
+Use a separate Canadian sandbox and database to test. Keep all Intuit keys
+out of the checkout. A QuickBooks account connected to another app cannot
+authorize Booking.
 
 ### Setting up Fotello
 
