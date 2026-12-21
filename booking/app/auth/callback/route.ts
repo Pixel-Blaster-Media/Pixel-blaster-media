@@ -2,6 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { clearEmailReturn } from "@/lib/auth/email-return";
 import { safePostAuthPath } from "@/lib/auth/account-destination";
+import {
+  COMPANY_WELCOME_PATH,
+  companySignInPath,
+} from "@/lib/platform/company-welcome";
+import { publicRedirectOrigin } from "@/lib/security/canonical-app-origin";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 /**
@@ -14,33 +19,41 @@ import { getServerSupabase } from "@/lib/supabase/server";
  */
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
+  const origin = publicRedirectOrigin(url).origin;
   const code = url.searchParams.get("code");
   const providerError = url.searchParams.get("error");
   const next = safePostAuthPath(url.searchParams.get("next"));
 
   if (providerError || !code) {
-    const failed = new URL("/auth/sign-in", url.origin);
-    failed.searchParams.set(
-      "error",
+    return signInFailure(
+      next,
+      origin,
       providerError ? "callback_failed" : "expired",
     );
-    applyAudience(failed, next, url.origin);
-    return NextResponse.redirect(failed);
   }
 
   const supabase = await getServerSupabase();
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
-    console.error("[auth] exchangeCodeForSession failed", error.message);
-    const failed = new URL("/auth/sign-in", url.origin);
-    failed.searchParams.set("error", "expired");
-    applyAudience(failed, next, url.origin);
-    return NextResponse.redirect(failed);
+    console.error("[auth] exchangeCodeForSession failed", error.code);
+    return signInFailure(next, origin, "expired");
   }
 
   await clearEmailReturn();
-  return NextResponse.redirect(new URL(next, url.origin));
+  return NextResponse.redirect(new URL(next, origin));
+}
+
+function signInFailure(next: string, origin: string, reason: string) {
+  // A mail app may open the link in a browser without the original verifier.
+  // Let this owner request a new link without going through account selection.
+  if (next === COMPANY_WELCOME_PATH) {
+    return NextResponse.redirect(new URL(companySignInPath("retry"), origin));
+  }
+  const failed = new URL("/auth/sign-in", origin);
+  failed.searchParams.set("error", reason);
+  applyAudience(failed, next, origin);
+  return NextResponse.redirect(failed);
 }
 
 function applyAudience(destination: URL, next: string, origin: string): void {

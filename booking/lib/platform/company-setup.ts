@@ -5,8 +5,11 @@ import { createHash, randomUUID } from "crypto";
 import { emailHasAccount } from "@/lib/auth/email-lookup";
 import { sendEmail } from "@/lib/email/resend";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
+import { COMPANY_WELCOME_PATH } from "@/lib/platform/company-welcome";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { CatalogItemKind, Database } from "@/lib/supabase/database.types";
+
+export { normalizeCompanySlug } from "./company-slug";
 
 type CatalogItemRow = Database["public"]["Tables"]["catalog_items"]["Row"];
 type CatalogItemInsert = Database["public"]["Tables"]["catalog_items"]["Insert"];
@@ -159,7 +162,11 @@ export async function createCompanyWorkspaceWithInvitation(
     return { ok: false, error: "Company invitations are not configured." };
   }
 
-  if ((input.invitationId && !input.organizationId) || (!input.invitationId && input.organizationId)) {
+  const betaSetup =
+    input.invitationId !== undefined ||
+    input.organizationId !== undefined ||
+    input.authProvisioningKey !== undefined;
+  if (betaSetup && !(await hasRedeemedBetaInvitation(input))) {
     return { ok: false, error: "Incomplete company invitation recovery state." };
   }
   const recoveryIds = input.invitationId && input.organizationId
@@ -190,7 +197,10 @@ export async function createCompanyWorkspaceWithInvitation(
     try {
       const result = await service.auth.admin.createUser({
         email: input.adminEmail,
-        email_confirm: false,
+        // With public signup disabled, Auth refuses the first magic link for
+        // an unconfirmed user. Only the redeemed, email-bound beta invitation
+        // proves this address. Creating the user does not issue a session.
+        email_confirm: betaSetup,
         user_metadata: {
           full_name: input.adminName,
           ...(input.authProvisioningKey
@@ -238,10 +248,7 @@ export async function createCompanyWorkspaceWithInvitation(
 
     const invitationUrl = new URL("/auth/magic", appUrl);
     invitationUrl.searchParams.set("audience", "company");
-    invitationUrl.searchParams.set(
-      "next",
-      "/admin/settings/business?welcome=1",
-    );
+    invitationUrl.searchParams.set("next", COMPANY_WELCOME_PATH);
 
     const { error: claimError } = await service.rpc(
       "claim_company_invitation_owner",
@@ -255,6 +262,7 @@ export async function createCompanyWorkspaceWithInvitation(
     );
     if (claimError) throw new Error(claimError.message);
 
+    const helpLink = betaSetup ? new URL("/beta/help", appUrl).toString() : undefined;
     const invitation = await sendEmail({
       to: input.adminEmail,
       subject: `You are invited to ${organization.name}`,
@@ -262,7 +270,14 @@ export async function createCompanyWorkspaceWithInvitation(
         adminName: input.adminName,
         companyName: organization.name,
         actionLink: invitationUrl.toString(),
+        helpLink,
       }),
+      text: [
+        "Your booking workspace is ready.",
+        invitationUrl.toString(),
+        "Enter this invited email address to request a fresh one-time sign-in link. Open the newest link in the same browser on the same device.",
+        ...(helpLink ? ["Sign-in help and the tester guide\n" + helpLink] : []),
+      ].join("\n\n"),
       organizationId: DEFAULT_ORGANIZATION_ID,
       idempotencyKey: `company-owner-invite:${invitationId}`,
     });
@@ -365,16 +380,6 @@ export function cleanText(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function normalizeCompanySlug(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60);
-}
-
 function validateCompanySetupInput(
   input: CompanySetupInput | ExistingUserCompanySetupInput | InvitationCompanySetupInput,
   options: { requirePassword: boolean },
@@ -413,11 +418,15 @@ function companyOwnerInvitationHtml(input: {
   adminName: string;
   companyName: string;
   actionLink: string;
+  helpLink?: string;
 }): string {
   const name = escapeHtml(input.adminName);
   const company = escapeHtml(input.companyName);
   const link = escapeHtml(input.actionLink);
-  return `<p>Hi ${name},</p><p>Your private ${company} booking workspace is ready.</p><p><a href="${link}">Open company sign-in</a></p><p>Enter this invited email address to request a fresh one-time sign-in link. Your workspace stays private until the platform owner activates its customer booking page.</p>`;
+  const help = input.helpLink
+    ? `<p><a href="${escapeHtml(input.helpLink)}">Sign-in help and the tester guide</a></p>`
+    : "";
+  return `<p>Hi ${name},</p><p>Your private ${company} booking workspace is ready.</p><p><a href="${link}">Open company sign-in</a></p><p>Enter this invited email address to request a fresh one-time sign-in link. Open the newest link in the same browser on the same device. If you already requested a link, use that email.</p>${help}`;
 }
 
 function escapeHtml(value: string): string {
@@ -507,7 +516,7 @@ async function seedStarterWorkspace(
     await copyStarterCatalog(
       input.sourceCatalogOrganizationId ?? DEFAULT_ORGANIZATION_ID,
       organizationId,
-      options.idempotent,
+      { ...options, beta: "invitationId" in input && Boolean(input.invitationId) },
     );
   }
 }
@@ -536,13 +545,15 @@ async function seedBusinessHours(
 async function copyStarterCatalog(
   fromOrganizationId: string,
   toOrganizationId: string,
-  idempotent = false,
+  { idempotent, beta }: { idempotent?: boolean; beta: boolean },
 ): Promise<void> {
   const service = getServiceSupabase();
-  const { data, error } = await service
+  const source = service
     .from("catalog_items")
     .select("*")
-    .eq("organization_id", fromOrganizationId)
+    .eq("organization_id", fromOrganizationId);
+  if (beta) source.eq("active", true);
+  const { data, error } = await source
     .order("display_order", { ascending: true })
     .returns<CatalogItemRow[]>();
   if (error) throw new Error(`Could not read starter catalog: ${error.message}`);
@@ -554,7 +565,7 @@ async function copyStarterCatalog(
       kind: item.kind as CatalogItemKind,
       slug: item.slug,
       name: item.name,
-      description: item.description,
+      description: beta ? "" : item.description,
       duration_minutes: item.duration_minutes,
       price_cents: item.price_cents,
       sqft_pricing_enabled: item.sqft_pricing_enabled,
@@ -574,9 +585,9 @@ async function copyStarterCatalog(
       require_has_media: item.require_has_media,
       require_has_iguide: item.require_has_iguide,
       exclude_has_aerial: item.exclude_has_aerial,
-      badge: item.badge,
-      highlight: item.highlight,
-      ideal_for: item.ideal_for,
+      badge: beta ? null : item.badge,
+      highlight: beta ? false : item.highlight,
+      ideal_for: beta ? null : item.ideal_for,
     }),
   );
   const catalogMutation = idempotent
@@ -589,6 +600,10 @@ async function copyStarterCatalog(
   if (insertError) {
     throw new Error(`Could not copy starter catalog: ${insertError.message}`);
   }
+
+  // Self-service beta workspaces get service configuration only. Never
+  // attach another studio's example links or media to their catalogue.
+  if (beta) return;
 
   const [{ data: sourceExamples, error: exampleReadError }, { data: targetItems, error: targetReadError }] =
     await Promise.all([
@@ -646,6 +661,38 @@ function compactCatalogInsert(row: CatalogItemInsert): CatalogItemInsert {
   return Object.fromEntries(
     Object.entries(row).filter(([, value]) => value !== undefined),
   ) as CatalogItemInsert;
+}
+
+async function hasRedeemedBetaInvitation(
+  input: InvitationCompanySetupInput,
+): Promise<boolean> {
+  if (
+    !input.invitationId ||
+    !input.organizationId ||
+    !input.authProvisioningKey ||
+    !/^[0-9a-f]{64}$/.test(input.authProvisioningKey)
+  ) {
+    return false;
+  }
+
+  // Check the reservation made when the recipient opened the email and
+  // submitted setup, including a retry resumed by the platform owner.
+  // Keep its private key out of query strings and logs.
+  const { data, error } = await getServiceSupabase()
+    .from("beta_company_invites")
+    .select("email, auth_provisioning_key")
+    .eq("id", input.invitationId)
+    .eq("organization_id", input.organizationId)
+    .eq("status", "provisioning")
+    .is("revoked_at", null)
+    .is("consumed_at", null)
+    .gt("provisioning_deadline", new Date().toISOString())
+    .maybeSingle<{ email: string; auth_provisioning_key: string | null }>();
+  return (
+    !error &&
+    data?.email === input.adminEmail &&
+    data.auth_provisioning_key === input.authProvisioningKey
+  );
 }
 
 function invitationRecoveryIds(email: string): {

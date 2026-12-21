@@ -7,6 +7,7 @@ import {
   type LoginAudience,
 } from "@/lib/auth/account-destination";
 import { isMissingSessionError } from "@/lib/auth/session-error";
+import { publicRedirectOrigin } from "@/lib/security/canonical-app-origin";
 import { getServerSupabase, getServiceSupabase } from "@/lib/supabase/server";
 
 interface ProfileRow {
@@ -80,9 +81,10 @@ export async function GET(request: NextRequest) {
     requestedPath: url.searchParams.get("next"),
   });
 
-  const destinationUrl = new URL(destination, url.origin);
+  const origin = publicRedirectOrigin(url);
+  const destinationUrl = new URL(destination, origin);
   if (url.searchParams.get("password_updated") === "1") {
-    const confirmation = new URL("/auth/password-updated", url.origin);
+    const confirmation = new URL("/auth/password-updated", origin);
     confirmation.searchParams.set(
       "next",
       destinationUrl.pathname + destinationUrl.search,
@@ -93,7 +95,7 @@ export async function GET(request: NextRequest) {
 }
 
 function authContextUrl(path: string, source: URL): URL {
-  const destination = new URL(path, source.origin);
+  const destination = new URL(path, publicRedirectOrigin(source));
   const rawAudience = source.searchParams.get("audience");
   const audience: LoginAudience | null =
     rawAudience === "company" || rawAudience === "realtor"

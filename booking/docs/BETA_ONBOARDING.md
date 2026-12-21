@@ -6,28 +6,35 @@ The private-beta path lets a platform owner invite a small number of business ow
 
 1. Sign in as the configured platform owner.
 2. Open **Settings → Companies**.
-3. Enter the new owner's email under **Invite-only beta**.
-4. The owner receives a seven-day, email-bound link.
-5. The owner chooses their company name, booking handle, colours, and whether to copy the starter catalogue.
-6. The platform creates a separate hidden tenant and sends stable owner sign-in instructions.
-7. The owner requests a fresh one-time email link from that protected sign-in page, then configures their own availability and integrations.
-8. Review the company and choose **Activate booking link** when it is ready for customers.
+3. Under **Invite-only beta**, enter one email address that has never had an account here. Select **Invite beta company**. Check the result before entering another address.
+4. Each owner gets a personal seven-day link. They should open **Set up my company** in their regular browser and keep the link private.
+5. The owner chooses a company name, booking handle, colours and whether to start with sample services. A taken handle can be changed before any workspace is reserved.
+6. After setup, the owner enters the same email on **Sign in to your workspace**. They can also reach sign-in through the welcome email. Only request one link at a time.
+7. Open the newest one-time sign-in link in the same browser on the same device. Check the company name, pricing and working hours. Use fictional details for a trial and leave real customer and provider connections alone.
+8. The public page stays private. When the company is ready for customers, the platform owner can choose **Activate booking link** under **Existing companies**. This makes the page public.
 
-Pending invitations can be revoked from the same Companies page. Repeating an issue action preserves the existing possibly delivered link; revoke it explicitly before issuing a replacement. Once provisioning starts, the original company details become immutable and the invitation is no longer revocable through the normal UI.
+## When someone gets stuck
+
+Open **Settings → Companies → Invitation help & tester guide** for the platform troubleshooting steps. Send testers the clean [Booking help page](https://pixelblastermedia.com/beta/help) or its [one-page PDF](https://pixelblastermedia.com/beta/booking-quick-start.pdf). Both are available before sign-in and neither grants access. After sign-in testers can find the page under **Settings → Help & troubleshooting**. Never share a personal setup or sign-in link as a help link.
+
+- If an email is missing, check the spelling and the recipient’s spam folder. Sending to the same address again preserves the original link without sending another message. Use **Revoke** on the pending invitation before issuing a replacement. Check with the recipient first if delivery was unconfirmed.
+- A used link offers company sign-in. Owners who have already finished setup should sign in with their original address. If a sign-in link opened in another browser, wait at least a minute after the last request and request one new link in the intended browser. The inbox screen never confirms whether an address is registered or promises that a rate-limited request sent email.
+- If setup stops after the workspace is reserved, retry with the same details. A different name, handle, colour or catalogue choice cannot overwrite them. After the recovery window, use **Reconcile provisioning** on the original invitation. Avoid creating a second workspace or using a different address to recover it.
 
 ## Security boundaries
 
-- Public Auth signup remains disabled.
+- Public Auth signup remains disabled. After a recipient submits their personal invitation, the server verifies the reserved email, company, deadline and private provisioning key. Only this path confirms the new beta address for Auth. Unconfirmed accounts cannot request a first magic link with signup disabled. Setup creates no password or signed-in session. The owner must still receive and open the one-time email to sign in.
 - A valid 256-bit bearer token is required to reach company setup.
 - Only the SHA-256 token hash is stored; the raw token exists only in the invitation link and a short-lived `HttpOnly`, `Secure`, `SameSite=Strict` cookie.
-- The token-bearing route immediately redirects to a clean URL with a no-referrer/no-store response.
+- The token-bearing route immediately redirects to a clean URL on the browser-facing domain with a no-referrer/no-store response. If webmail withheld the Strict cookie during the redirect, that page initiates one same-site navigation. Opening the email alone never consumes the invitation.
+- A non-secret invitation ID binds a submitted form to the current cookie. A second browser tab cannot silently substitute a different owner.
 - Invitations are bound to one normalized email, expire after seven days, and are consumed by one organization.
 - Provisioning inputs are persisted on first use; identical retries resume the same organization and changed-input retries fail closed.
 - New organizations start in `onboarding` and cannot resolve through any public booking page or booking action until the platform owner activates them.
 - Company ownership is finalized only when that email is the new organization's owner.
 - The recipient cannot choose an arbitrary owner email or existing organization.
 - New tenants receive separate customers, bookings, branding, availability, and integration records.
-- Copying the starter catalogue copies non-secret catalogue configuration only. Provider credentials, OAuth tokens, customer data, booking history, and integration mappings are never copied.
+- Beta starter services copy active service names, prices, durations and booking rules. Inactive services, promotional copy, linked examples, provider credentials, customer data, booking history and integration mappings stay with the original studio.
 - Platform invite issuance and revocation remain behind the explicit platform-admin allowlist.
 
 ## Failure and retry behavior

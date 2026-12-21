@@ -16,9 +16,9 @@ const { findSettings } = loadSource("app/admin/settings/SettingsDirectory.tsx", 
   "./SettingsHub": { default: noop },
 });
 
-async function directory({ platform = false, enabled = false, slug = "north", calendar = true, lr = null } = {}) {
+async function directory({ platform = false, enabled = false, slug = "north", lifecycle = "active", calendar = true, lr = null } = {}) {
   const tables = {
-    organizations: { data: { name: "North", slug, primary_color: "#202020", email_from_name: "North" } },
+    organizations: { data: { name: "North", slug, lifecycle_status: lifecycle, primary_color: "#202020", email_from_name: "North" } },
     catalog_items: { count: 1 },
     business_hours: { data: [{ day_of_week: 1 }] },
     google_calendar_connection: { data: calendar ? { id: 1 } : null },
@@ -83,7 +83,11 @@ test("studio search exposes the right shortcuts, with secondary tasks hidden unt
   assert.match(html, /Everything essential is ready/);
   assert.match(html, /\/book\?org=north/);
   assert.doesNotMatch(html, /setting-attention/);
-  assert.equal(links("").length, 12);
+  assert.equal(links("").length, 13);
+  assert.ok(links("").includes("/beta/help"));
+  for (const query of ["help", "troubleshooting", "quick start", "beta", "documents"]) {
+    assert.deepEqual(links(query), ["/beta/help"]);
+  }
   assert.ok(!links("").includes("/admin/settings/business#email"));
   assert.deepEqual(links("   TiMe-Off  "), ["/admin/settings/availability#time-off"]);
   assert.deepEqual(links("À la carte"), ["/admin/settings/pricing#services"]);
@@ -94,6 +98,30 @@ test("studio search exposes the right shortcuts, with secondary tasks hidden unt
   ]);
   assert.deepEqual(links("FOTELLO"), ["/admin/settings/integrations#fotello"]);
   assert.deepEqual(links("unknown xyz"), []);
+});
+
+test("a private studio cannot copy or preview a public link before activation", async () => {
+  for (const lifecycle of ["onboarding", "suspended", null]) {
+    const { html } = await directory({ lifecycle });
+    assert.match(html, /Booking page private/);
+    assert.doesNotMatch(html, /\/book\?org=|Preview|Everything essential is ready/);
+  }
+});
+
+test("the editable booking handle only advertises a public address for active studios", () => {
+  const { default: Form } = loadSource("app/admin/settings/business/BusinessSettingsForm.tsx", {
+    ...react,
+    "../SettingsSections": { default: ({ panels }) => panels[0].content },
+    "./actions": { saveBusinessSettings: assert.fail },
+  });
+  const html = (lifecycle_status) => renderToStaticMarkup(React.createElement(Form, {
+    organization: { name: "North", slug: "north", lifecycle_status },
+  }));
+  for (const status of ["onboarding", "suspended", null]) {
+    assert.match(html(status), /after activation/);
+    assert.doesNotMatch(html(status), /Public booking link|\/book\?org=/);
+  }
+  assert.match(html("active"), /\/book\?org=north/);
 });
 
 test("restricted shortcuts are absent from the data sent to search", async () => {

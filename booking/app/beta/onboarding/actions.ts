@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 
 import {
   cleanText,
@@ -12,15 +13,12 @@ import {
   getActiveBetaCompanyInvite,
 } from "@/lib/platform/beta-invites";
 import { DEFAULT_ORGANIZATION_ID } from "@/lib/organizations/default";
+import { companySignInPath } from "@/lib/platform/company-welcome";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface BetaCompanySetupResult {
   ok: boolean;
   error?: string;
-  warning?: string;
-  companyName?: string;
-  bookingPath?: string;
-  invitationSent?: boolean;
 }
 
 interface BeginOnboardingResult {
@@ -38,10 +36,11 @@ export async function acceptBetaCompanyInvite(
   const cookieStore = await cookies();
   const token = cookieStore.get(BETA_INVITE_COOKIE)?.value ?? "";
   const invite = await getActiveBetaCompanyInvite(token);
-  if (!invite) {
+  if (!invite || formData.get("invitation_id") !== invite.id) {
     return {
       ok: false,
-      error: "This beta invitation is invalid, expired, used, or revoked.",
+      error:
+        "This invitation changed or is no longer available. Reopen the correct invitation from your inbox.",
     };
   }
 
@@ -51,6 +50,24 @@ export async function acceptBetaCompanyInvite(
   const primaryColor = cleanText(formData.get("primary_color")) || "#3f7f5f";
   const accentColor = cleanText(formData.get("accent_color")) || "#c9a35b";
   const copyCatalog = formData.get("copy_catalog") === "on";
+  if (
+    companyName.length < 2 ||
+    companyName.length > 80 ||
+    adminName.length < 2 ||
+    adminName.length > 80
+  ) {
+    return {
+      ok: false,
+      error: "Use 2 to 80 characters for both your name and the company name.",
+    };
+  }
+  if (!slug) {
+    return {
+      ok: false,
+      error:
+        "Choose a booking handle with letters or numbers, like forest-media.",
+    };
+  }
   const service = getServiceSupabase();
   const { data: beginData, error: beginError } = await service.rpc(
     "begin_beta_company_onboarding",
@@ -66,6 +83,13 @@ export async function acceptBetaCompanyInvite(
     },
   );
   const begin = parseBeginResult(beginData);
+  if (beginError?.code === "23505") {
+    return {
+      ok: false,
+      error:
+        "That booking handle is already taken. Choose a different handle and try again.",
+    };
+  }
   if (
     beginError ||
     !begin ||
@@ -91,7 +115,12 @@ export async function acceptBetaCompanyInvite(
     organizationId: begin.organization_id,
     authProvisioningKey: begin.auth_provisioning_key,
   });
-  if (!result.ok || !result.slug) return result;
+  if (!result.ok || !result.slug) {
+    return {
+      ok: false,
+      error: `We saved your details but couldn't finish setup. Retry with the same details or contact the person who invited you (reference ${invite.id.slice(0, 8)}).`,
+    };
+  }
 
   const { data: authUserId, error: authLookupError } = await service.rpc(
     "find_company_invitation_auth_user",
@@ -122,13 +151,11 @@ export async function acceptBetaCompanyInvite(
     path: "/beta",
     maxAge: 0,
   });
-  return {
-    ok: true,
-    companyName: result.companyName,
-    bookingPath: result.bookingPath,
-    invitationSent: result.invitationSent,
-    warning: result.warning,
-  };
+  // Clearing the cookie re-renders the server page. Keep the next step
+  // independent of the now-consumed invite, including on a browser refresh.
+  redirect(
+    companySignInPath(result.invitationSent ? "created" : "unconfirmed"),
+  );
 }
 
 function parseBeginResult(value: unknown): BeginOnboardingResult | null {

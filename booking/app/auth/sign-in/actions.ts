@@ -5,6 +5,10 @@ import { redirect } from "next/navigation";
 
 import { safePostAuthPath } from "@/lib/auth/account-destination";
 import { beginEmailReturn } from "@/lib/auth/email-return";
+import {
+  COMPANY_WELCOME_PATH,
+  companySignInPath,
+} from "@/lib/platform/company-welcome";
 import { getServerSupabase } from "@/lib/supabase/server";
 
 export interface SignInState {
@@ -72,8 +76,13 @@ export async function sendMagicLink(
   remember({ kind: "login", next });
   if (error) {
     // Don't leak whether the email exists — we get the same UX either way.
-    console.warn("[auth] signInWithOtp returned error", error.message);
+    console.warn("[auth] signInWithOtp returned error", error.code);
   }
 
+  if (next === COMPANY_WELCOME_PATH) {
+    // Same response for delivery, rate limiting and unknown addresses. Do
+    // not put a private invitation address in the URL or promise delivery.
+    redirect(companySignInPath("requested"));
+  }
   redirect(`/auth/check-email?email=${encodeURIComponent(email)}`);
 }

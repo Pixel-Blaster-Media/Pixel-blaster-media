@@ -45,6 +45,7 @@ export interface BetaInviteActionResult {
   email?: string;
   expiresAt?: string;
   invitationSent?: boolean;
+  alreadyIssued?: boolean;
 }
 
 export async function issueBetaCompanyInvite(input: {
@@ -93,20 +94,30 @@ export async function issueBetaCompanyInvite(input: {
     return {
       ok: true,
       email,
+      alreadyIssued: true,
       expiresAt: issued.expires_at,
-      invitationSent: issued.delivery_status === "confirmed",
+      invitationSent: false,
       warning:
-        "An existing invitation remains valid and was not replaced. Revoke it explicitly before issuing a new link.",
+        "No new email was sent. Ask them to check their inbox and spam folder. To replace the link, revoke it first and then invite them again.",
     };
   }
   const inviteId = issued.id;
 
   const actionLink = new URL("/beta/join", appUrl);
   actionLink.searchParams.set("t", rawToken);
+  const helpLink = new URL("/beta/help", appUrl).toString();
   const delivery = await sendEmail({
     to: email,
     subject: "Your private beta invitation",
-    html: betaInvitationHtml({ actionLink: actionLink.toString() }),
+    html: betaInvitationHtml({ actionLink: actionLink.toString(), helpLink }),
+    text: [
+      "Set up your private booking workspace",
+      actionLink.toString(),
+      "Use this personal link within seven days. Please keep it private.",
+      "After setup, request a sign-in link with this email address. Open the newest link in the same browser on the same device.",
+      "Your booking page stays private until the platform owner activates it.",
+      "Setup help and the tester guide\n" + helpLink,
+    ].join("\n\n"),
     organizationId: DEFAULT_ORGANIZATION_ID,
     idempotencyKey: `beta-company-invite:${inviteId}`,
   });
@@ -210,7 +221,8 @@ function normalizedAppUrl(): URL | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" && url.hostname !== "localhost") return null;
+    if (url.username || url.password) return null;
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "localhost")) return null;
     url.pathname = "/";
     url.search = "";
     url.hash = "";
@@ -220,15 +232,17 @@ function normalizedAppUrl(): URL | null {
   }
 }
 
-function betaInvitationHtml(input: { actionLink: string }): string {
+function betaInvitationHtml(input: { actionLink: string; helpLink: string }): string {
   const link = escapeHtml(input.actionLink);
   return `
     <div style="font-family:Inter,Arial,sans-serif;line-height:1.6;color:#1f3028;max-width:560px;margin:auto">
       <p style="font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:#3f7f5f">Private beta</p>
       <h1 style="font-size:28px;line-height:1.2">Build your booking workspace</h1>
-      <p>You have been invited to create a separate company workspace for your own services, availability, customers, and integrations.</p>
+      <p>Set up your own services, prices and hours. Your booking page stays private until the platform owner activates it.</p>
       <p><a href="${link}" style="display:inline-block;background:#3f7f5f;color:#fff;text-decoration:none;padding:12px 20px;border-radius:999px;font-weight:700">Set up my company</a></p>
-      <p style="font-size:13px;color:#63736b">This email-bound link expires in seven days and can create one company.</p>
+      <p>After setup, request a sign-in link with this email address. Open the newest link in the same browser on the same device.</p>
+      <p style="font-size:13px;color:#63736b">This personal link expires in seven days and can create one company. Please keep it private.</p>
+      <p><a href="${escapeHtml(input.helpLink)}" style="color:#185f48">Setup help and the tester guide</a></p>
     </div>`;
 }
 

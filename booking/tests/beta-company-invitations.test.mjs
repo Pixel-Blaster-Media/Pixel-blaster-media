@@ -177,6 +177,8 @@ test("only a platform admin can issue or revoke an email-bound beta invitation",
   assert.doesNotMatch(actions, /rawToken/);
   assert.match(form, /type="email"/);
   assert.match(form, /Invite beta company/);
+  assert.match(form, /copy\s+your active services, prices and booking rules/);
+  assert.match(form, /booking page stays private until you activate it/);
   assert.doesNotMatch(form, /company_name|admin_name|primary_color/);
   assert.match(actions, /reconcileBetaCompany/);
   assert.match(actions, /return \{ ok: false, error:/);
@@ -200,13 +202,14 @@ test("a valid beta link lets only its bound email create one isolated company", 
   assert.match(join, /httpOnly:\s*true/);
   assert.match(join, /secure:\s*true/);
   assert.match(join, /sameSite:\s*"strict"/);
-  assert.match(join, /new URL\("\/beta\/onboarding",\s*url\.origin\)/);
+  assert.match(join, /new URL\("\/beta\/onboarding",\s*publicRedirectOrigin\(url\)\)/);
   assert.match(join, /NextResponse\.redirect\(destination,\s*303\)/);
   assert.match(page, /robots:\s*\{\s*index:\s*false/);
   assert.match(page, /referrer:\s*"no-referrer"/);
   assert.match(page, /cookies\(\)/);
   assert.match(page, /getActiveBetaCompanyInvite\(token\)/);
-  assert.match(page, /This beta invitation is invalid, expired, used, or revoked/);
+  assert.match(page, /This setup link is no longer available/);
+  assert.match(page, /Already set up\? Sign in to your company/);
   assert.doesNotMatch(form, /name="token"/);
   assert.match(form, /name="company_name"/);
   assert.match(form, /name="slug"/);

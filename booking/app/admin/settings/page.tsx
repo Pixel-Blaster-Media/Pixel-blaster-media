@@ -217,6 +217,13 @@ function studioSettings(platform: boolean, fotello: boolean, lightroom: "test" |
           description: "Install the app and manage alerts on this device",
           keywords: "push iphone android home screen phone",
         },
+        {
+          href: "/beta/help",
+          title: "Help & troubleshooting",
+          icon: "help",
+          description: "Beta guide, setup and sign-in help",
+          keywords: "support quick start pdf documents questions invitation email link login",
+        },
       ],
     },
   ];
@@ -257,7 +264,8 @@ export default async function SettingsPage() {
         meta={
           <span className="setting-studio">
             {readiness.organizationName}
-            {!remainingItems.length && (
+            {!readiness.bookingUrl && <span>Booking page private</span>}
+            {readiness.bookingUrl && !remainingItems.length && (
               <span className="setting-ready">
                 <CheckCircle2 aria-hidden size={15} />
                 Everything essential is ready
@@ -325,11 +333,12 @@ async function loadEssentialSetup(organizationId: string): Promise<EssentialSetu
   ] = await Promise.all([
     service
       .from("organizations")
-      .select("name, slug, primary_color, email_from_name, reply_to_email, admin_notification_email")
+      .select("name, slug, lifecycle_status, primary_color, email_from_name, reply_to_email, admin_notification_email")
       .eq("id", organizationId)
       .maybeSingle<{
         name: string;
         slug: string;
+        lifecycle_status: string;
         primary_color: string | null;
         email_from_name: string | null;
         reply_to_email: string | null;
@@ -355,7 +364,9 @@ async function loadEssentialSetup(organizationId: string): Promise<EssentialSetu
   if (profileError || !organization) throw new Error("Could not load your studio settings.");
   const bookingPath = `/book?org=${encodeURIComponent(organization.slug ?? "")}`;
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "");
-  const bookingUrl = organization.slug ? appUrl + bookingPath : null;
+  const bookingUrl = organization.lifecycle_status === "active" && organization.slug
+    ? appUrl + bookingPath
+    : null;
   const emailReady = Boolean(
     organization?.email_from_name ||
     organization?.reply_to_email ||

@@ -4,6 +4,7 @@ import * as crypto from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {loadSource} from './helpers/source-module.mjs';
+import * as companyWelcome from '../lib/platform/company-welcome.ts';
 import {beforeDecemberBookingUi} from './helpers/booking-december-ui-boundary.mjs';
 
 test('alternate phone help is the sole change to admin contact editing', () => {
@@ -71,6 +72,7 @@ test('phone verification is disabled without a sender and uses the submitted num
 test('a realtor email link goes only to the primary inbox without exposing it on the confirmation page',async()=>{
   const requests=[];
   const link=loadSource('app/auth/sign-in/actions.ts',{
+    '@/lib/platform/company-welcome':companyWelcome,
     'next/headers':{headers:async()=>({get:()=>null})},
     'next/navigation':{redirect:url=>{throw new Error(url)}},
     '@/lib/auth/account-destination':{safePostAuthPath:v=>v},
