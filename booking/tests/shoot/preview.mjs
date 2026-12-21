@@ -106,6 +106,10 @@ const bundle = await build({
         if(items.length) throw Error("The test gallery only uses synthetic Pixel finals");
         return [];
       }
+      export function listingPhotos(_bookingId, media, edits=[]){
+        if(edits.length) throw Error("Use the Lightroom workflow fixture for edits");
+        return {photos:keyedPhotos(media.photos), previewOnly:media.previewOnly};
+      }
       function send(action,args){return fetch("/test-action",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({action,args})}).then(r=>r.json())}
       export const sendDeliveryReadyEmail=(...args)=>send("sendDeliveryReadyEmail",args);

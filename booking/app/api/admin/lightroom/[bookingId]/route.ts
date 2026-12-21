@@ -3,7 +3,7 @@ import { AdminAccessError, requireAdmin } from "@/lib/auth/require-admin";
 import { allowed, config } from "@/lib/integrations/lightroom/oauth";
 import { check, SyncError, reasons } from "@/lib/integrations/lightroom/client";
 import { localId } from "@/lib/integrations/lightroom/sync";
-import { signUpload, start, status, tick, toggle } from "@/lib/integrations/lightroom/jobs";
+import { changeListing, signUpload, start, status, tick, toggle } from "@/lib/integrations/lightroom/jobs";
 import { readBoundedJsonBody } from "@/lib/security/bounded-json-body";
 import { finalsRequestSameOrigin } from "@/lib/security/finals-request-origin";
 
@@ -28,6 +28,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ boo
     const body = data.value as Record<string, unknown>;
     if (body.op === "upload" && c.studio) return reply(await signUpload(c, bookingId));
     if (body.op === "start") await start(c, bookingId, body);
+    else if (body.op === "listing") await changeListing(c, bookingId, body);
     else if (body.op === "pause" || body.op === "resume")
       await toggle(c, bookingId, body.revision, body.op === "pause");
     else if (body.op !== "status" && body.op !== "check") return reply({ error: "Unknown request." }, 400);

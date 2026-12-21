@@ -4,7 +4,7 @@ import { randomUUID as id } from "node:crypto";
 import { createRequire } from "node:module";
 import { loadSource } from "./helpers/source-module.mjs";
 import * as layouts from "../lib/media/gallery-layout.ts";
-import { keyedPhotos } from "../lib/booking/iguide-photo-keys.ts";
+import { keyedPhotos, listingPhotos } from "../lib/booking/iguide-photo-keys.ts";
 import { boundedFinalsJson, finalsJson } from "../lib/media/finals/http.ts";
 import { UUID } from "../lib/media/finals/manifest.ts";
 
@@ -188,7 +188,8 @@ function setup() {
     "@/lib/booking/delivery-reader": { deliveryBooking, readDeliveryRows: async () => ({ data: media }) },
     "@/lib/booking/realtor-media": { readyMedia },
     "@/lib/booking/listing-media": { listingMedia },
-    "@/lib/booking/iguide-photo-keys": { keyedPhotos },
+    "@/lib/booking/iguide-photo-keys": { keyedPhotos, listingPhotos },
+    "@/lib/booking/listing-edits": { readListingEdits: async () => [] },
     "@/lib/media/finals/http": { boundedFinalsJson, finalsJson },
     "@/lib/media/finals/manifest": { UUID },
     "@/lib/media/gallery-layout": layouts,

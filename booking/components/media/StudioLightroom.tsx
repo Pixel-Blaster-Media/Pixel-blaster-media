@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Check, Download, Upload } from "lucide-react";
 
 export type LightroomPhoto = { id: string; label: string; url: string };
@@ -141,27 +141,85 @@ export function StudioSources({ bookingId, photos, fotello, batch, busy, send }:
   );
 }
 
-export function StudioReview({ bookingId, versions }: { bookingId: string; versions: string[] }) {
+type Choice = "replace" | "add" | "undo";
+export function StudioReview({ bookingId, versions, listing, matched, busy, change, onListingChange }: {
+  bookingId: string;
+  versions: string[];
+  listing: { version: string; current?: string; replace: boolean; preview: string }[];
+  matched: boolean;
+  busy: boolean;
+  onListingChange: () => void;
+  change: (version: string, action: Choice) => Promise<boolean>;
+}) {
+  const [refreshing, startTransition] = useTransition();
+  const [message, setMessage] = useState("");
+  const disabled = busy || refreshing;
+  async function save(version: string, action: Choice) {
+    setMessage("");
+    if (!(await change(version, action))) return;
+    setMessage(action === "undo" ? "Listing change undone." : "Saved to the listing.");
+    startTransition(onListingChange);
+  }
+  const undo = (p: typeof listing[number]) => (
+    <button type="button" disabled={disabled} onClick={() => void save(p.version, "undo")}
+      className="min-h-11 w-full font-semibold underline underline-offset-2">
+      {p.replace ? "Restore original" : "Remove copy"}
+    </button>
+  );
+  const earlier = listing.filter(p => !p.current || !versions.includes(p.current));
   return (
-    <section className="space-y-2" aria-label="Private Lightroom Picks">
-      <p className="font-semibold">Your Picks · Private review</p>
-      <p className="text-realtor-muted">Download the full-size edits here. The realtor gallery stays unchanged.</p>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+    <section className="space-y-3" aria-label="Lightroom Picks">
+      <div className="space-y-1">
+        <p className="font-semibold">Your Picks</p>
+        <p className="text-realtor-muted">
+          Picks stay private until you add them to the shared listing.
+          {matched && <> <strong>Use edit</strong> keeps the original’s position. <strong>Add a copy</strong> keeps both.</>}
+          {" "}No email is sent.
+        </p>
+      </div>
+      <p role="status" className="text-xs font-semibold empty:hidden">{message}</p>
+      <div className="grid gap-3 min-[365px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
         {versions.map((v, index) => {
           const url = "/api/admin/lightroom/" + bookingId + "/review/" + v;
+          const saved = listing.find(p => p.current === v);
           return (
-            <figure key={v} className="min-w-0 overflow-hidden rounded-lg border border-realtor-primary/10 bg-white">
+            <figure key={v} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-realtor-primary/15 bg-white">
               <a href={url} target="_blank" rel="noopener noreferrer">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={url} alt={"Preview Pick " + (index + 1)} loading="lazy" className="aspect-[4/3] w-full object-contain" />
               </a>
-              <a href={url + "?download=1"} download className="flex min-h-11 flex-wrap items-center justify-center gap-1 p-2 text-xs font-semibold">
-                <Download size={14} aria-hidden /> Download {index + 1}
-              </a>
+              <figcaption className="flex grow flex-col items-center p-2 text-center text-xs">
+                {saved?.version === v ? (
+                  <span className="flex min-h-11 items-center gap-1 font-semibold"><Check size={15} aria-hidden />In listing</span>
+                ) : (
+                  <button type="button" disabled={disabled}
+                    onClick={() => void save(v, (saved?.replace ?? matched) ? "replace" : "add")}
+                    className="studio-primary min-h-11 w-full !whitespace-normal !px-2 !text-xs">
+                    {saved ? "Update listing" : matched ? "Use edit" : "Add to listing"}
+                  </button>
+                )}
+                {saved ? undo(saved) : matched && (
+                  <button type="button" disabled={disabled} onClick={() => void save(v, "add")}
+                    className="min-h-11 w-full font-semibold underline underline-offset-2">Add a copy</button>
+                )}
+                <a href={url + "?download=1"} download className="mt-auto flex min-h-11 flex-wrap items-center justify-center gap-1 text-realtor-muted">
+                  <Download size={14} aria-hidden /> Download {index + 1}
+                </a>
+              </figcaption>
             </figure>
           );
         })}
       </div>
+      {earlier.length > 0 && <div className="space-y-2">
+        <p className="font-semibold">Previously added</p>
+        {earlier.map((p, i) => <div key={p.version} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white p-2 text-xs">
+          <a href={p.preview} target="_blank" rel="noopener noreferrer">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img loading="lazy" src={p.preview} alt={"Listing edit " + (i + 1)} className="h-16 w-24 rounded-md object-contain" />
+          </a>
+          <span>{undo(p)}</span>
+        </div>)}
+      </div>}
     </section>
   );
 }

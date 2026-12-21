@@ -5,7 +5,8 @@ import { galleryFiles, galleryResponse, unavailablePhotos } from "@/lib/media/ga
 import { transformFinalJpeg } from "@/lib/media/finals/transforms";
 import { deliveryBooking, readDeliveryRows, type Viewer } from "./delivery-reader";
 import { readDownloadLayout, verifyDownload } from "./download-layout";
-import { keyedPhotos } from "./iguide-photo-keys";
+import { readListingEdits, readListingJpeg } from "./listing-edits";
+import { listingPhotos } from "./iguide-photo-keys";
 import { listingMedia } from "./listing-media";
 import { readyMedia } from "./realtor-media";
 import { buildDeliveryLinks } from "./delivery-links";
@@ -56,11 +57,12 @@ export async function downloadIGuidePhotos(
     if (error || !data) throw Error("Unavailable media");
     const ready = readyMedia(data, booking);
     const media = listingMedia(ready, booking);
-    const source = keyedPhotos(media.photos);
-    const photos = media.previewOnly ? [] : source;
-    return { ready, photos, source };
+    const edits = await readListingEdits(booking);
+    const gallery = listingPhotos(booking.id, media, edits);
+    const photos = gallery.previewOnly ? [] : gallery.photos;
+    return { ready, photos, source: gallery.photos, edits };
   };
-  const [{ ready, photos, source }, layout] = await Promise.all([
+  const [{ ready, photos, source, edits }, layout] = await Promise.all([
     load(),
     readDownloadLayout(booking, "iguide", signal),
   ]);
@@ -68,7 +70,7 @@ export async function downloadIGuidePhotos(
     // The only pass-through is a currently supplied ZIP with no individual
     // gallery or prior curation. Never silently replace a gallery by its cover.
     if (
-      legacyZip &&
+      legacyZip && !edits.length &&
       (!layout.revision ||
         (source.length === 1 &&
           !layout.hidden.length &&
@@ -89,7 +91,13 @@ export async function downloadIGuidePhotos(
   const files = galleryFiles(
     photos.map((photo) => ({
       id: photo.id,
-      load: (s: AbortSignal) => loadPhoto(photo.url, mls, s),
+      async load(s: AbortSignal) {
+        if (!photo.url.startsWith("/api/listing-proof/")) return loadPhoto(photo.url, mls, s);
+        const edit = edits.find(e => e.id === photo.id);
+        if (!edit) throw Error("Missing edit");
+        const bytes = await readListingJpeg(booking, edit);
+        return mls ? (await transformFinalJpeg(bytes, "mls", { signal: s })).bytes : bytes;
+      },
     })),
     layout,
     single ? [single] : undefined,
@@ -108,11 +116,15 @@ export async function downloadIGuidePhotos(
         current.iguide_id !== booking.iguide_id ||
         current.iguide_portal_id !== booking.iguide_portal_id ||
         current.owner_id !== booking.owner_id ||
+        current.property_id !== booking.property_id ||
+        current.organization_id !== booking.organization_id ||
         current.realtor_media_access !== "download"
       )
         throw Error("Listing changed");
-      const next = (await load()).photos;
-      if (next.length !== photos.length || next.some((photo, i) => photo.id !== photos[i].id))
+      const latest = await load();
+      const next = latest.photos;
+      if (JSON.stringify(latest.edits) !== JSON.stringify(edits) ||
+          next.length !== photos.length || next.some((photo, i) => photo.id !== photos[i].id))
         throw Error("Gallery changed");
     },
   });

@@ -293,7 +293,7 @@ export default function DeliveryView({
         {photos.length > 0 && (
           <>
             <h2 className="text-lg font-semibold">
-              {media.previewOnly ? "iGUIDE preview" : "iGUIDE photos"}
+              {media.previewOnly ? "iGUIDE preview" : media.edited ? "Listing photos" : "iGUIDE photos"}
             </h2>
             <ListingGallery
               items={photos}
