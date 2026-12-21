@@ -6,6 +6,7 @@ import {
   companySlugDraft,
   normalizeCompanySlug,
 } from "@/lib/platform/company-slug";
+import { companySignInPath } from "@/lib/platform/company-welcome";
 
 import { acceptBetaCompanyInvite } from "./actions";
 
@@ -157,12 +158,20 @@ export default function BetaCompanyForm({
       </fieldset>
 
       {state?.error ? (
-        <p
-          role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-        >
-          {state.error}
-        </p>
+        <div>
+          <p
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+          >
+            {state.error}
+          </p>
+          <a
+            href={companySignInPath()}
+            className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-realtor-primary underline"
+          >
+            Already finished setup? Sign in to your company
+          </a>
+        </div>
       ) : null}
     </form>
   );

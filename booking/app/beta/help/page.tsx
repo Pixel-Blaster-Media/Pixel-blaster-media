@@ -45,7 +45,7 @@ const questions = [
   ],
   [
     "Setup stopped partway through",
-    "Retry with the same name, handle, colours and catalogue choice. If you see a reference number, give it to the person who invited you. Keep using the same email.",
+    "If you finished setup in another tab or on another device, use company sign-in with your invited email. Otherwise, retry with the same name, handle, colours and catalogue choice. If you see a reference number, give it to the person who invited you.",
   ],
   [
     "I received a welcome email but can’t sign in",

@@ -6,7 +6,7 @@
   "app/admin/settings/companies/page.tsx": "32019fbb6a12e3a290a0d06a11aad24bb2add08ea09bf6f8b9a7a5bca0b7408c",
   "app/admin/settings/page.tsx": "8f443592cd16694c19b5f8321e01e63b724ad1993fd0b7acb9f39f175c43905b",
   "app/auth/magic/page.tsx": "13bb00a832da50b91f67782a66274316b24051c1b9f841199fefe1b9c31a8887",
-  "app/beta/help/page.tsx": "aa8c1c7363465ed1e1930e31797f96c432a7d0167a564361c4dfb0818e9bce6a",
-  "app/beta/onboarding/BetaCompanyForm.tsx": "6149b441ef06477f73c2532fdc8db6e7e31085efbf66673018ce958b5b0d99f9",
+  "app/beta/help/page.tsx": "45f63249a11e5d010d48a632db39d85f30c31fa64c44fdc4bff5da37131a2dbc",
+  "app/beta/onboarding/BetaCompanyForm.tsx": "52c15d79365f49f42d8483d19f1595246419d67a958ee70ffb5c5624a4d40fd5",
   "app/beta/onboarding/page.tsx": "16df4c3cff8601d954d7d5a71449ee09f63ae4d3a0ef59cd7321c371586a2145"
 }

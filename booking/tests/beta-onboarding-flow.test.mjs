@@ -104,19 +104,20 @@ test("a cross-site redirect gets one same-site retry, without disclosing the inv
 });
 
 test("company details wait for the controlled form before accepting input", () => {
-  function render(hydrated, pending) {
+  function render(hydrated, pending, state = null) {
     const { default: Form } = loadSource(
       "app/beta/onboarding/BetaCompanyForm.tsx",
       {
         react: {
           ...React,
-          useActionState: () => [null, "/beta/onboarding", pending],
+          useActionState: () => [state, "/beta/onboarding", pending],
           ...(hydrated && {
             useSyncExternalStore: (_, snapshot) => snapshot(),
           }),
         },
         "react/jsx-runtime": jsx,
         "@/lib/platform/company-slug": slug,
+        "@/lib/platform/company-welcome": welcome,
         "./actions": { acceptBetaCompanyInvite: assert.fail },
       },
     );
@@ -141,6 +142,17 @@ test("company details wait for the controlled form before accepting input", () =
   );
   assert.match(ready, /Create my company/);
   assert.match(render(true, true), /<fieldset[^>]* disabled=""/);
+  const retry = render(true, false, {
+    ok: false,
+    error: "Check the other tab",
+  });
+  assert.match(retry, /Already finished setup/);
+  assert.ok(
+    retry.includes(
+      'href="' + welcome.companySignInPath().replaceAll("&", "&amp;") + '"',
+    ),
+  );
+  assert.doesNotMatch(ready, /Already finished setup/);
 });
 
 test("tester help works without an account, a setup token or an invite lookup", () => {
