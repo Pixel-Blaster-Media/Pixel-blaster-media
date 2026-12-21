@@ -140,7 +140,10 @@ async function check(version, port, mobile) {
       await page.waitForFunction((name) => document.activeElement.getAttribute("aria-label") === name, section);
     if (anchor === "PDF · Feet") {
       assert.equal((await response.body()).subarray(0, 4).toString(), "%PDF");
-      await page.locator("canvas").first().waitFor();
+      const plan = page.getByRole("region", { name: "Floor plan preview" }).locator("canvas");
+      await plan.waitFor();
+      assert.match(await plan.getAttribute("aria-label"), /^Floor plan page 1 of 1/);
+      assert.ok(await plan.evaluate((canvas) => canvas.width > 0 && canvas.height > 0));
       await page.getByText("Loading floor plan…").waitFor({ state: "hidden" });
       assert.equal(await page.getByText(/preview couldn’t load/).count(), 0);
     }

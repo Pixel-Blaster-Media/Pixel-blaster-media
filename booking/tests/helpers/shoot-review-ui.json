@@ -10,6 +10,7 @@
   "app/portal/[propertyId]/page.tsx": "d89e797d8171586dc864b957a3372964aa8d7643a0382c62d5bd20b505e65c21",
   "components/media/DeliveryView.tsx": "d6d80cf0aaff912de9bc34d1768fce4f1e23220397f60b16a580137a98c94f68",
   "components/media/FinalsGallery.tsx": "16b8634b040c9f4950c907808dbe7e8fb3d9ac8d24b3c63026347cc143fd6914",
+  "components/media/FloorPlanPreview.tsx": "abc3fe44508e9eac03894456dfdf32b0dde747ccdf2f3d2d4a91b0500fe2a309",
   "components/media/PhotoFeedback.tsx": "e93aa3c016b0cfb61f92e2af0ba9bee54bd643c95ec196b3ef3997382dc63763",
   "components/media/PhotoFinalsWorkspace.tsx": "b7fe9d7a8a5ed6a5db987642a5138965543a9db99bbdc221b39401113bd3afb3",
   "tests/shoot/Markup.tsx": "d4e83de2ea8febb625d9ab8591ea5ca84c5dcad2649ad5efa5969cf21ffee8b2"

@@ -164,11 +164,12 @@ const server = http.createServer(async (req, res) => {
       p = url.pathname;
     if (p === "/bundle.js") return end(200, "text/javascript", client);
     if (p === "/styles.css") return end(200, "text/css", css);
-    if (p === "/pdfjs-dist/build/pdf.worker.min.mjs")
+    // The comparison checkout still uses the standard worker.
+    if (p === "/pdfjs-dist/build/pdf.worker.min.mjs" || p === "/pdfjs-dist/legacy/build/pdf.worker.min.mjs")
       return end(
         200,
         "text/javascript",
-        fs.readFileSync(require.resolve("pdfjs-dist/build/pdf.worker.min.mjs")),
+        fs.readFileSync(require.resolve(p.slice(1))),
       );
     if (p === "/favicon.ico") return end(204, "image/png", "");
     let role = req.headers.cookie?.match(/(?:^|; )sample=(\w+)/)?.[1];
