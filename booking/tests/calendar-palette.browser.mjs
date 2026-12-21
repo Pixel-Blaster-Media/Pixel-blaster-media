@@ -1,5 +1,6 @@
 // Real CalendarWeekView + production CSS; no authenticated/backend operations.
 // PIXEL_BROWSER_TOOLS=/path/to/node_modules PIXEL_CALENDAR_EVIDENCE=/tmp/evidence node tests/calendar-palette.browser.mjs
+// Set PIXEL_BROWSER_CHANNEL=chromium to use the matching Playwright browser.
 // PIXEL_CALENDAR_BASELINE=1 captures the unmodified baseline (no new-palette assertions).
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,7 +32,10 @@ import React from 'react'; import {createRoot} from 'react-dom/client';
 import Calendar from './app/admin/calendar/CalendarWeekView';
 const days=Array.from({length:7},(_,i)=>({key:'2026-09-'+(13+i),dateInput:'2026-09-'+(13+i),label:'Sep '+(13+i),shortLabel:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][i],enabled:true,workStartMinutes:540,workEndMinutes:1020}));
 const f=window.fixture;
-createRoot(document.getElementById('root')).render(<div className={f.app?'pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop':'admin-earth realtor-theme realtor-backdrop'} data-pixel-default-palette={f.defaultOrg?true:undefined} style={f.custom?{'--realtor-primary':'#993366','--realtor-primary-rgb':'153 51 102'}:{}}><aside style={{fontSize:12,padding:8}}>LOCAL REAL CALENDAR FIXTURE · Fictional data · No submissions</aside><Calendar days={days} items={f.items} catalogItems={[]} navigation={{previousHref:'/fixture',todayHref:'/fixture',nextHref:'/fixture',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<span>Fixture sources</span>}/></div>);
+createRoot(document.getElementById('root')).render(<div className={f.app?'pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop':'admin-earth realtor-theme realtor-backdrop'} data-pixel-default-palette={f.defaultOrg?true:undefined} style={f.custom?{'--realtor-primary':'#993366','--realtor-primary-rgb':'153 51 102'}:{}}><main style={{display:'flex',flexDirection:'column',height:'100dvh'}}>
+  <aside style={{fontSize:12,padding:8}}>LOCAL REAL CALENDAR FIXTURE · Fictional data · No submissions</aside>
+  <div className="studio-calendar-page"><Calendar days={days} items={f.items} catalogItems={[]} navigation={{previousHref:'/fixture',todayHref:'/fixture',nextHref:'/fixture',search:'',weekValue:null,clearSearchHref:null}} calendarMenu={<span>Fixture sources</span>}/></div>
+</main></div>);
 `,resolveDir:source,loader:'tsx'},bundle:true,write:false,metafile:true,format:'iife',platform:'browser',jsx:'automatic',tsconfig:source+'/tsconfig.json',plugins:[{name:'readonly-boundaries',setup(b){
   b.onResolve({filter:/AddressAutocomplete$/},a=>({path:a.path,namespace:'address'}));
   b.onLoad({filter:/.*/,namespace:'address'},()=>({contents:'export default function AddressAutocomplete(){return null}'}));
@@ -42,7 +46,7 @@ createRoot(document.getElementById('root')).render(<div className={f.app?'pixel-
 const evidence = process.env.PIXEL_CALENDAR_EVIDENCE;
 const baseline = Boolean(process.env.PIXEL_CALENDAR_BASELINE);
 if(evidence){fs.mkdirSync(evidence,{recursive:true});fs.writeFileSync(path.join(evidence,'module-manifest.json'),JSON.stringify(bundle.metafile,null,2));}
-const browser = await chromium.launch({channel:'chrome',headless:true});
+const browser = await chromium.launch({channel:process.env.PIXEL_BROWSER_CHANNEL || 'chrome',headless:true});
 const results=[], failures=[];
 function check(value,message){if(!value)failures.push(message);}
 const rgb = value => value.match(/[\d.]+/g).slice(0,3).map(Number);
@@ -63,7 +67,7 @@ try {
   await page.evaluate(f=>{window.fixture=f},{items:fixtures,custom:variant==='custom'||variant==='root-only',app:variant!=='nonapp',defaultOrg:variant==='default'||variant==='nonapp'});
   await page.addScriptTag({content:bundle.outputFiles[0].text});
   await page.getByText('Confirmed fixture',{exact:true}).filter({visible:true}).first().waitFor();
-  // Mobile starts on the real day view. Collect its cards and desktop cards,
+  // Collect visible mobile week cards and desktop cards,
   // including below-the-fold events without changing their geometry.
   const cards=await page.evaluate(()=>Array.from(document.querySelectorAll('button,div')).filter(e=>e.classList.contains('absolute')&&e.classList.contains('border-l-[3px]')&&e.getBoundingClientRect().width>0).map(e=>{
    const s=getComputedStyle(e),r=e.getBoundingClientRect();return {text:e.innerText,bg:s.backgroundColor,color:s.color,border:s.borderColor,left:s.borderLeftColor,shadow:s.boxShadow,geometry:[r.x,r.y,r.width,r.height],radius:s.borderRadius,overflow:[s.overflowX,s.overflowY,e.scrollWidth,e.scrollHeight,e.clientWidth,e.clientHeight],children:Array.from(e.querySelectorAll('p,span')).map(p=>({text:p.textContent,color:getComputedStyle(p).color,opacity:getComputedStyle(p).opacity,radius:getComputedStyle(p).borderRadius}))};

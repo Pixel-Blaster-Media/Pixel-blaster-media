@@ -60,14 +60,19 @@ const bundle = await build({
   stdin: { resolveDir: root, loader: 'tsx', contents: `
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import Calendar from './app/admin/calendar/CalendarWeekView';
+    import AdminWorkspace from './app/admin/AdminWorkspace';
+    import Heading from './app/admin/AdminPageHeading';
     const week = window.fixture;
     createRoot(document.getElementById('root')).render(
       <React.StrictMode><div className="pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop" data-pixel-default-palette="true">
-        <main className="studio-content"><p>Local calendar test · no bookings or external services</p>
+        <AdminWorkspace name="Test studio" logoUrl={null} signOutAction={() => {throw Error('Unexpected sign out')}}>
+        <div className="studio-calendar-page space-y-3">
+          <Heading eyebrow="Schedule" title="Calendar" />
           <Calendar days={week.days} items={week.items} catalogItems={[]}
             navigation={{previousHref:'/admin/calendar',todayHref:'/admin/calendar',nextHref:'/admin/calendar',search:'fixture search',weekValue:null,clearSearchHref:null}}
             calendarMenu={<div data-fixture-calendar-menu dangerouslySetInnerHTML={{__html:window.fixtureMenu}}/>}/>
-        </main>
+        </div>
+        </AdminWorkspace>
       </div></React.StrictMode>);
   ` },
   bundle: true, write: false, metafile: true, format: 'iife', platform: 'browser', jsx: 'automatic',
@@ -78,7 +83,7 @@ const bundle = await build({
     b.onResolve({ filter: /^next\/|\/actions$/ }, a => ({ path: a.path, namespace: 'boundary' }));
     b.onLoad({ filter: /.*/, namespace: 'boundary' }, a => ({ resolveDir: root, contents: a.path === 'next/link'
       ? 'import React from "react";export default function Link({children,...props}){return React.createElement("a",props,children)}'
-      : `export const useRouter=()=>({refresh(){throw Error('Unexpected refresh')}});
+      : `export const usePathname=()=>"/admin/calendar",useRouter=()=>({refresh(){throw Error('Unexpected refresh')}});
         const denied=()=>{window.mutationAttempts++;throw Error('No calendar writes in this fixture')};
         export const updateBookingAddressFromCalendar=denied,updateBookingServicesFromCalendar=denied,addCalendarBlock=denied,deleteCalendarBlock=denied,updateCalendarBlock=denied,createAdminShoot=denied,moveCalendarBlock=denied,rescheduleCalendarShoot=denied,searchRealtors=denied;`,
     }));
@@ -108,14 +113,14 @@ try {
       if (url.pathname === '/fixture.js') return route.fulfill({ contentType: 'text/javascript', body: bundle.outputFiles[0].text });
       if (url.pathname === '/fixture.css') return route.fulfill({ contentType: 'text/css', body: css });
       if (url.pathname !== '/admin/calendar') { unexpected.push(url.href); return route.abort(); }
-      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script>window.mutationAttempts=0;window.fixture=${JSON.stringify(weekFixture('2026-10-18'))};window.fixtureMenu=${JSON.stringify(menu).replaceAll('<', '\\u003c')}</script><script src="/fixture.js"></script></body></html>` });
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="/fixture.css"></head><body><div id="root"></div><script>window.mutationAttempts=0;window.fixture=${JSON.stringify(weekFixture('2026-10-18'))};window.fixtureMenu=${JSON.stringify(menu).replaceAll('<', '\\u003c')}</script><script src="/fixture.js"></script></body></html>` });
     });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.clock.setFixedTime(new Date('2026-10-23T12:52:00Z'));
     await page.goto('http://calendar.test/admin/calendar');
     const timeline = page.getByRole('region', { name: 'Continuous week calendar' });
-    const today = page.getByRole('link', { name: 'Today', exact: true }).filter({ visible: true });
+    const today = page.locator('.calendar-toolbar [data-calendar-today]').filter({ visible: true });
     await expect(timeline).toBeVisible();
     await expect(page.getByText('Loading adjoining weeks…')).toHaveCount(0);
     const position = date => timeline.evaluate((el, date) => {
@@ -124,6 +129,31 @@ try {
         scrollLeft: el.scrollLeft, scrollTop: el.scrollTop, width: el.clientWidth };
     }, date);
     const before = await position('2026-10-23');
+    const assertPhoneFrame = async scroller => {
+      const toolbar = page.locator('.calendar-toolbar');
+      const tabs = page.getByRole('navigation', { name: 'Mobile workspace navigation' });
+      const [bar, schedule, nav] = await Promise.all([toolbar, scroller, tabs].map(node => node.boundingBox()));
+      const viewport = page.viewportSize();
+      assert.equal(await page.evaluate(() => scrollY), 0, 'the document never takes over vertical scrolling');
+      assert.equal(await page.evaluate(() => document.documentElement.scrollHeight), viewport.height);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), viewport.width);
+      assert.equal(bar.y, 0, 'the dates stay at the top');
+      assert.ok(bar.y + bar.height <= schedule.y + 1, 'toolbar never overlaps the schedule');
+      assert.ok(Math.abs(schedule.y + schedule.height - nav.y) <= 1, 'no gap or hidden time above the tabs');
+      assert.equal(nav.y + nav.height, viewport.height);
+      if (scroller === timeline) {
+        const anchor = await timeline.locator('.calendar-corner').boundingBox();
+        assert.ok(Math.abs(anchor.y - schedule.y - 1) <= 1, 'sticky header remains exposed');
+        assert.ok(anchor.x === schedule.x, 'hours stay pinned');
+      }
+    };
+    if (width < 768) {
+      await expect.poll(async () => (await position('2026-10-23')).left).toBeCloseTo(64, 0);
+      await assertPhoneFrame(timeline);
+      const dayWidth = (await timeline.locator('[data-calendar-day-header="2026-10-23"]').boundingBox()).width;
+      assert.equal(Math.round(dayWidth * 2 + 64), width, 'two complete days on a phone');
+      await expect(page.locator('[aria-current="date"]')).toHaveAttribute('data-calendar-day-button', '2026-10-23');
+    }
     const activateToday = () => width < 768 ? today.tap() : today.click();
     const assertVisibleDate = async date => {
       const label = page.locator('[data-calendar-visible-date]');
@@ -133,7 +163,10 @@ try {
       }).format(new Date(`${date}T12:00:00Z`)));
       await expect(page.locator('[data-calendar-day-button][aria-pressed="true"]')).toHaveCount(1);
       await expect(page.locator('[data-calendar-day-button][aria-pressed="true"]')).toHaveAttribute('data-calendar-day-button', date);
-      await expect(label).toBeInViewport();
+      // The full date is announced. The visible month and pressed day stay
+      // on screen together, including during a vertical scroll.
+      await expect(page.locator('.calendar-month > span')).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('[data-calendar-day-button][aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
     };
     const leadingDate = () => timeline.evaluate(el => [...el.querySelectorAll('[data-calendar-day-header]')]
       .find(node => node.getBoundingClientRect().right > el.getBoundingClientRect().left + 65)?.dataset.calendarDayHeader);
@@ -173,23 +206,53 @@ try {
     }
     if (width < 768) {
       // Choosing a day must move the continuous grid, not just highlight a button.
-      const dayStrip = page.locator('.grid-cols-7').filter({ visible: true });
+      const dayStrip = page.getByRole('group', { name: 'Dates this week' });
       await dayStrip.getByRole('button').nth(2).tap();
       await assertSnap('2026-10-20', 355);
       if (process.env.CALENDAR_CASE === 'date-strip') { await context.close(); continue; }
       // Partial columns and natural panning keep the date strip honest.
-      await timeline.evaluate(el => { el.scrollLeft += 75; });
+      const dayWidth = (await timeline.locator('[data-calendar-day-header="2026-10-20"]').boundingBox()).width;
+      await timeline.evaluate((el, w) => { el.scrollLeft += w / 2; }, dayWidth);
       await assertVisibleDate('2026-10-20');
-      await timeline.evaluate(el => { el.scrollLeft += 60; });
+      await timeline.evaluate((el, w) => { el.scrollLeft += w / 2 + 5; }, dayWidth);
       await assertVisibleDate('2026-10-21');
       const view = name => page.getByRole('button', { name, exact: true }).filter({ visible: true });
       await view('day').tap();
       await assertVisibleDate('2026-10-21');
+      const day = page.getByRole('region', { name: 'Day schedule' });
+      await day.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await assertPhoneFrame(day);
+      const portrait = page.viewportSize();
+      // Even a week with no appointments must be navigable in a short viewport.
+      await page.setViewportSize({ width, height: 568 });
+      await view('agenda').tap();
+      const agenda = page.getByRole('region', { name: 'Weekly agenda' });
+      await assertPhoneFrame(agenda);
+      await assertVisibleDate('2026-10-21');
+      await agenda.evaluate(el => { el.scrollTop = 0; });
+      await assertVisibleDate('2026-10-18');
+      await dayStrip.getByRole('button').last().tap();
+      await assertVisibleDate('2026-10-24');
+      await expect(agenda.locator('[data-agenda-day="2026-10-24"]')).toBeInViewport();
       await view('week').tap();
-      await assertSnap('2026-10-21');
+      await assertSnap('2026-10-24', 355);
+      const jump = page.getByLabel('Jump to date');
+      await jump.fill('2026-12-31');
+      await assertSnap('2026-12-31', 355);
+      await expect(page.locator('.calendar-month')).toHaveText('December 2026');
+      await jump.fill('2026-10-21');
+      await assertSnap('2026-10-21', 355);
+      await page.setViewportSize({ width: 844, height: 390 });
+      await assertSnap('2026-10-21', 355);
+      await assertPhoneFrame(timeline);
+      await page.setViewportSize({ width, height: portrait.height - 90 });
+      await assertSnap('2026-10-21', 355);
+      await assertPhoneFrame(timeline);
+      await page.setViewportSize(portrait);
+      await assertSnap('2026-10-21', 355);
       const cdp = await context.newCDPSession(page);
-      const swipe = async (dx, dy) => {
-        const box = await timeline.boundingBox();
+      const swipe = async (dx, dy, scroller = timeline) => {
+        const box = await scroller.boundingBox();
         const x = dx < 0 ? box.x + box.width - 25 : box.x + 90;
         const y = box.y + Math.min(160, box.height / 2);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
@@ -200,9 +263,9 @@ try {
         await page.waitForTimeout(120);
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await expect.poll(async () => {
-          const first = await timeline.evaluate(el => [el.scrollLeft, el.scrollTop]);
+          const first = await scroller.evaluate(el => [el.scrollLeft, el.scrollTop]);
           await page.waitForTimeout(100);
-          return timeline.evaluate((el, first) => Math.abs(el.scrollLeft - first[0]) + Math.abs(el.scrollTop - first[1]), first);
+          return scroller.evaluate((el, first) => Math.abs(el.scrollLeft - first[0]) + Math.abs(el.scrollTop - first[1]), first);
         }).toBeLessThan(1);
       };
       for (const dx of [-140, 140]) {
@@ -222,8 +285,24 @@ try {
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await assertVisibleDate(visibleDate);
       await expect(today).toBeInViewport();
+      await assertPhoneFrame(timeline);
+      await timeline.evaluate(el => { el.scrollTop = el.scrollHeight; });
+      await assertPhoneFrame(timeline);
+      await expect(timeline.locator('[data-calendar-drop-day="' + visibleDate + '"] button').last()).toBeInViewport();
       if (evidence) await page.screenshot({ path: path.join(evidence, `mobile-scrolled-${width}.png`) });
       await page.evaluate(() => window.scrollTo(0, 0));
+      // Swiping in Day can cross a week boundary without triggering a
+      // booking or a vertical scroll of the workspace.
+      await activateToday();
+      await dayStrip.getByRole('button').last().tap();
+      await view('day').tap();
+      await swipe(-140, 0, day);
+      await assertVisibleDate('2026-10-25');
+      await swipe(140, 0, day);
+      await assertVisibleDate('2026-10-24');
+      await assertPhoneFrame(day);
+      await expect(page.locator('.calendar-sheet')).toHaveCount(0);
+      await view('week').tap();
       await cdp.detach();
       await activateToday(); await assertSnap('2026-10-23');
       for (const [direction, dates] of [
@@ -296,7 +375,7 @@ try {
     assert.deepEqual(errors, []);
     assert.deepEqual(unexpected, []);
     await context.close();
-    console.log(`${width}px: toolbar/menu Today, repeated clicks, scroll away/back, evicted date, slow reads, bounded continuous scroll, Home/PageUp/PageDown, vertical position and search passed${width < 768 ? '; date taps, date context, native horizontal/vertical touch, week/month navigation passed' : ''}`);
+    console.log(`${width}px: toolbar/menu Today, repeated clicks, scroll away/back, evicted date, slow reads, bounded continuous scroll, Home/PageUp/PageDown, vertical position and search passed${width < 768 ? '; date taps, date context, native touch, view changes, full-height scrolling, rotation and week/month navigation passed' : ''}`);
   }
 } catch (error) {
   if (evidence) {

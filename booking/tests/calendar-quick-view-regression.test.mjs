@@ -65,7 +65,7 @@ test("mobile day schedule uses one unified Apple-inspired canvas", () => {
   );
   assert.match(
     calendarSource,
-    /ref=\{mobileTimelineScrollRef\}[\s\S]{0,180}className="h-\[68dvh\][^\n]*overflow-y-auto overscroll-contain \[-webkit-overflow-scrolling:touch\]"/,
+    /ref=\{mobileTimelineScrollRef\}[\s\S]{0,180}className="calendar-day-scroll overflow-y-auto overscroll-contain \[-webkit-overflow-scrolling:touch\]"/,
   );
   assert.match(
     calendarSource,
@@ -83,6 +83,15 @@ test("mobile day schedule uses one unified Apple-inspired canvas", () => {
     restrainedEventCards && restrainedEventCards.length >= 2,
     "Mobile and desktop appointment cards should use restrained rounded corners and a leading status edge",
   );
+});
+
+test("the mobile calendar fits the dynamic viewport and gives the remaining space to the schedule", () => {
+  assert.match(bottomNavSource, /\.studio-workspace\.pixel-app-skin:has\(\.studio-calendar-page\)\s*{[^}]*height:100dvh[^}]*safe-area-inset-top/);
+  assert.match(bottomNavSource, /:has\(\.studio-calendar-page\) \.studio-bottom-nav\s*{[^}]*position:relative[^}]*flex-shrink:0/);
+  assert.match(bottomNavSource, /\.calendar-board \.studio-calendar-timeline,\.calendar-board \.calendar-alternate\s*{[^}]*min-height:0[^}]*max-height:none[^}]*overflow:auto/);
+  assert.match(bottomNavSource, /\.calendar-day-scroll\s*{[^}]*min-height:0[^}]*flex:1/);
+  assert.doesNotMatch(calendarSource, /h-\[68dvh\]|min-h-\[520px\]|pb-28 md:hidden/);
+  assert.doesNotMatch(bottomNavSource, /\.studio-calendar-timeline\s*{[^}]*max-height:62dvh/);
 });
 
 test("calendar booking quick view exposes an inline date and time reschedule action", () => {
@@ -162,7 +171,7 @@ test("calendar surfaces use the shared warm workspace palette", () => {
   assert.match(calendarSource, /border-realtor-primary\/10/);
   assert.match(calendarSource, /grid grid-cols-3 rounded-xl bg-realtor-soft\/70/);
   assert.match(calendarSource, /aria-label="Calendar view"/);
-  assert.match(calendarSource, /focus-visible:ring-2/);
+  assert.match(bottomNavSource, /\.calendar-phone-header :is\(a,button\):focus-visible,\.calendar-month:focus-within\s*{[^}]*outline:2px solid var\(--realtor-primary\)/);
   assert.match(
     calendarDataSource,
     /statusClass:\s*calendarStatusPill\(booking\.status\)/,

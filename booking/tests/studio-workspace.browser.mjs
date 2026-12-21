@@ -65,6 +65,9 @@ export const action=async(...args)=>{if(typeof window==='undefined')throw Error(
 `;
 function plugin(server = false) { return { name: 'isolated-providers', setup(b) {
   if(server){
+    // Keep the native image library out of the CommonJS fixture bundle. Its
+    // ESM entry resolves the binary from import.meta.url at runtime.
+    b.onResolve({filter:/^sharp$/},()=>({path:require.resolve('sharp'),external:true}));
     b.onResolve({filter:/^\.\/CalendarWeekView$/},a=>({path:a.path,namespace:'calendar-island'}));
     b.onResolve({filter:/^\.\/calendar-data$/},a=>({path:a.path,namespace:'calendar-data'}));
   }
@@ -269,6 +272,34 @@ else {
     const mobile = await touch.newPage(); await mobile.clock.setFixedTime(new Date('2026-10-07T16:00:00Z')); await mobile.goto(baseURL+'/admin/calendar');
     const mobileTimeline = mobile.getByRole('region',{name:'Continuous week calendar'});
     await expect(mobile.getByText('Loading adjoining weeks…')).toHaveCount(0);
+    // Touching the edge of a shoot must never open the time slot under it.
+    // An intentional overlap is still possible in the Add sheet.
+    const shootDay = mobileTimeline.locator('[data-calendar-drop-day="2026-10-07"]');
+    await expect(shootDay.getByRole('button', { name: 'Select Oct 7 9:00 AM' })).toBeDisabled();
+    await expect(shootDay.getByRole('button', { name: 'Select Oct 7 10:30 AM' })).toBeEnabled();
+    await mobile.getByRole('button', { name: 'Add a shoot or blocked time' }).tap();
+    const create = mobile.locator('div.calendar-sheet');
+    await create.getByLabel('Adjust time manually').selectOption('09:00');
+    await expect(create).toContainText('Oct 7 at 9:00 AM');
+    const [sheet, tabs] = await Promise.all([create.boundingBox(), mobile.locator('.studio-bottom-nav').boundingBox()]);
+    assert.ok(sheet.y + sheet.height < tabs.y, 'the create sheet clears the navigation');
+    await create.getByRole('button', { name: 'Close', exact: true }).tap();
+    await shootDay.getByRole('button', { name: /Open or drag 42 Cedar Close/ }).tap();
+    const details = mobile.getByRole('dialog');
+    await expect(details.getByRole('heading', { name: '42 Cedar Close' })).toBeVisible();
+    await details.getByRole('button', { name: 'Close', exact: true }).tap();
+    assert.deepEqual(await mobile.evaluate(()=>window.fixture.actions),[]);
+    const mobileView = name => mobile.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name });
+    await mobileView(/^agenda$/i).tap();
+    const agenda = mobile.getByRole('region', { name: 'Weekly agenda' });
+    await agenda.locator('[data-agenda-day="2026-10-07"]').getByRole('button', { name: /42 Cedar Close/ }).tap();
+    await details.getByRole('button', { name: 'Close', exact: true }).tap();
+    await expect(mobile.locator('[data-calendar-day-button][aria-pressed=true]')).toHaveAttribute('data-calendar-day-button', '2026-10-07');
+    await mobile.getByRole('button', { name: 'Add a shoot or blocked time' }).tap();
+    await expect(create).toContainText('Oct 7 at');
+    await create.getByRole('button', { name: 'Close', exact: true }).tap();
+    await mobileView(/^week$/i).tap();
+    checks.push('occupied slots, intentional overlap via Add, read-only details and Agenda date retention');
     await mobileTimeline.scrollIntoViewIfNeeded();
     const touchBox = await mobileTimeline.boundingBox(), cdp = await touch.newCDPSession(mobile);
     const touchStart = await mobileTimeline.evaluate(el=>el.scrollLeft);

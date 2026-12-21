@@ -1,6 +1,7 @@
 import { beforeSpeedUi } from './booking-speed-ui-boundary.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 // Reverse only the Today/date navigation and visible-date UI, preserving the previous snapshots.
@@ -42,7 +43,16 @@ function beforeHelperCleanup(path, source) {
   return prior;
 }
 
+// Check the entire mobile view before replaying the previous release's exact
+// hunks. Keep its desktop and edit code covered by the same history checks.
+const reviewedMobileView = 'c2e0c18867bead52375675fb190e01d66d4acb2cb6e15bf289905ba78f3009ff';
 export function beforeCalendarTodayUi(path, source) {
+  if (path === 'app/admin/calendar/CalendarWeekView.tsx') {
+    assert.equal(createHash('sha256').update(source).digest('hex'), reviewedMobileView, 'reviewed mobile calendar');
+    source = execFileSync('git', ['show', '525409f72b6a5a1c22e4986f790f68bae594f2b9:booking/' + path], {
+      cwd: new URL('../..', import.meta.url), encoding: 'utf8',
+    });
+  }
   if (path === 'app/admin/calendar/calendar-data.tsx' || path === 'app/admin/bookings/[id]/page.tsx') {
     source = beforeSpeedUi(path, source);
   }
