@@ -2,12 +2,13 @@
 import VendorFields from "@/app/admin/VendorFields";
 import type { VendorContact } from "@/lib/booking/vendor-invite-core";
 import { useContinuousCalendar } from "./useContinuousCalendar";
-import { calendarWeekStart, shiftCalendarDate } from "@/lib/booking/calendar-week-range";
+import { calendarWeekStart, isCalendarDate, shiftCalendarDate } from "@/lib/booking/calendar-week-range";
 import { BOOKING_QUOTE_POLICY_VERSION } from "@/lib/booking/quote";
 
 import { getCatalogItemPrice } from "@/lib/booking/quote";
 
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
@@ -25,7 +26,7 @@ import type {
   ReactNode,
   TouchEvent,
 } from "react";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 
 import AddressAutocomplete, {
   type PlaceParts,
@@ -182,7 +183,7 @@ const START_HOUR = 6;
 const END_HOUR = 22;
 const SLOT_MINUTES = 30;
 const HOUR_HEIGHT = 96;
-const MOBILE_HOUR_HEIGHT = 84;
+const MOBILE_HOUR_HEIGHT = 88;
 const DESKTOP_DAY_BASE_WIDTH = 128;
 const DESKTOP_LANE_WIDTH = 120;
 // TODO(SaaS): pass this from the organization once company timezones are
@@ -190,6 +191,7 @@ const DESKTOP_LANE_WIDTH = 120;
 const CALENDAR_TIME_ZONE = "America/Toronto";
 // These keys already represent Toronto calendar dates; format without converting
 // them into a different day in the browser's timezone.
+const monthLabel = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", year: "numeric" });
 const visibleDateFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC", weekday: "long", month: "long", day: "numeric", year: "numeric",
 });
@@ -276,34 +278,98 @@ export default function CalendarWeekView({
     useState<DesktopCalendarView>("week");
   const [mobileView, setMobileView] = useState<MobileCalendarView>("week");
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const mobileToolsButton = useRef<HTMLButtonElement>(null);
+  const mobileAgenda = useRef<HTMLDivElement>(null);
+  const agendaScrollDate = useRef<string | null>(null);
   const [previewItem, setPreviewItem] = useState<CalendarItem | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia("(max-width: 767px)");
-    const update = () => setCompact(media.matches);
-    update(); media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
   const calendar = useContinuousCalendar({ initialDays, initialItems, search: navigation.search, scrollerRef: desktopTimelineScrollRef });
-  const { days, items, activeDays } = calendar;
+  const { days, items, activeDays, jumpToDate, visibleDate } = calendar;
   const timelineView = compact ? mobileView : desktopView;
-  const selectedDayKey = timelineView === "week" ? calendar.visibleDate : mobileDayKey;
+  const selectedDayKey = timelineView === "week" ? visibleDate : mobileDayKey;
+  const mobileDayState = calendar.stateForDay(selectedDayKey);
+  const firstOpen = useRef(true);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(max-width: 767px), (max-width: 960px) and (max-height: 500px) and (pointer: coarse)");
+    const update = () => {
+      setCompact(media.matches);
+      if (!media.matches) setMobileToolsOpen(false);
+    };
+    update();
+    // Start on today's Toronto schedule, but respect a link to a specific week.
+    if (firstOpen.current && media.matches && !navigation.weekValue) {
+      const today = dateInputForLocalDate();
+      if (initialDays.some(day => day.dateInput === today)) jumpToDate(today);
+    }
+    firstOpen.current = false;
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, [initialDays, navigation.weekValue, jumpToDate]);
+
+  useLayoutEffect(() => {
+    const grid = desktopTimelineScrollRef.current;
+    if (!compact || timelineView !== "week" || !grid) return;
+    // Rotation changes the widths of every preceding day. Keep the chosen
+    // date beside the hours without resetting the time on a height change.
+    let width = grid.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (grid.clientWidth && grid.clientWidth !== width) {
+        width = grid.clientWidth;
+        jumpToDate(visibleDate);
+      }
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [compact, timelineView, visibleDate, jumpToDate]);
+
   const focusedTimeline = useRef("");
   const focusedMobileDay = useRef("");
   useEffect(() => {
     if (!activeDays.some(day => day.dateInput === mobileDayKey)) setMobileDayKey(activeDays.find(day => day.enabled)?.dateInput ?? activeDays[0]?.dateInput ?? mobileDayKey);
   }, [activeDays, mobileDayKey]);
   const weekHref = (week: string) => `/admin/calendar?${new URLSearchParams({ week, q: navigation.search })}`;
-  const jumpWeek = (offset: number) => calendar.jumpToDate(shiftCalendarDate(calendar.visibleWeek, offset * 7));
-  const jumpToday = () => { const today = dateInputForLocalDate(); setMobileDayKey(today); calendar.jumpToDate(today); };
+  const chooseDate = (date: string) => {
+    setMobileDayKey(date);
+    if (timelineView === "week" || calendarWeekStart(date) !== calendar.visibleWeek) calendar.jumpToDate(date);
+    if (timelineView === "agenda" && date === selectedDayKey) scrollToAgendaDate(mobileAgenda.current, date);
+  };
+  const jumpWeek = (offset: number) => {
+    if (compact && timelineView !== "week") chooseDate(shiftCalendarDate(selectedDayKey, offset * 7));
+    else calendar.jumpToDate(shiftCalendarDate(calendar.visibleWeek, offset * 7));
+  };
+  const jumpToday = () => chooseDate(dateInputForLocalDate());
+  useLayoutEffect(() => {
+    if (!compact || mobileView !== "agenda") return;
+    // A date tap scrolls the list. Natural scrolling only updates the date,
+    // so reading a long day never snaps the list back to its heading.
+    if (agendaScrollDate.current !== selectedDayKey) scrollToAgendaDate(mobileAgenda.current, selectedDayKey);
+    agendaScrollDate.current = null;
+  }, [compact, mobileView, selectedDayKey, mobileDayState]);
+
+  const followAgendaScroll = () => {
+    const list = mobileAgenda.current;
+    if (!list || mobileView !== "agenda" || list.scrollHeight <= list.clientHeight) return;
+    const top = list.getBoundingClientRect().top;
+    // On a short week the last few dates may all fit at the bottom. Keep a
+    // tapped date selected when the browser cannot move it up any further.
+    if (list.scrollHeight - list.clientHeight - list.scrollTop < 1) {
+      const current = list.querySelector(`[data-agenda-day="${selectedDayKey}"]`);
+      if (current && current.getBoundingClientRect().top >= top - 1) return;
+    }
+    const first = [...list.querySelectorAll<HTMLElement>("[data-agenda-day]")]
+      .find(day => day.getBoundingClientRect().bottom > top + 1)?.dataset.agendaDay;
+    if (first && first !== selectedDayKey) {
+      agendaScrollDate.current = first;
+      setMobileDayKey(first);
+    }
+  };
   const selectView = (view: MobileCalendarView) => {
     setMobileDayKey(selectedDayKey);
     if (view === "week") calendar.jumpToDate(selectedDayKey);
     if (compact) setMobileView(view);
     else setDesktopView(view);
   };
-
 
   const itemsByDay = useMemo(() => {
     const map = new Map<string, CalendarItem[]>();
@@ -313,6 +379,24 @@ export default function CalendarWeekView({
     }
     return map;
   }, [items]);
+  // An event covers the slot buttons underneath it, leaving only a few pixels
+  // at the edges. Keep those slivers inert on phones. The add sheet still
+  // offers every working time for a deliberately overlapping appointment.
+  const coveredSlots = useMemo(() => {
+    const slots = new Map<string, Set<number>>();
+    if (!compact) return slots;
+    for (const [date, events] of itemsByDay) {
+      const times = new Set<number>();
+      for (const event of events) {
+        const start = localMinutesFromIso(event.startsAt);
+        const end = Math.max(start + 1, localMinutesFromIso(event.endsAt));
+        const first = Math.floor(start / SLOT_MINUTES) * SLOT_MINUTES;
+        for (let minute = first; minute < end; minute += SLOT_MINUTES) times.add(minute);
+      }
+      slots.set(date, times);
+    }
+    return slots;
+  }, [compact, itemsByDay]);
   const positionedItemsByDay = useMemo(
     () => buildPositionedItemsByDay(items),
     [items],
@@ -320,8 +404,8 @@ export default function CalendarWeekView({
   const mobileDay =
     days.find((day) => day.dateInput === selectedDayKey) ?? days[0] ?? null;
   const displayedDesktopDays = useMemo(
-    () => (timelineView === "day" && mobileDay ? [mobileDay] : days),
-    [days, timelineView, mobileDay],
+    () => (!compact && timelineView === "day" && mobileDay ? [mobileDay] : days),
+    [compact, days, timelineView, mobileDay],
   );
   const desktopDayWidths = useMemo(() => {
     const widths = new Map<string, number>();
@@ -341,8 +425,10 @@ export default function CalendarWeekView({
   }, [displayedDesktopDays, positionedItemsByDay]);
   const desktopGridTemplateColumns = `64px ${displayedDesktopDays
     .map(
-      (day) =>
-        `minmax(${desktopDayWidths.get(day.dateInput) ?? DESKTOP_DAY_BASE_WIDTH}px, 1fr)`,
+      day => {
+        const width = desktopDayWidths.get(day.dateInput) ?? DESKTOP_DAY_BASE_WIDTH;
+        return `max(${width}px, var(--calendar-column, 0px))`;
+      },
     )
     .join(" ")}`;
   const desktopGridMinWidth =
@@ -411,6 +497,8 @@ export default function CalendarWeekView({
   useEffect(() => {
     if (!mobileToolsOpen) return;
     const originalOverflow = document.body.style.overflow;
+    const trigger = mobileToolsButton.current;
+    document.getElementById("calendar-tools-title")?.focus({ preventScroll: true });
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMobileToolsOpen(false);
     };
@@ -418,12 +506,17 @@ export default function CalendarWeekView({
     window.addEventListener("keydown", closeOnEscape);
     return () => {
       document.body.style.overflow = originalOverflow;
+      trigger?.focus({ preventScroll: true });
       window.removeEventListener("keydown", closeOnEscape);
     };
   }, [mobileToolsOpen]);
   useEffect(() => {
     const scroller = mobileTimelineScrollRef.current;
-    if (!scroller || !mobileDay) return;
+    if (!scroller || !mobileDay) {
+      focusedMobileDay.current = "";
+      return;
+    }
+    if (mobileDayState !== "ready") return;
     const focusKey = `${mobileView}:${mobileDay.dateInput}`;
     if (focusedMobileDay.current === focusKey) return;
     focusedMobileDay.current = focusKey;
@@ -441,7 +534,7 @@ export default function CalendarWeekView({
     );
     scroller.scrollTop =
       ((focusMinutes - mobileTimelineStart) / 60) * MOBILE_HOUR_HEIGHT;
-  }, [mobileDay, mobileDayItems, mobileTimelineStart, mobileView]);
+  }, [mobileDay, mobileDayItems, mobileDayState, mobileTimelineStart, mobileView]);
   useEffect(() => {
     const scroller = desktopTimelineScrollRef.current;
     if (!scroller || timelineView === "agenda" || scroller.clientWidth === 0) return;
@@ -783,17 +876,6 @@ export default function CalendarWeekView({
 
   const cancelEmptyRangeSelection = () => setActiveTimeRangeDrag(null);
 
-  const selectMobileDayByOffset = (offset: number) => {
-    if (!mobileDay) return;
-    const currentIndex = days.findIndex(
-      (day) => day.dateInput === mobileDay.dateInput,
-    );
-    const next = days[currentIndex + offset];
-    if (next) {
-      setMobileDayKey(next.dateInput);
-    }
-  };
-
   const handleMobileSwipeStart = (event: TouchEvent<HTMLElement>) => {
     const touch = event.touches[0];
     if (!touch) return;
@@ -813,7 +895,7 @@ export default function CalendarWeekView({
     const dy = touch.clientY - start.y;
     if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
     if (Date.now() - start.time > 700) return;
-    selectMobileDayByOffset(dx < 0 ? 1 : -1);
+    chooseDate(shiftCalendarDate(selectedDayKey, dx < 0 ? 1 : -1));
   };
 
   const openAddSheet = (day = mobileDay) => {
@@ -826,7 +908,7 @@ export default function CalendarWeekView({
   };
 
   return (
-    <div className="max-w-full space-y-3 px-0.5" onClickCapture={event => {
+    <div className="calendar-board max-w-full space-y-3 px-0.5" data-view={mobileView} onClickCapture={event => {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       if (!(event.target instanceof Element) || !event.target.closest("[data-calendar-today]")) return;
       // The server-rendered calendar menu shares the same local scroll action.
@@ -835,150 +917,97 @@ export default function CalendarWeekView({
       setMobileToolsOpen(false);
       event.target.closest("details")?.removeAttribute("open");
     }}>
-      <section className="sticky top-2 z-[80] overflow-visible rounded-3xl border border-realtor-primary/15 bg-realtor-surface/95 p-2 shadow-lg shadow-realtor-text/10 backdrop-blur-xl">
-        <div className="md:hidden">
-          <div className="flex items-center gap-2">
-            <nav
-              aria-label="Calendar week navigation"
-              className="flex shrink-0 items-center gap-1"
-            >
-              <Link
-                href={weekHref(shiftCalendarDate(calendar.visibleWeek, -7))}
-                onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); jumpWeek(-1); } }}
-                aria-label="Previous week"
-                title="Previous week"
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-realtor-primary/15 bg-white text-realtor-muted transition hover:border-realtor-primary/35 hover:text-realtor-primary"
-              >
-                <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-              </Link>
-              <Link
-                href={navigation.todayHref}
-                data-calendar-today
-                className="inline-flex h-11 items-center justify-center rounded-full border border-realtor-primary/25 bg-white px-3 text-xs font-semibold text-realtor-primary transition hover:border-realtor-primary/45"
-              >
-                Today
-              </Link>
-              <Link
-                href={weekHref(shiftCalendarDate(calendar.visibleWeek, 7))}
-                onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); jumpWeek(1); } }}
-                aria-label="Next week"
-                title="Next week"
-                className="flex h-11 w-11 items-center justify-center rounded-full border border-realtor-primary/15 bg-white text-realtor-muted transition hover:border-realtor-primary/35 hover:text-realtor-primary"
-              >
-                <ChevronRight aria-hidden="true" className="h-4 w-4" />
-              </Link>
-            </nav>
-
-            <div className="ml-auto flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => openAddSheet()}
-                aria-label="Add a shoot or blocked time"
-                title="Add a shoot or blocked time"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-realtor-primary text-white shadow-sm transition hover:opacity-90"
-              >
-                <Plus aria-hidden="true" className="h-4.5 w-4.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileToolsOpen(true)}
-                aria-label="Open calendar tools"
-                title="Search, calendars, and hours"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-realtor-primary/15 bg-realtor-surface text-realtor-muted transition hover:border-realtor-primary/35 hover:text-realtor-primary"
-              >
-                <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            role="group"
-            aria-label="Calendar view"
-            className="mt-2 grid grid-cols-3 rounded-xl bg-realtor-soft/70 p-1"
-          >
-            {(["day", "week", "agenda"] as const).map((view) => (
-              <button
-                key={view}
-                type="button"
-                onClick={() => selectView(view)}
-                aria-pressed={mobileView === view}
-                className={`min-h-11 rounded-lg text-xs font-semibold capitalize outline-none transition focus-visible:ring-2 focus-visible:ring-realtor-primary/40 focus-visible:ring-offset-1 ${
-                  mobileView === view
-                    ? "bg-realtor-surface text-realtor-primary shadow-sm"
-                    : "text-realtor-muted"
-                }`}
-              >
-                {view}
-              </button>
-            ))}
-          </div>
-
-          {mobileDay ? (
-            <p className="mt-2 px-1 text-sm font-semibold text-realtor-text" aria-live="polite" aria-atomic="true" data-calendar-visible-date={mobileDay.dateInput}>
-              <span className="block text-[10px] font-medium uppercase tracking-wide text-realtor-muted">{timelineView === "week" ? "Visible dates from" : "Selected day"}</span>
-              <time dateTime={mobileDay.dateInput}>{visibleDateLabel(mobileDay.dateInput)}</time>
-            </p>
-          ) : null}
-          <div className="mt-2 grid max-w-full grid-cols-7 gap-1 border-t border-realtor-primary/10 pt-2">
-            {activeDays.map((day) => {
-              const isSelected = day.dateInput === mobileDay?.dateInput;
-              const dayItems = itemsByDay.get(day.dateInput) ?? [];
-              return (
-                <button
-                  key={day.key}
-                  type="button"
-                  onClick={() => {
-                    setMobileDayKey(day.dateInput);
-                    if (mobileView === "week") calendar.jumpToDate(day.dateInput);
-                  }}
-                  data-calendar-day-button={day.dateInput}
-                  aria-label={visibleDateLabel(day.dateInput)}
-                  aria-pressed={isSelected}
-                  className={`min-w-0 rounded-lg border px-1 py-1 text-center transition ${
-                    isSelected
-                      ? "border-realtor-primary bg-realtor-primary text-white shadow-sm"
-                      : "border-transparent bg-realtor-soft/65 text-realtor-text hover:border-realtor-primary/20"
-                  }`}
-                >
-                  <span
-                    className={`block text-[8px] uppercase tracking-wide ${
-                      isSelected ? "text-white/75" : "text-realtor-muted"
-                    }`}
-                  >
-                    {day.shortLabel.slice(0, 3)}
-                  </span>
-                  <span className="mt-0.5 block text-[11px] font-semibold leading-none">
-                    {day.label.split(" ").at(-1)}
-                  </span>
-                  <span
-                    aria-label={
-                      dayItems.length > 0
-                        ? `${dayItems.length} item${dayItems.length === 1 ? "" : "s"}`
-                        : day.enabled
-                          ? "Open"
-                          : "Closed"
-                    }
-                    className={`mx-auto mt-1 block h-1.5 w-1.5 rounded-full ${
-                      dayItems.length > 0
-                        ? isSelected
-                          ? "bg-white/85"
-                          : "bg-realtor-primary"
-                        : day.enabled
-                          ? isSelected
-                            ? "bg-white/45"
-                            : "bg-realtor-primary/45"
-                          : isSelected
-                            ? "bg-white/25"
-                            : "bg-realtor-muted/20"
-                    }`}
+      <section className="calendar-toolbar sticky top-2 z-[80] overflow-visible rounded-3xl border border-realtor-primary/15 bg-realtor-surface/95 p-2 shadow-lg shadow-realtor-text/10 backdrop-blur-xl">
+        <div className="calendar-phone-header md:hidden">
+          <div className="calendar-actions">
+            {mobileDay ? (
+              <>
+                <label className="calendar-month">
+                  <span aria-hidden="true">{monthLabel.format(new Date(mobileDay.dateInput + "T12:00:00Z"))}</span>
+                  <ChevronDown size={16} strokeWidth={2.5} aria-hidden="true" />
+                  <input
+                    type="date" min="0002-01-01" max="9998-12-31"
+                    aria-label="Jump to date"
+                    value={mobileDay.dateInput}
+                    onChange={event => {
+                      if (event.target.validity.valid && isCalendarDate(event.target.value)) chooseDate(event.target.value);
+                    }}
                   />
+                </label>
+                <p className="sr-only" aria-live="polite" aria-atomic="true" data-calendar-visible-date={mobileDay.dateInput}>
+                  {timelineView === "week" ? "Visible dates from " : "Selected day "}
+                  <time dateTime={mobileDay.dateInput}>{visibleDateLabel(mobileDay.dateInput)}</time>
+                </p>
+              </>
+            ) : null}
+            <Link href={navigation.todayHref} data-calendar-today className="calendar-today">Today</Link>
+            <button
+              type="button" aria-label="Open calendar tools" title="Search, calendars, and hours"
+              aria-expanded={mobileToolsOpen} aria-haspopup="dialog"
+              ref={mobileToolsButton} onClick={() => setMobileToolsOpen(true)}
+            >
+              <SlidersHorizontal size={21} aria-hidden="true" />
+            </button>
+            <button type="button" className="calendar-add" onClick={() => openAddSheet()}
+              disabled={!mobileDay || mobileDayState !== "ready"}
+              aria-label="Add a shoot or blocked time" title="Add a shoot or blocked time">
+              <Plus size={23} aria-hidden="true" />
+            </button>
+          </div>
+
+          <nav aria-label="Calendar week navigation" className="calendar-navigation">
+            <Link
+              href={weekHref(shiftCalendarDate(calendar.visibleWeek, -7))}
+              onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); jumpWeek(-1); } }}
+              aria-label="Previous week"
+            >
+              <ChevronLeft size={21} aria-hidden="true" />
+            </Link>
+            <div role="group" aria-label="Calendar view" className="calendar-switch grid grid-cols-3 rounded-xl bg-realtor-soft/70">
+              {(["day", "week", "agenda"] as const).map(view => (
+                <button type="button" key={view} onClick={() => selectView(view)}
+                  aria-pressed={mobileView === view} className="capitalize">
+                  <span>{view}</span>
+                </button>
+              ))}
+            </div>
+            <Link
+              href={weekHref(shiftCalendarDate(calendar.visibleWeek, 7))}
+              onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); jumpWeek(1); } }}
+              aria-label="Next week"
+            >
+              <ChevronRight size={21} aria-hidden="true" />
+            </Link>
+          </nav>
+
+          {navigation.clearSearchHref && (
+            <Link href={navigation.clearSearchHref} className="calendar-filter" aria-label={`Clear search for ${navigation.search}`}>
+              <Search size={15} aria-hidden="true" />
+              <span className="truncate">{navigation.search}</span>
+              <X size={16} aria-hidden="true" />
+            </Link>
+          )}
+          <div className="calendar-dates grid grid-cols-7" role="group" aria-label="Dates this week">
+            {activeDays.map(day => {
+              const count = itemsByDay.get(day.dateInput)?.length ?? 0;
+              const state = calendar.stateForDay(day.dateInput);
+              const description = state === "error" ? "Unavailable" : state === "loading" ? "Loading"
+                : count ? `${count} item${count === 1 ? "" : "s"}` : day.enabled ? "Open" : "Closed";
+              return (
+                <button key={day.key} type="button" onClick={() => chooseDate(day.dateInput)}
+                  data-calendar-day-button={day.dateInput} aria-label={`${visibleDateLabel(day.dateInput)}, ${description}`}
+                  aria-pressed={day.dateInput === mobileDay?.dateInput}
+                  aria-current={day.dateInput === currentDayKey ? "date" : undefined}>
+                  <span className="calendar-weekday">{day.shortLabel.slice(0, 3)}</span>
+                  <span className="calendar-number">{Number(day.dateInput.slice(-2))}</span>
+                  {count > 0 && <span className="calendar-dot" aria-hidden="true" />}
                 </button>
               );
             })}
           </div>
         </div>
 
-        <div className="hidden flex-wrap items-center gap-2 md:flex">
+        <div className="calendar-wide-header hidden flex-wrap items-center gap-2 md:flex">
           <nav className="flex shrink-0 items-center gap-1">
             <Link
               href={weekHref(shiftCalendarDate(calendar.visibleWeek, -7))}
@@ -1088,7 +1117,7 @@ export default function CalendarWeekView({
       </section>
 
       {mobileToolsOpen ? (
-        <div className="fixed inset-0 z-[190] md:hidden">
+        <div className="calendar-tools fixed inset-0 z-[190] md:hidden">
           <button
             type="button"
             aria-label="Close calendar tools"
@@ -1107,7 +1136,7 @@ export default function CalendarWeekView({
                   Calendar
                 </p>
                 <h2
-                  id="calendar-tools-title"
+                  id="calendar-tools-title" tabIndex={-1}
                   className="mt-0.5 text-lg font-semibold text-realtor-text"
                 >
                   Search and settings
@@ -1191,7 +1220,7 @@ export default function CalendarWeekView({
         </div>
       ) : null}
 
-      {desktopView === "day" ? (
+      {!compact && desktopView === "day" ? (
         <div className="hidden grid-cols-7 gap-1 rounded-2xl border border-realtor-primary/10 bg-white/70 p-1.5 md:grid">
           {activeDays.map((day) => {
             const selectedDay = day.dateInput === mobileDay?.dateInput;
@@ -1218,17 +1247,18 @@ export default function CalendarWeekView({
 
       <div className="studio-calendar-scroll-status">
         <p aria-live="polite">Week of {calendar.visibleWeek} · {items.filter(item => item.kind === "booking" && calendarWeekStart(item.localDate) === calendar.visibleWeek).length} bookings</p>
-        {calendar.loading ? <p role="status">Loading adjoining weeks…</p> : null}
+        {calendar.loading ? <p role="status" className="calendar-loading">Loading adjoining weeks…</p> : null}
         {calendar.failedWeeks.length ? <div role="alert">Some weeks could not load. Existing bookings remain visible. <button type="button" onClick={calendar.retry} className="underline">Try again</button></div> : null}
         {calendar.googleLoadFailed ? <p role="status">Some Google Calendar events are unavailable. Booking data is still shown.</p> : null}
       </div>
-      {timelineView === "agenda" ? (
+      {!compact && timelineView === "agenda" ? (
         <div className="hidden md:block">
           <CalendarAgendaView
             days={activeDays}
             itemsByDay={itemsByDay}
             onOpen={openCalendarItem}
             onAdd={openAddSheet}
+            stateForDay={calendar.stateForDay}
           />
         </div>
       ) : (
@@ -1250,14 +1280,17 @@ export default function CalendarWeekView({
           style={{
             gridTemplateColumns: desktopGridTemplateColumns,
             minWidth: desktopGridMinWidth,
-            width: desktopGridMinWidth,
+            width: "max-content",
           }}
         >
-          <div className="sticky left-0 top-0 z-30 border-b border-realtor-primary/10 bg-realtor-surface px-2 py-3" />
+          <div className="calendar-corner sticky left-0 top-0 z-30 border-b border-realtor-primary/10 bg-realtor-surface px-2 py-3">
+            <span className="hidden">Time</span>
+          </div>
           {displayedDesktopDays.map((day) => (
             <div
               key={day.key}
               data-calendar-day-header={day.dateInput}
+              data-today={currentDayKey === day.dateInput || undefined}
               className={`sticky top-0 z-20 border-b border-l border-realtor-primary/10 px-3 py-3 ${
                 currentDayKey === day.dateInput
                   ? "bg-realtor-primary/5"
@@ -1272,13 +1305,15 @@ export default function CalendarWeekView({
                   <span className="h-1.5 w-1.5 rounded-full bg-realtor-primary" />
                 ) : null}
               </div>
-              <p className="text-xs font-semibold text-realtor-text">{day.label}</p>
+              <p className="calendar-column-date text-xs font-semibold text-realtor-text">
+                <span>{day.label}</span><span className="hidden">{Number(day.dateInput.slice(-2))}</span>
+              </p>
               {calendar.stateForDay(day.dateInput) !== "ready" ? <p className="text-[10px] text-realtor-muted">{calendar.stateForDay(day.dateInput) === "error" ? "Unavailable" : "Loading…"}</p> : null}
             </div>
           ))}
 
           <div
-            className="sticky left-0 z-20 bg-realtor-surface"
+            className="calendar-hours sticky left-0 z-20 bg-realtor-surface"
             style={{ height: gridHeight }}
           >
             {Array.from({ length: END_HOUR - START_HOUR + 1 }).map((_, i) => (
@@ -1336,7 +1371,8 @@ export default function CalendarWeekView({
                     <button
                       key={slot}
                       type="button"
-                      disabled={!slotIsWorking || calendar.stateForDay(day.dateInput) !== "ready"}
+                      disabled={!slotIsWorking || calendar.stateForDay(day.dateInput) !== "ready" ||
+                        coveredSlots.get(day.dateInput)?.has(absoluteMinutes)}
                       tabIndex={calendarWeekStart(day.dateInput) === calendar.visibleWeek ? 0 : -1}
                       aria-label={`Select ${day.label} ${formatTime(
                         hour,
@@ -1403,6 +1439,7 @@ export default function CalendarWeekView({
                 <CalendarEvent
                   key={`${item.kind}-${item.id}`}
                   item={item}
+                  compact={compact}
                   isDragging={dragState?.item.id === item.id}
                   onOpen={openCalendarItem}
                   onPointerDown={beginBookingDrag}
@@ -1426,12 +1463,19 @@ export default function CalendarWeekView({
       </div>
       )}
 
-      <div className="relative max-w-full space-y-2 pb-28 md:hidden">
+      <div
+        ref={mobileAgenda}
+        onScroll={followAgendaScroll}
+        className="calendar-alternate relative max-w-full md:hidden"
+        role={mobileView === "agenda" ? "region" : undefined}
+        aria-label={mobileView === "agenda" ? "Weekly agenda" : undefined}
+        tabIndex={mobileView === "agenda" ? 0 : undefined}
+      >
         {mobileView === "day" && mobileDay ? (
           <section
             onTouchStart={handleMobileSwipeStart}
             onTouchEnd={handleMobileSwipeEnd}
-            className="precision-panel max-w-full overflow-hidden rounded-3xl border border-realtor-primary/10 bg-realtor-surface shadow-sm shadow-realtor-text/5"
+            className="calendar-day precision-panel max-w-full overflow-hidden rounded-3xl border border-realtor-primary/10 bg-realtor-surface shadow-sm shadow-realtor-text/5"
           >
             <div className="flex items-center justify-between gap-2 px-4 py-3">
               <div className="min-w-0">
@@ -1439,11 +1483,11 @@ export default function CalendarWeekView({
                   {mobileDay.shortLabel}, {mobileDay.label}
                 </h2>
                 <p className="mt-0.5 text-xs text-realtor-muted">
-                  {mobileDayItems.length} item{mobileDayItems.length === 1 ? "" : "s"}
+                  {mobileDayState === "ready" && <>{mobileDayItems.length} item{mobileDayItems.length === 1 ? "" : "s"}</>}
                 </p>
               </div>
               <span className="shrink-0 rounded-full border border-realtor-primary/15 bg-realtor-soft/65 px-2 py-1 text-[10px] text-realtor-muted">
-                {mobileDay.enabled
+                {mobileDayState !== "ready" ? calendarStateLabel(mobileDayState) : mobileDay.enabled
                   ? `${minutesToLabel(
                       mobileDay.workStartMinutes,
                     )}-${minutesToLabel(mobileDay.workEndMinutes)}`
@@ -1454,7 +1498,8 @@ export default function CalendarWeekView({
             <div className="border-t border-realtor-primary/10">
               <div
                 ref={mobileTimelineScrollRef}
-                className="h-[68dvh] min-h-[520px] max-h-[720px] overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
+                role="region" aria-label="Day schedule" tabIndex={0}
+                className="calendar-day-scroll overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]"
               >
               <div
                 data-calendar-drop-day={mobileDay.dateInput}
@@ -1503,7 +1548,8 @@ export default function CalendarWeekView({
                     <button
                       key={`${slot.hour}:${slot.minute}`}
                       type="button"
-                      disabled={!slotIsWorking}
+                      disabled={!slotIsWorking || mobileDayState !== "ready" ||
+                        coveredSlots.get(mobileDay.dateInput)?.has(minutes)}
                       aria-label={`Add something at ${formatTime(
                         slot.hour,
                         slot.minute,
@@ -1543,8 +1589,8 @@ export default function CalendarWeekView({
                 ) : null}
 
                 {mobileDayItems.length === 0 ? (
-                  <div className="absolute left-12 right-2 top-2 z-[3] rounded-lg border border-dashed border-realtor-primary/15 bg-realtor-soft/85 px-2 py-1.5 text-[10px] text-realtor-muted">
-                    Nothing booked yet.
+                  <div className="pointer-events-none absolute left-12 right-2 top-2 z-[3] rounded-lg border border-dashed border-realtor-primary/15 bg-realtor-soft/85 px-2 py-1.5 text-[10px] text-realtor-muted">
+                    {mobileDayState === "ready" ? "Nothing booked yet." : calendarStateLabel(mobileDayState)}
                   </div>
                 ) : null}
 
@@ -1567,6 +1613,7 @@ export default function CalendarWeekView({
             itemsByDay={itemsByDay}
             onOpen={openCalendarItem}
             onAdd={openAddSheet}
+            stateForDay={calendar.stateForDay}
             compact
           />
         ) : null}
@@ -1588,7 +1635,7 @@ export default function CalendarWeekView({
       ) : null}
 
       {selected ? (
-        <div className="fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[100] max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-realtor-primary/30 bg-realtor-surface/95 p-4 shadow-2xl shadow-realtor-text/15 backdrop-blur-xl md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-auto md:max-h-[85dvh] md:w-[560px]">
+        <div className="calendar-sheet fixed inset-x-4 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[100] max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-realtor-primary/30 bg-realtor-surface/95 p-4 shadow-2xl shadow-realtor-text/15 backdrop-blur-xl md:bottom-[max(1rem,env(safe-area-inset-bottom))] md:left-auto md:max-h-[85dvh] md:w-[560px]">
           <div className="relative pr-16">
             <div>
               <p className="text-sm font-semibold text-realtor-text">
@@ -2087,7 +2134,7 @@ function CurrentTimeIndicator({
   return (
     <div
       aria-hidden="true"
-      className={`pointer-events-none absolute right-0 z-[25] flex items-center ${
+      className={`calendar-now pointer-events-none absolute right-0 z-[25] flex items-center ${
         mobile ? "left-10" : "left-0"
       }`}
       style={{ top }}
@@ -2098,17 +2145,29 @@ function CurrentTimeIndicator({
   );
 }
 
+function scrollToAgendaDate(list: HTMLDivElement | null, date: string) {
+  const section = list?.querySelector<HTMLElement>(`[data-agenda-day="${date}"]`);
+  if (list && section) list.scrollTop += section.getBoundingClientRect().top - list.getBoundingClientRect().top;
+}
+
+type CalendarDayState = ReturnType<typeof useContinuousCalendar>["stateForDay"];
+function calendarStateLabel(state: ReturnType<CalendarDayState>) {
+  return state === "loading" ? "Loading…" : "Schedule unavailable";
+}
+
 function CalendarAgendaView({
   days,
   itemsByDay,
   onOpen,
   onAdd,
+  stateForDay,
   compact = false,
 }: {
   days: DayColumn[];
   itemsByDay: Map<string, CalendarItem[]>;
   onOpen: (item: CalendarItem) => void;
   onAdd: (day: DayColumn) => void;
+  stateForDay: CalendarDayState;
   compact?: boolean;
 }) {
   const todayKey = dateInputForLocalDate();
@@ -2121,9 +2180,12 @@ function CalendarAgendaView({
             new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime(),
         );
         const isToday = day.dateInput === todayKey;
+        const state = stateForDay(day.dateInput);
         return (
           <div
             key={day.key}
+            data-agenda-day={compact ? day.dateInput : undefined}
+            data-today={isToday || undefined}
             className={`grid border-b border-realtor-primary/10 last:border-b-0 ${
               compact ? "gap-2 px-3 py-3" : "gap-4 px-4 py-4 md:grid-cols-[150px_minmax(0,1fr)]"
             }`}
@@ -2140,7 +2202,7 @@ function CalendarAgendaView({
                   {day.label}
                 </p>
                 <p className="mt-0.5 text-[11px] text-realtor-muted">
-                  {day.enabled
+                  {state !== "ready" ? calendarStateLabel(state) : day.enabled
                     ? `${minutesToLabel(day.workStartMinutes)}-${minutesToLabel(day.workEndMinutes)}`
                     : "Closed"}
                 </p>
@@ -2148,6 +2210,7 @@ function CalendarAgendaView({
               <button
                 type="button"
                 onClick={() => onAdd(day)}
+                disabled={state !== "ready"}
                 title={`Add on ${day.label}`}
                 aria-label={`Add on ${day.label}`}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-realtor-primary/15 bg-white text-lg text-realtor-primary transition hover:border-realtor-primary/35 hover:bg-realtor-primary/5"
@@ -2157,7 +2220,7 @@ function CalendarAgendaView({
             </div>
 
             <div className="min-w-0">
-              {dayItems.length > 0 ? (
+              {state !== "ready" ? null : dayItems.length > 0 ? (
                 <div className="divide-y divide-realtor-primary/10">
                   {dayItems.map((item) => (
                     <AgendaItemRow
@@ -2558,7 +2621,7 @@ function CalendarQuickView({
       <aside
         role="dialog"
         aria-labelledby="calendar-quick-view-title"
-        className="fixed inset-x-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[100] max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-realtor-primary/20 bg-realtor-surface p-5 shadow-2xl shadow-realtor-text/20 md:bottom-auto md:left-auto md:right-5 md:top-20 md:max-h-[86dvh] md:w-[440px]"
+        className="calendar-sheet fixed inset-x-3 bottom-[calc(6rem+env(safe-area-inset-bottom))] z-[100] max-h-[calc(100dvh-8rem-env(safe-area-inset-bottom))] overflow-y-auto rounded-2xl border border-realtor-primary/20 bg-realtor-surface p-5 shadow-2xl shadow-realtor-text/20 md:bottom-auto md:left-auto md:right-5 md:top-20 md:max-h-[86dvh] md:w-[440px]"
       >
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -3368,10 +3431,10 @@ function MobileTimelineEvent({
   const sourceStyle = calendarSourceEventStyle(item);
   const canOpen = item.kind === "block" || Boolean(item.href);
   const body = (
-    <div className="h-full min-w-0">
+    <div className="calendar-day-copy h-full min-w-0" data-short={height < 70 || undefined}>
       <div className="flex min-w-0 items-center justify-between gap-2">
         <p className="min-w-0 truncate text-[10px] font-semibold uppercase tracking-wider opacity-70">
-          {formatDateTimeRange(item.startsAt, item.endsAt)}
+          {compactTimeRange(startMinutes, endMinutes)}
         </p>
         <span className="shrink-0 rounded-full border border-current/20 bg-white/40 px-1.5 py-0.5 text-[8px] font-semibold uppercase tracking-wider">
           {item.statusLabel ??
@@ -3423,6 +3486,7 @@ function MobileTimelineEvent({
 
 function CalendarEvent({
   item,
+  compact,
   isDragging,
   onOpen,
   onPointerDown,
@@ -3430,6 +3494,7 @@ function CalendarEvent({
   onPointerUp,
 }: {
   item: PositionedCalendarItem;
+  compact: boolean;
   isDragging: boolean;
   onOpen: (item: CalendarItem) => void;
   onPointerDown: (event: PointerEvent<HTMLElement>, item: CalendarItem) => void;
@@ -3441,7 +3506,7 @@ function CalendarEvent({
   const startMinutes = start.hour * 60 + start.minute;
   const endMinutes = end.hour * 60 + end.minute;
   const top = ((startMinutes - START_HOUR * 60) / 60) * HOUR_HEIGHT;
-  const height = Math.max(((endMinutes - startMinutes) / 60) * HOUR_HEIGHT, 56);
+  const height = Math.max(((endMinutes - startMinutes) / 60) * HOUR_HEIGHT, compact ? 44 : 56);
   const canMove = item.kind === "booking" || item.kind === "block";
   const classes =
     item.kind === "booking"
@@ -3459,12 +3524,13 @@ function CalendarEvent({
     ...sourceStyle,
   };
   const body = (
-    <div className="flex h-full min-w-0 flex-col justify-between gap-2">
+    <div className="calendar-event-copy flex h-full min-w-0 flex-col justify-between gap-2"
+      data-short={height < 70 || undefined} data-brief={height < 96 || undefined}>
       <div className="min-w-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">
-          {formatDateTimeRange(item.startsAt, item.endsAt)}
+        <p className="calendar-event-time text-[10px] font-semibold uppercase tracking-wide opacity-70">
+          {compact ? compactTimeRange(startMinutes, endMinutes) : formatDateTimeRange(item.startsAt, item.endsAt)}
         </p>
-        <p className="mt-1 line-clamp-2 break-words text-sm font-semibold leading-tight">
+        <p className="calendar-event-title mt-1 line-clamp-2 break-words text-sm font-semibold leading-tight">
           {item.title}
         </p>
         <p className="mt-1 line-clamp-2 break-words text-xs leading-snug opacity-85">
@@ -3786,6 +3852,14 @@ function minutesToLabel(totalMinutes: number): string {
     ":00 ",
     " ",
   );
+}
+
+function compactTimeRange(start: number, end: number) {
+  const from = formatTime(Math.floor(start / 60), start % 60);
+  const to = formatTime(Math.floor(end / 60), end % 60);
+  return from.slice(-2) === to.slice(-2)
+    ? `${from.slice(0, -3)}–${to}`
+    : `${minutesToLabel(start)}–${minutesToLabel(end)}`;
 }
 
 function formatDateTimeRange(startISO: string, endISO: string): string {
