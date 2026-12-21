@@ -1,4 +1,5 @@
 import "server-only";
+import { clientInvoiceLink } from "@/lib/integrations/quickbooks/links";
 import { randomUUID } from "node:crypto";
 import type { AdminContext } from "@/lib/auth/require-admin";
 import type { DeliveryJob } from "@/lib/supabase/database.types";
@@ -14,7 +15,7 @@ import { alertStudio, recordActivity, scopeOf } from "./activity";
 import { mailCopies, scheduleTime, validEmail } from "./checklist";
 import { reviewDelivery } from "./review";
 
-type Invoice = (b: string, admin: AdminContext) => Promise<{ ok: boolean; invoiceUrl?: string }>;
+type Invoice = (b: string, admin: AdminContext) => Promise<{ ok: boolean; invoiceUrl?: string; reconciliationRecorded?: boolean }>;
 export type Approval = {
   fingerprint: string;
   previousId: string | null;
@@ -215,7 +216,7 @@ function renderDelivery(
     streetAddress: review.address,
     portalLink: listingUrl,
     deliverables: links,
-    invoiceUrl: test || snapshot.routes ? null : invoice,
+    invoiceUrl: test || snapshot.routes ? null : clientInvoiceLink(invoice, origin, b.id),
     ...details,
   });
 }
@@ -309,15 +310,21 @@ async function dispatch(job: DeliveryJob, invoice: Invoice): Promise<Result> {
           ) {
             // begin and finish each write once, in addition to a new intent.
             const after = version + (status === null ? 3 : 2);
-            for (const settled of ["open", "paid"])
+            for (const settled of ["open", "partial", "paid"])
               billingUpdates.push(initial.fingerprintFor(access, after, invoiceUrl, settled, invoiceId));
           } else {
             billingUpdates.push(initial.fingerprintFor(access, version + 1, invoiceUrl));
           }
         } else {
           billingWarning = "Your billing needs attention. No invoice was included. Check QuickBooks first.";
-          if (!id && status === null)
+          if (!id && result?.reconciliationRecorded && (status === null || status === "billing_pending")) {
+            // Allow only the exact recorded request, claim and failed receipt.
+            // A missing write, active claim or unrelated edit still stops delivery.
+            const after = version + (status === null ? 3 : 2);
+            billingUpdates.push(initial.fingerprintFor(access, after, null, "reconciliation_required", null));
+          } else if (!id && status === null) {
             billingUpdates.push(initial.fingerprintFor(access, version + 1, null, "billing_pending"));
+          }
         }
       }
     }

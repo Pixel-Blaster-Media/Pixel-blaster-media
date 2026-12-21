@@ -2,7 +2,7 @@ import type { QBOEnvironment } from "./oauth";
 
 export const QUICKBOOKS_CALLBACK_PATH = "/api/integrations/quickbooks/callback";
 
-type ConfigurationError = "not_configured" | "invalid_app_url" | "invalid_environment";
+type ConfigurationError = "not_configured" | "invalid_app_url" | "invalid_environment" | "studio_unavailable";
 export type QuickBooksConnectConfiguration =
   | { ok: false; code: ConfigurationError; message: string }
   | {
@@ -11,12 +11,28 @@ export type QuickBooksConnectConfiguration =
       clientSecret: string;
       redirectUri: string;
       environment: QBOEnvironment;
+      organizationId: string | null;
     };
 
 /** Server callers share one preflight. Never send a successful result to a client. */
 export function getQuickBooksConnectConfiguration(
   env: Record<string, string | undefined>,
+  studio?: string,
 ): QuickBooksConnectConfiguration {
+  // Optional single-studio rollout. The server rechecks the restriction at
+  // consent, on the callback, and before reading any accounting records.
+  const organizationId = env.QUICKBOOKS_ORGANIZATION_ID?.trim().toLowerCase() ?? null;
+  if (
+    organizationId !== null &&
+    (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(organizationId) ||
+      (studio !== undefined && studio !== organizationId))
+  ) {
+    return {
+      ok: false,
+      code: "studio_unavailable",
+      message: quickBooksConnectErrorMessage("studio_unavailable"),
+    };
+  }
   const required = ["QUICKBOOKS_CLIENT_ID", "QUICKBOOKS_CLIENT_SECRET", "NEXT_PUBLIC_APP_URL"] as const;
   const missing = required.filter((name) => !env[name]?.trim());
   if (missing.length) {
@@ -28,7 +44,11 @@ export function getQuickBooksConnectConfiguration(
   }
   const environment = env.QUICKBOOKS_ENVIRONMENT?.trim() || "sandbox";
   if (environment !== "sandbox" && environment !== "production") {
-    return { ok: false, code: "invalid_environment", message: quickBooksConnectErrorMessage("invalid_environment") };
+    return {
+      ok: false,
+      code: "invalid_environment",
+      message: quickBooksConnectErrorMessage("invalid_environment"),
+    };
   }
   const appUrl = env.NEXT_PUBLIC_APP_URL!.trim();
   let app: URL;
@@ -37,14 +57,24 @@ export function getQuickBooksConnectConfiguration(
   } catch {
     return { ok: false, code: "invalid_app_url", message: quickBooksConnectErrorMessage("invalid_app_url") };
   }
-  const localSandbox = environment === "sandbox" && app.protocol === "http:" &&
+  const localSandbox =
+    environment === "sandbox" &&
+    app.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(app.hostname);
-  if ((app.protocol !== "https:" && !localSandbox) || app.username || app.password ||
-      app.search || app.hash || /[\s\\]/.test(appUrl)) {
+  if (
+    (app.protocol !== "https:" && !localSandbox) ||
+    app.username ||
+    app.password ||
+    app.pathname !== "/" ||
+    app.search ||
+    app.hash ||
+    /[\s\\]/.test(appUrl)
+  ) {
     return { ok: false, code: "invalid_app_url", message: quickBooksConnectErrorMessage("invalid_app_url") };
   }
   return {
     ok: true,
+    organizationId,
     clientId: env.QUICKBOOKS_CLIENT_ID!.trim(),
     clientSecret: env.QUICKBOOKS_CLIENT_SECRET!.trim(),
     redirectUri: new URL(QUICKBOOKS_CALLBACK_PATH, app.origin).toString(),
@@ -55,6 +85,8 @@ export function getQuickBooksConnectConfiguration(
 /** Only allowlisted guidance is displayed; provider error text is never echoed. */
 export function quickBooksConnectErrorMessage(code: string): string {
   switch (code) {
+    case "studio_unavailable":
+      return "QuickBooks connections are not enabled for this studio.";
     case "not_configured":
       return "QuickBooks connection setup is incomplete. Check QUICKBOOKS_CLIENT_ID, QUICKBOOKS_CLIENT_SECRET, and NEXT_PUBLIC_APP_URL on the booking app.";
     case "invalid_app_url":
@@ -70,6 +102,12 @@ export function quickBooksConnectErrorMessage(code: string): string {
       return "QuickBooks could not complete authorization. Check that the Intuit credentials and registered redirect URI match this booking app, then try again.";
     case "persist_failed":
       return "QuickBooks authorized access, but the booking app could not save the connection. Contact the administrator before retrying.";
+    case "company_verification":
+      return "Check that you selected a Canadian QuickBooks Online company with sales tax set up, then reconnect.";
+    case "disconnected_locally":
+      return "Booking disconnected. Finish removing access in the QuickBooks Apps page.";
+    case "disconnect_failed":
+      return "The connection changed. Reload this page and try disconnecting again.";
     default:
       return "QuickBooks could not start or complete the connection. Reload Connections and try again. If it continues, contact the administrator.";
   }

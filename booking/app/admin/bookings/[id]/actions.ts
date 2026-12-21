@@ -16,6 +16,7 @@ import { BOOKING_QUOTE_CHANGED_MESSAGE } from "@/lib/booking/quote";
 
 import { revalidatePath } from "next/cache";
 
+import { getVerifiedAdminActionContext } from "@/lib/auth/admin-action-context";
 import {
   requireAdmin,
   type AdminContext,
@@ -73,11 +74,12 @@ import {
   recordIGuideCreateJob,
   syncIGuideForBooking,
 } from "@/lib/integrations/iguide/sync";
+import { clientInvoiceLink } from "@/lib/integrations/quickbooks/links";
 import {
   createInvoiceForBooking,
   adoptInvoiceForBooking,
   requestInvoiceForBooking,
-  refreshInvoiceStatus as refreshInvoiceInQBO,
+  previewInvoiceForBooking,
 } from "@/lib/integrations/quickbooks/invoice";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type {
@@ -149,24 +151,6 @@ interface BookingForIGuideCreateRow {
   } | null;
 }
 
-interface BookingForInvoiceRow {
-  id: string;
-  services: string[];
-  add_ons: string[];
-  property_id: string;
-  owner_id: string;
-  properties: {
-    street_address: string;
-    city: string | null;
-    postal_code: string | null;
-  } | null;
-  profiles: {
-    email: string;
-    full_name: string | null;
-    phone: string | null;
-    brokerage: string | null;
-  } | null;
-}
 
 interface BookingForListingWebsiteRow {
   id: string;
@@ -1892,24 +1876,37 @@ function normalizeWebhookSecret(value: string): string {
 // QuickBooks invoicing (Phase 7)
 // ---------------------------------------------------------------------------
 
-export async function createInvoice(
-  bookingId: string,
-): Promise<
-  ActionResult & {
-    invoiceUrl?: string;
-    invoiceNumber?: string;
-    totalCents?: number;
-  }
-> {
+export async function reviewInvoice(bookingId: string) {
   const admin = await requireAdminForBooking(bookingId);
-  if (!admin) return { ok: false, error: "Booking not found." };
+  if (!admin) return { ok:false as const, error:"Booking not found." };
+  if (await hasUnresolvedAmbiguousQuickBooksJob(bookingId,admin.organizationId)) {
+    return { ok:false as const, error:"Resolve the previous QuickBooks attempt in Integration jobs first." };
+  }
+  return previewInvoiceForBooking({ bookingId, organizationId:admin.organizationId });
+}
 
-  const result = await createInvoiceForBookingId(
-    bookingId,
-    admin.organizationId,
-  );
-  revalidatePath(`/admin/bookings/${bookingId}`);
+export async function createInvoice(bookingId: string, reviewKey: string) {
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin || typeof reviewKey !== "string" || !/^[0-9a-f]{64}$/.test(reviewKey)) {
+    return { ok:false, error:"Review the invoice before creating it." };
+  }
+  const result = await createInvoiceForBookingId(bookingId, admin.organizationId, reviewKey);
+  revalidatePath("/admin/bookings/" + bookingId);
   return result;
+}
+
+// The delivery scheduler uses the same automatic mode and cutoff as Send now.
+// It cannot use a manual invoice approval.
+export async function createDeliveryInvoice(bookingId: string) {
+  // This module exports server actions. Only the delivery worker supplies a
+  // preverified actor. A direct browser call must go through invoice review.
+  const worker = getVerifiedAdminActionContext();
+  if (!worker) return { ok: false, error: "Review the invoice before creating it." };
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin || worker.userId !== admin.userId || worker.organizationId !== admin.organizationId) {
+    return { ok: false, error: "Booking not found." };
+  }
+  return createInvoiceForBookingId(bookingId, admin.organizationId);
 }
 
 async function hasUnresolvedAmbiguousQuickBooksJob(
@@ -1948,16 +1945,9 @@ async function hasUnresolvedAmbiguousQuickBooksJob(
  * if the booking already has an invoice.
  */
 async function createInvoiceForBookingId(
-  bookingId: string,
-  organizationId: string,
-): Promise<
-  ActionResult & {
-    invoiceUrl?: string;
-    invoiceNumber?: string;
-    totalCents?: number;
-  }
-> {
-  if(!await requestInvoiceForBooking(organizationId,bookingId)) return {ok:false,error:'Billing intent could not be saved; manual follow-up required.'};
+  bookingId: string, organizationId: string, reviewKey?: string,
+): Promise<import("@/lib/integrations/quickbooks/invoice").CreateInvoiceResult> {
+  if(!reviewKey && !await requestInvoiceForBooking(organizationId,bookingId)) return {ok:false,error:'Billing intent could not be saved; manual follow-up required.'};
   if (await hasUnresolvedAmbiguousQuickBooksJob(bookingId, organizationId)) {
     return {
       ok: false,
@@ -1966,39 +1956,9 @@ async function createInvoiceForBookingId(
     };
   }
 
-  const service = getServiceSupabase();
-  const { data: booking, error } = await service
-    .from("bookings")
-    .select(
-      "id, services, add_ons, property_id, owner_id, properties(street_address, city, postal_code), profiles(email, full_name, phone, brokerage)",
-    )
-    .eq("id", bookingId)
-    .eq("organization_id", organizationId)
-    .single<BookingForInvoiceRow>();
-
-  if (error || !booking) return { ok: false, error: "Booking not found." };
-  if (!booking.profiles) {
-    return { ok: false, error: "Booking has no realtor — can't invoice." };
-  }
-  if (!booking.properties) {
-    return { ok: false, error: "Booking has no property — can't invoice." };
-  }
-
-  const result = await createInvoiceForBooking({
-    bookingId: booking.id,
-    services: booking.services,
-    addOns: booking.add_ons,
-    realtor: booking.profiles,
-    property: booking.properties,
-  });
-
-  if (!result.ok) return { ok: false, error: "Could not create the invoice." };
-  return {
-    ok: true,
-    invoiceUrl: result.invoiceUrl,
-    invoiceNumber: result.invoiceNumber,
-    totalCents: result.totalCents,
-  };
+  return createInvoiceForBooking(reviewKey
+    ? { organizationId, bookingId, trigger:"manual", reviewKey }
+    : { organizationId, bookingId, trigger:"delivery" });
 }
 
 export async function adoptInvoice(bookingId:string,invoiceId:string,note:string):Promise<ActionResult> {
@@ -2009,15 +1969,16 @@ export async function adoptInvoice(bookingId:string,invoiceId:string,note:string
   return result;
 }
 
-export async function refreshInvoice(
-  bookingId: string,
-): Promise<ActionResult & { status?: string }> {
+export async function refreshInvoice(bookingId: string) {
   const admin = await requireAdminForBooking(bookingId);
-  if (!admin) return { ok: false, error: "Booking not found." };
-  const result = await refreshInvoiceInQBO(bookingId);
-  if (!result.ok) return { ok: false, error: "Could not refresh the invoice." };
-  revalidatePath(`/admin/bookings/${bookingId}`);
-  return { ok: true, status: result.status };
+  if (!admin) return { ok:false as const, error:"Booking not found." };
+  try {
+    const { checkBalances } = await import("@/lib/integrations/quickbooks/sync");
+    const result = await checkBalances({ organizationId:admin.organizationId, bookingId });
+    revalidatePath("/admin/bookings/" + bookingId);
+    if (result.receipt) return { ok:true as const, receipt:result.receipt };
+  } catch { /* Keep the last verified balance. */ }
+  return { ok:false as const, error:"Could not verify this invoice. Check the company and invoice in QuickBooks. The previous balance is unchanged." };
 }
 
 // ---------------------------------------------------------------------------
@@ -2600,7 +2561,7 @@ async function sendBookingConfirmationEmailBestEffort(args: {
     manageLink,
     googleCalendarLink,
     calendarDownloadLink,
-    invoiceLink: routes ? null : booking.quickbooks_invoice_url,
+    invoiceLink: routes ? null : clientInvoiceLink(booking.quickbooks_invoice_url, appUrl, args.bookingId),
     companyName: emailSettings.organizationName,
   });
   const ccRecipients = process.env.REALTOR_COMMUNICATION_PREFERENCES === "1" ? [] : uniqueEmails(args.ccEmails).filter(

@@ -14,6 +14,19 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request:Request){
+  if (!process.env.QUICKBOOKS_CLIENT_ID || !process.env.QUICKBOOKS_CLIENT_SECRET ||
+      !finalsCronAuthorized(request,process.env.CRON_SECRET)) return scheduledWork(request);
+  const [main, balances] = await Promise.allSettled([
+    scheduledWork(request), import("@/lib/integrations/quickbooks/sync").then(m => m.checkBalances()),
+  ]);
+  if (balances.status === "rejected" || balances.value.failed) {
+    console.warn("[qbo] One or more invoice checks need review.");
+  }
+  if (main.status === "rejected") return NextResponse.json({ok:false},{status:503});
+  return main.value;
+}
+
+async function scheduledWork(request:Request){
   if((process.env.LIGHTROOM_SYNC_ENABLED==="true" || process.env.LIGHTROOM_SYNC_ENABLED==="studio") && finalsCronAuthorized(request,process.env.CRON_SECRET)){
     const [main,sync]=await Promise.allSettled([existingSchedule(request),import("@/lib/integrations/lightroom/jobs").then(m=>m.tick())]);
     if(main.status==="rejected"||sync.status==="rejected")return NextResponse.json({ok:false},{status:503});
@@ -32,9 +45,9 @@ async function runDelivery(){
   const end=Date.now()+30_000;
   const {tick}=await import("@/lib/listing-workflow/queue");
   const {runWithVerifiedAdminActionContext}=await import("@/lib/auth/admin-action-context");
-  const {createInvoice}=await import("@/app/admin/bookings/[id]/actions");
+  const {createDeliveryInvoice}=await import("@/app/admin/bookings/[id]/actions");
   // tick verifies the stored approver's active membership before this call.
-  return tick((id,admin)=>runWithVerifiedAdminActionContext(admin,()=>createInvoice(id)),end);
+  return tick((id,admin)=>runWithVerifiedAdminActionContext(admin,()=>createDeliveryInvoice(id)),end);
 }
 
 async function existingTasks(request:Request){

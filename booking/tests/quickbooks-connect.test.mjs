@@ -24,10 +24,16 @@ function load(path, dependencies, globals = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
+  const extra = {
+    "node:crypto": require("node:crypto"),
+    "@/lib/integrations/quickbooks/canada": { canadianCompany:async()=> "Studio" },
+    "@/lib/integrations/quickbooks/transport": { createQBOTransport: () => ({}) },
+  };
   vm.runInNewContext(code, {
     exports, URL, URLSearchParams, console: { error() {} }, Date,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      if (Object.hasOwn(extra, name)) return extra[name];
       throw new Error(`Unexpected dependency: ${name}`);
     }, ...globals,
   });
@@ -115,7 +121,7 @@ test("callback rejects malformed configuration before token exchange or database
     "next/headers": { cookies: async () => ({ get: () => ({ value: "fixture-state" }), delete: () => { deleted++; } }) },
     "next/server": { NextResponse: { redirect: (url) => url.toString() } },
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ userId: "admin-a", organizationId: "org-a" }) },
-    "@/lib/integrations/quickbooks/oauth": { exchangeCodeForTokens: () => { throw new Error("must not exchange"); } },
+    "@/lib/integrations/quickbooks/oauth": { apiBaseUrl: () => "https://example.test", exchangeCodeForTokens: () => { throw new Error("must not exchange"); } },
     "@/lib/integrations/quickbooks/oauth-state": { quickBooksOAuthStateMatchesAdmin: () => true },
     "@/lib/integrations/quickbooks/connect-config": { getQuickBooksConnectConfiguration },
     "@/lib/supabase/server": { getServiceSupabase: () => { throw new Error("must not write"); } },
@@ -144,7 +150,7 @@ test("callback does not echo provider error text or database details containing 
     "next/headers": { cookies: async () => ({ get: () => ({ value: "fixture-state" }), delete() {} }) },
     "next/server": { NextResponse: { redirect: (url) => url.toString() } },
     "@/lib/auth/require-admin": { requireAdmin: async () => ({ userId: "admin-a", organizationId: "org-a" }) },
-    "@/lib/integrations/quickbooks/oauth": { exchangeCodeForTokens: async () => ({ expires_in: 3600, access_token: "fixture-access", refresh_token: "fixture-refresh" }) },
+    "@/lib/integrations/quickbooks/oauth": { apiBaseUrl: () => "https://example.test", exchangeCodeForTokens: async () => ({ expires_in: 3600, access_token: "fixture-access", refresh_token: "fixture-refresh" }) },
     "@/lib/integrations/quickbooks/oauth-state": { quickBooksOAuthStateMatchesAdmin: () => true },
     "@/lib/integrations/quickbooks/connect-config": { getQuickBooksConnectConfiguration },
     "@/lib/supabase/server": { getServiceSupabase: () => ({ from: () => ({ upsert: async () => ({ error: { detail: "fixture-sensitive-value" } }) }) }) },
@@ -157,4 +163,61 @@ test("callback does not echo provider error text or database details containing 
   const failed = new URL(await route.GET({ url: base }));
   assert.equal(failed.searchParams.get("qbo_error"), "persist_failed");
   assert.doesNotMatch(JSON.stringify({ logs, url: unknown.href }), /fixture-sensitive-value|fixture-access|fixture-refresh/);
+});
+
+test("single-studio rollout cannot authorize a different studio or expose the studio setting", async () => {
+  const org = "32000000-0000-4000-8000-000000000009";
+  const env = {...configured, QUICKBOOKS_ORGANIZATION_ID:org};
+  assert.equal(getQuickBooksConnectConfiguration(env,org).organizationId,org);
+  assert.equal(getQuickBooksConnectConfiguration(env,"other").code,"studio_unavailable");
+  assert.equal(getQuickBooksConnectConfiguration({...env,QUICKBOOKS_ORGANIZATION_ID:" "}).ok,false);
+  const {start,writes}=action(env);
+  await assert.rejects(start(),error=>error.url.includes("studio_unavailable") && !error.url.includes(org));
+  assert.equal(writes.length,0);
+});
+
+test("accepted consent validates company and resets existing invoice permissions without leaking credentials", async () => {
+  const written = [];
+  let exchanges = 0;
+  let verified = true;
+  const dependencies = {
+    "next/headers": {cookies:async()=>({get:()=>({value:"fixture-state"}),delete(){}})},
+    "next/server": {NextResponse:{redirect:url=>url.toString()}},
+    "@/lib/auth/require-admin":{requireAdmin:async()=>({userId:"admin-a",organizationId:"org-a"})},
+    "@/lib/integrations/quickbooks/oauth":{apiBaseUrl:()=>"https://example.test",exchangeCodeForTokens:async()=>{
+      exchanges++;return {access_token:"fixture-access",refresh_token:"fixture-refresh",expires_in:3600};
+    }},
+    "@/lib/integrations/quickbooks/oauth-state":{quickBooksOAuthStateMatchesAdmin:()=>true},
+    "@/lib/integrations/quickbooks/connect-config":{getQuickBooksConnectConfiguration},
+    "@/lib/integrations/quickbooks/canada":{canadianCompany:async({realmId})=>{
+      assert.equal(realmId,"123");if (!verified) throw Error("unverified");return "Sample Studio";
+    }},
+    "@/lib/supabase/server":{getServiceSupabase:()=>({from:table=>({upsert:async(row,options)=>{
+      assert.equal(table,"quickbooks_connection");
+      assert.equal(options.onConflict,"organization_id");
+      written.push(row);return {error:null};
+    }})})},
+  };
+  const callback = load("app/api/integrations/quickbooks/callback/route.ts",dependencies,{process:{env:configured}});
+  const url = "https://booking.example.invalid/api/integrations/quickbooks/callback?state=fixture-state&code=fixture-code&realmId=123";
+  for (const href of [url+"&realmId=7",url+"&state=repeat",url+"&code=repeat",url.replace("123","wrong"),url.replace("fixture-state","wrong")]) {
+    assert.ok(new URL(await callback.GET({url:href})).searchParams.has("qbo_error"));
+  }
+  assert.equal(exchanges,0);
+  verified=false;
+  assert.equal(new URL(await callback.GET({url})).searchParams.get("qbo_error"),"company_verification");
+  assert.equal(written.length,0);
+  verified=true;
+  const destination=new URL(await callback.GET({url}));
+  assert.equal(destination.origin,configured.NEXT_PUBLIC_APP_URL);
+  assert.equal(destination.hash,"#quickbooks");
+  assert.equal(destination.searchParams.get("qbo_connected"),"1");
+  assert.doesNotMatch(destination.href,/fixture-|realmId|access_token|refresh_token/);
+  assert.equal(written.length,1);
+  const row=written[0];
+  assert.equal(row.company_name,"Sample Studio");
+  assert.equal(row.organization_id,"org-a");
+  assert.equal(row.realm_id,"123");
+  assert.equal(row.invoice_mode,"paused");
+  for (const key of ["default_item_id","taxable_code","untaxed_code","tax_percent","refresh_until"]) assert.equal(row[key],null);
 });

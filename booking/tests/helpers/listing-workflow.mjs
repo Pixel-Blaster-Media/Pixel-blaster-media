@@ -22,7 +22,7 @@ const mocks = {
      throw Error("Billing disabled")
    }
    export function adoptInvoiceForBooking(){throw Error("Billing disabled")}
-   export function refreshInvoiceStatus(){throw Error("Billing disabled")}
+   export function previewInvoiceForBooking(){throw Error("Billing disabled")}
   `,
   "@/lib/supabase/server":
     "export const getServerSupabase=async()=>fixture.db,getServiceSupabase=()=>fixture.db;",
@@ -47,6 +47,7 @@ for (const node of ast.statements) {
   const name = node.moduleSpecifier.text;
   if (
     name === "@/lib/integrations/iguide/setup" ||
+    name === "@/lib/auth/admin-action-context" ||
     name in mocks ||
     name === "@/lib/email/templates" ||
     name === "node:crypto"
@@ -66,7 +67,8 @@ const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
     contents: `
- export {sendDeliveryReadyEmail,manageScheduledDelivery,sendTestDeliveryEmail} from "./${actions}";
+ export {runWithVerifiedAdminActionContext} from "./lib/auth/admin-action-context";
+ export {createDeliveryInvoice,sendDeliveryReadyEmail,manageScheduledDelivery,sendTestDeliveryEmail} from "./${actions}";
  export * from "./lib/listing-workflow/review";
  export * from "./lib/listing-workflow/queue";
  export * as route from "./app/api/bookings/[bookingId]/workspace/route";`,
@@ -149,7 +151,7 @@ export function workflowFixture(
     lifecycle_version: 8,
     quickbooks_invoice_id: null,
     quickbooks_invoice_status: null,
-    quickbooks_invoice_url: "https://example.invalid/invoice",
+    quickbooks_invoice_url: "https://app.qbo.intuit.com/app/invoice?txnId=24&realmId=12",
     services: ["residential_photography"],
     add_ons: [],
     profiles: ownerProfile,

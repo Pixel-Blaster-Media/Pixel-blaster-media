@@ -665,6 +665,15 @@ interface QuickBooksConnectionTable {
     access_token: string | null;
     access_token_expires_at: string | null;
     default_item_id: string | null;
+    company_name: string | null;
+    invoice_mode: "paused" | "manual" | "automatic";
+    auto_enabled_at: string | null;
+    taxable_code: string | null;
+    untaxed_code: string | null;
+    tax_percent: number | null;
+    settings_version: string;
+    token_version: string;
+    refresh_until: string | null;
     connected_at: string;
     connected_by: string | null;
     updated_at: string;
@@ -678,6 +687,16 @@ interface QuickBooksConnectionTable {
     access_token?: string | null;
     access_token_expires_at?: string | null;
     default_item_id?: string | null;
+    company_name?: string | null;
+    invoice_mode?: "paused" | "manual" | "automatic";
+    auto_enabled_at?: string | null;
+    taxable_code?: string | null;
+    untaxed_code?: string | null;
+    tax_percent?: number | null;
+    settings_version?: string;
+    token_version?: string;
+    refresh_until?: string | null;
+    connected_at?: string;
     connected_by?: string | null;
   };
   Update: Partial<QuickBooksConnectionTable["Insert"]>;
@@ -880,6 +899,7 @@ interface CatalogStreamUploadClaimsTable {
 
 interface BookingLineItemsTable {
   Row: {
+    invoice_taxable: boolean | null;
     id: string;
     booking_id: string;
     catalog_item_id: string;

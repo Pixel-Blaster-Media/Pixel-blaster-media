@@ -24,4 +24,11 @@ if [[ -f "$MIGRATION" ]]; then "${PSQL[@]}" -1 -f "$MIGRATION"; fi
 "${PSQL[@]}" -f "$TESTS/intent.behavior.sql"
 "${PSQL[@]}" -f "$TESTS/adoption.behavior.sql"
 python3 "$TESTS/rolling.behavior.py" "${PSQL[@]}"
+# Use the complete generated schema in a new database. The minimal rolling
+# upgrade fixture above already created Supabase's three cluster-wide roles.
+"${PSQL[@]}" -c 'create database invoice_canada'
+CANADA=("$PG_BIN/psql" -qX -v ON_ERROR_STOP=1 -h "$SOCKET" -U postgres -d invoice_canada)
+sed '/^create role /d' "$ROOT/tests/postgres/supabase-platform.sql" | "${CANADA[@]}"
+"${CANADA[@]}" -1 -f "$ROOT/supabase/setup.sql" >"$TMP/bootstrap.log" 2>&1 || { tail -12 "$TMP/bootstrap.log"; exit 1; }
+"${CANADA[@]}" -f "$TESTS/canada.behavior.sql"
 printf 'QuickBooks PostgreSQL behavior passed\n'

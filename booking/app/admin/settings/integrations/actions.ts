@@ -36,7 +36,9 @@ import {
   getGoogleCalendarConnection,
   GoogleCalendarError,
 } from "@/lib/integrations/google-calendar/client";
-import { buildAuthorizeUrl } from "@/lib/integrations/quickbooks/oauth";
+import { getQBClient } from "@/lib/integrations/quickbooks/client";
+import { canadianCatalog, mappingMatches, type BillingMode } from "@/lib/integrations/quickbooks/canada";
+import { buildAuthorizeUrl, revokeQuickBooksToken } from "@/lib/integrations/quickbooks/oauth";
 import { buildQuickBooksOAuthState } from "@/lib/integrations/quickbooks/oauth-state";
 import { getQuickBooksConnectConfiguration } from "@/lib/integrations/quickbooks/connect-config";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -68,7 +70,7 @@ type MutableCookieStore = {
 export async function startQuickBooksConnect(): Promise<void> {
   const admin = await requireAdmin();
 
-  const config = getQuickBooksConnectConfiguration(process.env);
+  const config = getQuickBooksConnectConfiguration(process.env, admin.organizationId);
   if (!config.ok) {
     redirect(`/admin/settings/integrations?qbo_error=${config.code}#quickbooks`);
   }
@@ -94,20 +96,22 @@ export async function startQuickBooksConnect(): Promise<void> {
   redirect(authUrl);
 }
 
-/**
- * Disconnect wipes the connection row. The admin will need to re-consent
- * to reconnect. We intentionally don't revoke the refresh token with
- * Intuit — local deletion is sufficient, and revocation can fail if the
- * token is already expired.
- */
+// Remove locally even if Intuit is down. Never claim remote revocation on a failed request.
 export async function disconnectQuickBooks(): Promise<void> {
   const admin = await requireAdmin();
-  const supabase = getServiceSupabase();
-  await supabase
-    .from("quickbooks_connection")
-    .delete()
-    .eq("organization_id", admin.organizationId);
+  const { data, error } = await getServiceSupabase().from("quickbooks_connection")
+    .delete().eq("organization_id", admin.organizationId)
+    .select("refresh_token,environment").maybeSingle<{refresh_token:string;environment:string}>();
   revalidatePath("/admin/settings/integrations");
+  if (error) redirect("/admin/settings/integrations?qbo_error=disconnect_failed#quickbooks");
+  if (!data) return;
+  const config = getQuickBooksConnectConfiguration(process.env);
+  try {
+    if (!config.ok || data.environment !== config.environment) throw new Error();
+    await revokeQuickBooksToken(data.refresh_token, config.clientId, config.clientSecret);
+  } catch {
+    redirect("/admin/settings/integrations?qbo_error=disconnected_locally#quickbooks");
+  }
 }
 
 /**
@@ -605,24 +609,34 @@ export async function testGoogleCalendarConnection(): Promise<{
   }
 }
 
-/**
- * Save the QB Service Item that all invoice lines will reference.
- * Fetched from QB earlier in the page via a server action; the admin
- * picks one from the dropdown and we persist the id.
- */
-export async function setDefaultItem(
-  itemId: string,
-): Promise<{ ok: boolean; error?: string }> {
+export async function saveQuickBooksMapping(input: {
+  version: string; company: string; item: string; taxable: string;
+  untaxed: string; percent: number; mode: BillingMode;
+}): Promise<{ ok: boolean; error?: string }> {
   const admin = await requireAdmin();
-  if (!itemId || !/^\d+$/.test(itemId)) {
-    return { ok: false, error: "Invalid item id." };
-  }
-  const supabase = getServiceSupabase();
-  const { error } = await supabase
-    .from("quickbooks_connection")
-    .update({ default_item_id: itemId })
-    .eq("organization_id", admin.organizationId);
-  if (error) return { ok: false, error: error.message };
-  revalidatePath("/admin/settings/integrations");
-  return { ok: true };
+  const failure = { ok: false, error: "Reload QuickBooks settings and verify the company, service and sales tax codes." };
+  if (!input || !["paused","manual","automatic"].includes(input.mode) || !/^[a-f0-9-]{36}$/.test(input.version)) return failure;
+  try {
+    const service = getServiceSupabase();
+    // Pausing must work even when the provider is unreachable.
+    if (input.mode === "paused") {
+      const paused = await service.from("quickbooks_connection").update({invoice_mode:"paused"})
+        .eq("organization_id",admin.organizationId).eq("settings_version",input.version).select("id").maybeSingle();
+      if (!paused.data || paused.error) return failure;
+    } else {
+      const qb = await getQBClient({ organizationId: admin.organizationId, settingsVersion: input.version });
+      const catalog = await canadianCatalog(qb);
+      const mapping = { default_item_id: input.item, taxable_code: input.taxable,
+        untaxed_code: input.untaxed || null, tax_percent: input.percent };
+      if (catalog.company !== input.company || !mappingMatches(catalog,mapping) ||
+          (input.mode === "automatic" && input.percent !== 13)) return failure;
+      const { data,error } = await service.from("quickbooks_connection")
+        .update({ ...mapping, company_name: catalog.company, invoice_mode: input.mode })
+        .eq("organization_id",admin.organizationId).eq("settings_version",input.version)
+        .eq("environment",qb.environment).eq("realm_id",qb.realmId).select("id").maybeSingle();
+      if (error || !data) return failure;
+    }
+    revalidatePath("/admin/settings/integrations");
+    return { ok: true };
+  } catch { return failure; }
 }

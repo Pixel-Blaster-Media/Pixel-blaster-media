@@ -16,6 +16,7 @@ import {
   parseRealtorNotificationPolicy,
   type RealtorNotificationPolicy,
 } from "@/lib/integrations/realtor-notification-policy";
+import { clientInvoiceLink } from "@/lib/integrations/quickbooks/links";
 import { createInvoiceForBooking } from "@/lib/integrations/quickbooks/invoice";
 import { sendPushBestEffort } from "@/lib/notifications/push";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -157,9 +158,8 @@ async function dispatchQuickBooksInvoice(
   try {
     const invoice = await withProviderMutationTimeout(
       createInvoiceForBooking({
+        organizationId, trigger: "booking",
         bookingId: payload.booking_id,
-        services: payload.line_items.filter((item) => item.kind !== "addon").map((item) => item.slug),
-        addOns: payload.line_items.filter((item) => item.kind === "addon").map((item) => item.slug),
         realtor: {
           email: payload.realtor.email,
           full_name: payload.realtor.full_name,
@@ -167,13 +167,14 @@ async function dispatchQuickBooksInvoice(
           brokerage: payload.realtor.brokerage,
         },
         property: {
+          unit_number: payload.property.unit_number,
           street_address: payload.property.street_address,
           city: payload.property.city,
           postal_code: payload.property.postal_code,
         },
         lineItems: payload.line_items
-          .filter((item) => item.unit_price_cents > 0)
           .map((item) => ({
+            itemId: item.catalog_item_id,
             description: item.name,
             amountCents: item.unit_price_cents * Math.max(1, item.quantity),
           })),
@@ -181,6 +182,10 @@ async function dispatchQuickBooksInvoice(
       timeoutMs,
       jobType,
     );
+    if (invoice.held) {
+      return settle({ organizationId, jobType, claim, status: "skipped",
+        providerResult: { reason: "invoice_needs_manual_review" } });
+    }
     if (!invoice.ok) {
       return settle({
         organizationId,
@@ -306,13 +311,14 @@ async function dispatchCustomerEmail(
     .filter(Boolean)
     .join(", ");
   const invoiceResult = claim.dependencyResult;
-  const invoiceUrl = safeHttpUrl(
+  const staffUrl = safeHttpUrl(
     invoiceResult && typeof invoiceResult === "object" && !Array.isArray(invoiceResult) &&
       typeof invoiceResult.invoice_url === "string"
       ? invoiceResult.invoice_url
       : null,
   );
   const appUrl = safeHttpUrl(payload.app_url);
+  const invoiceUrl = clientInvoiceLink(staffUrl,appUrl,payload.booking_id);
   let manageUrl: string | null = null;
   if (appUrl) {
     try {

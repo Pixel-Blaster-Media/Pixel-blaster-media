@@ -22,7 +22,7 @@ test("realtor confirmation email has fast booking and calendar actions", () => {
   assert.match(templates, /Add to Google Calendar/);
   assert.match(templates, /Add to iCal \/ Outlook/);
   assert.match(templates, /Open client portal/);
-  assert.match(templates, /View or pay invoice/);
+  assert.match(templates, /View invoice and balance/);
   assert.match(dispatcher, /shootConfirmedEmail\(\{/);
   assert.match(dispatcher, /bookingIcsCalendarLink\(appUrl/);
 });
@@ -41,7 +41,7 @@ test("manual confirmation resends use the same complete template", () => {
   assert.match(bookingActions, /bookingGoogleCalendarLink\(\{/);
   assert.match(bookingActions, /bookingIcsCalendarLink\(appUrl/);
   assert.match(bookingActions, /manageLink,/);
-  assert.match(bookingActions, /invoiceLink: routes \? null : booking\.quickbooks_invoice_url/);
+  assert.match(bookingActions, /invoiceLink: routes \? null : clientInvoiceLink\(booking\.quickbooks_invoice_url, appUrl, args\.bookingId\)/);
   assert.match(bookingActions, /if \(appUrl && !alternate\)/);
   assert.match(bookingActions, /to: recipient,/);
   assert.match(bookingActions, /addOns,/);

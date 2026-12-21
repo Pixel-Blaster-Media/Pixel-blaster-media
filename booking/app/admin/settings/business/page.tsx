@@ -113,7 +113,7 @@ export default async function BusinessSettingsPage({
         <p className="mt-2 max-w-2xl text-sm leading-6 text-realtor-muted">
           {isWelcome
             ? "Start with your company details, service prices and working hours."
-            : "Manage your brand, booking page, email and payment links."}
+            : "Manage your brand, booking page, email and invoice timing."}
         </p>
       </header>
 

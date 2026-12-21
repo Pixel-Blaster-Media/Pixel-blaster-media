@@ -2,7 +2,10 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
-import { exchangeCodeForTokens } from "@/lib/integrations/quickbooks/oauth";
+import { randomUUID } from "node:crypto";
+import { canadianCompany } from "@/lib/integrations/quickbooks/canada";
+import { createQBOTransport } from "@/lib/integrations/quickbooks/transport";
+import { apiBaseUrl, exchangeCodeForTokens } from "@/lib/integrations/quickbooks/oauth";
 import { quickBooksOAuthStateMatchesAdmin } from "@/lib/integrations/quickbooks/oauth-state";
 import { getQuickBooksConnectConfiguration } from "@/lib/integrations/quickbooks/connect-config";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -40,7 +43,11 @@ export async function GET(request: NextRequest) {
   const realmId = url.searchParams.get("realmId");
   const errorParam = url.searchParams.get("error");
 
-  const settingsUrl = new URL("/admin/settings/integrations", url.origin);
+  const config = getQuickBooksConnectConfiguration(process.env, admin.organizationId);
+  const settingsUrl = new URL(
+    "/admin/settings/integrations#quickbooks",
+    config.ok ? config.redirectUri : url.origin,
+  );
 
   const cookieStore = (await cookies()) as unknown as MutableCookieStore;
   const expectedState = cookieStore.get(STATE_COOKIE)?.value;
@@ -53,28 +60,31 @@ export async function GET(request: NextRequest) {
   // cannot be replayed.
   cookieStore.delete(STATE_COOKIE);
 
-  if (
-    !quickBooksOAuthStateMatchesAdmin(
-      state,
-      admin.userId,
-      admin.organizationId,
-    )
-  ) {
+  if (!quickBooksOAuthStateMatchesAdmin(state, admin.userId, admin.organizationId)) {
     settingsUrl.searchParams.set("qbo_error", "state_context_mismatch");
     return NextResponse.redirect(settingsUrl);
   }
 
   if (errorParam) {
-    settingsUrl.searchParams.set("qbo_error", errorParam === "access_denied" ? "access_denied" : "authorization_failed");
+    settingsUrl.searchParams.set(
+      "qbo_error",
+      errorParam === "access_denied" ? "access_denied" : "authorization_failed",
+    );
     return NextResponse.redirect(settingsUrl);
   }
 
-  if (!code || !realmId) {
+  if (
+    !code ||
+    !realmId ||
+    !/^[0-9]{1,64}$/.test(realmId) ||
+    url.searchParams.getAll("realmId").length !== 1 ||
+    url.searchParams.getAll("code").length !== 1 ||
+    url.searchParams.getAll("state").length !== 1
+  ) {
     settingsUrl.searchParams.set("qbo_error", "missing_params");
     return NextResponse.redirect(settingsUrl);
   }
 
-  const config = getQuickBooksConnectConfiguration(process.env);
   if (!config.ok) {
     settingsUrl.searchParams.set("qbo_error", config.code);
     return NextResponse.redirect(settingsUrl);
@@ -94,9 +104,22 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(settingsUrl);
   }
 
-  const expiresAt = new Date(
-    Date.now() + tokens.expires_in * 1000,
-  ).toISOString();
+  let companyName: string;
+  try {
+    companyName = await canadianCompany({
+      realmId,
+      request: createQBOTransport({
+        base: apiBaseUrl(config.environment),
+        realmId,
+        accessToken: tokens.access_token,
+      }),
+    });
+  } catch {
+    settingsUrl.searchParams.set("qbo_error", "company_verification");
+    return NextResponse.redirect(settingsUrl);
+  }
+
+  const expiresAt = new Date(Date.now() + tokens.expires_in * 1000).toISOString();
 
   const supabase = getServiceSupabase();
   const { error } = await supabase.from("quickbooks_connection").upsert(
@@ -108,6 +131,16 @@ export async function GET(request: NextRequest) {
       access_token: tokens.access_token,
       access_token_expires_at: expiresAt,
       connected_by: admin.userId,
+      connected_at: new Date().toISOString(),
+      company_name: companyName,
+      // Never inherit billing permission across authorizations.
+      invoice_mode: "paused",
+      default_item_id: null,
+      taxable_code: null,
+      untaxed_code: null,
+      tax_percent: null,
+      token_version: randomUUID(),
+      refresh_until: null,
     },
     { onConflict: "organization_id" },
   );

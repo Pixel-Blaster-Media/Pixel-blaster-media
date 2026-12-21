@@ -183,7 +183,8 @@ test("verified order, current gallery, download access and identical approval re
   assert.equal(f.sent[0].to, f.booking.profiles.email);
   assert.equal(f.sent[0].cc.length, 2);
   assert.ok(f.sent[0].idempotencyKey.includes(f.job().id));
-  assert.match(f.sent[0].html, /example.invalid\/invoice/);
+  assert.ok(f.sent[0].html.includes("/portal/invoices/" + f.booking.id));
+  assert.doesNotMatch(f.sent[0].html, /app\.qbo\.intuit\.com|txnId=|realmId=/);
   for (const link of current.photos.downloads) assert.ok(f.sent[0].html.includes(link.url));
   assert.equal(
     (
@@ -426,6 +427,19 @@ test("a pending invoice never excuses another booking write, changed media, acce
     assert.equal(f.receipts, 0);
   }
 });
+test("the scheduled invoice action rejects browser calls even for a signed-in administrator", async () => {
+  const f = workflowFixture();
+  const create = () => f.api.createDeliveryInvoice(f.booking.id);
+  assert.equal((await create()).ok, false);
+  await f.api.runWithVerifiedAdminActionContext({ ...f.admin, organizationId: uid() }, create);
+  assert.deepEqual(f.billingCalls, []);
+  await f.api.runWithVerifiedAdminActionContext(f.admin, create);
+  assert.deepEqual(f.billingCalls, [[f.admin.organizationId, f.booking.id]]);
+  await create();
+  assert.equal(f.billingCalls.length, 1);
+  assert.equal(f.sent.length, 0);
+});
+
 test("scheduled delivery accepts the exact QuickBooks request, claim and receipt writes", async () => {
   for (const pending of [true, false]) {
     const f = workflowFixture();
@@ -443,7 +457,33 @@ test("scheduled delivery accepts the exact QuickBooks request, claim and receipt
     assert.equal(f.job().state, "sent", f.job().detail);
     assert.equal(f.booking.realtor_media_access, "download");
     assert.equal(f.sent.length, 1);
-    assert.match(f.sent[0].html, /txnId=42/);
+    assert.ok(f.sent[0].html.includes("/portal/invoices/" + f.booking.id));
+    assert.doesNotMatch(f.sent[0].html, /app\.qbo\.intuit\.com|txnId=|realmId=/);
+  }
+});
+test("a recorded billing exception cannot release changed media or send a payment link", async () => {
+  for (const pending of [false,true]) {
+    for (const fault of [null, "unverified", "other edit", "different status", "changed recipient"]) {
+      const f = workflowFixture();
+      f.booking.quickbooks_invoice_url = null;
+      if (pending) f.booking.quickbooks_invoice_status = "billing_pending";
+      assert.ok((await f.approve(future, "", { releaseDownloads: true })).ok);
+      f.job().due_at = "2020";
+      await f.tick(async () => {
+        f.booking.lifecycle_version += pending ? 2 : 3;
+        if (fault === "other edit") f.booking.lifecycle_version++;
+        if (fault === "changed recipient") f.booking.profiles.email = "different@example.test";
+        f.booking.quickbooks_invoice_status = fault === "different status" ? "creating" : "reconciliation_required";
+        return { ok:false, reconciliationRecorded:fault !== "unverified" };
+      });
+      assert.equal(f.job().state, fault ? "paused" : "sent", fault ?? f.job().detail);
+      assert.equal(f.booking.realtor_media_access, fault ? "view" : "download");
+      assert.equal(f.sent.length, fault ? 0 : 1);
+      if (!fault) {
+        assert.match(f.job().detail, /billing needs attention/i);
+        assert.doesNotMatch(f.sent[0].html, /QuickBooks|invoice|txnId|billing/i);
+      }
+    }
   }
 });
 test("an unrecorded receipt or a changed invoice never opens a scheduled gallery", async () => {
@@ -487,7 +527,7 @@ test("worker runs once, preserves extras and rechecks between billing and send",
   assert.equal(f.sent.length, 1);
   assert.equal(f.job().state, "sent");
   assert.ok(f.sent[0].cc.includes("one@sample.ca"));
-  assert.match(f.sent[0].html, /example.invalid\/paid/);
+  assert.doesNotMatch(f.sent[0].html, /example.invalid\/paid|portal\/invoices\//);
   const other = workflowFixture();
   other.booking.quickbooks_invoice_url = null;
   await other.approve(future);
@@ -807,8 +847,10 @@ test("held email opens downloads at the due check and accepts only the expected 
     let invoices = 0;
     const bill = async () => {
       invoices++;
-      f.booking.lifecycle_version++;
-      f.booking.quickbooks_invoice_url = "https://example.invalid/new-invoice";
+      f.booking.lifecycle_version += 3;
+      f.booking.quickbooks_invoice_id = "77";
+      f.booking.quickbooks_invoice_status = "open";
+      f.booking.quickbooks_invoice_url = "https://app.qbo.intuit.com/app/invoice?txnId=77&realmId=12";
       return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
     };
     await Promise.all([f.tick(bill), f.tick(bill)]);
@@ -816,7 +858,8 @@ test("held email opens downloads at the due check and accepts only the expected 
     assert.equal(f.job().state, "sent", f.job().detail);
     assert.equal(f.booking.realtor_media_access, "download");
     assert.equal(f.sent.length, 1);
-    assert.ok(f.sent[0].html.includes(f.booking.quickbooks_invoice_url));
+    assert.ok(f.sent[0].html.includes("/portal/invoices/" + f.booking.id));
+    assert.ok(!f.sent[0].html.includes(f.booking.quickbooks_invoice_url));
     assert.equal((await f.route("?view=kit")).status, 200);
   }
 });

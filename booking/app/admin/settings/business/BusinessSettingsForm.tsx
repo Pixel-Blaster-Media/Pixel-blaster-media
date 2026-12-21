@@ -303,8 +303,8 @@ export default function BusinessSettingsForm({ organization }: BusinessSettingsF
                     Billing
                   </p>
                   <p className="mt-2 max-w-3xl text-sm leading-6 text-realtor-muted">
-                    Choose when to send QuickBooks payment links. Booking and delivery emails can still go out
-                    if billing is pending.
+                    Choose when Booking checks for an invoice. Automatic creation also requires your approval in
+                    Connections → QuickBooks. Booking and delivery emails can go out while billing is pending.
                   </p>
                   <div className="mt-4 grid gap-3">
                     <label className="flex items-start gap-3 rounded-2xl border border-realtor-primary/15 bg-white/65 p-3">
@@ -318,7 +318,7 @@ export default function BusinessSettingsForm({ organization }: BusinessSettingsF
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-realtor-text">At delivery</span>
                         <span className="mt-1 block text-xs leading-5 text-realtor-muted">
-                          Include a payment link in the media delivery email when available.
+                          Include the realtor’s invoice link in the delivery email when available.
                         </span>
                       </span>
                     </label>
@@ -333,7 +333,7 @@ export default function BusinessSettingsForm({ organization }: BusinessSettingsF
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-realtor-text">At booking</span>
                         <span className="mt-1 block text-xs leading-5 text-realtor-muted">
-                          Include a payment link in the booking confirmation when available.
+                          Include the realtor’s invoice link in the booking confirmation when available.
                         </span>
                       </span>
                     </label>

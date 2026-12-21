@@ -92,17 +92,20 @@ test("integration readiness includes required workflow configuration", () => {
     integrationsPage,
     /open={Boolean\(\(connection && !quickBooksReady\) \|\| !quickBooksConfigured \|\| flashError\)}/,
   );
-  assert.match(integrationsPage, /connection\?\.default_item_id/);
+  assert.match(integrationsPage, /item: connection\.default_item_id/);
 });
 
 test("QuickBooks readiness requires credentials and a usable active item mapping", () => {
-  assert.match(integrationsPage, /getQuickBooksConnectConfiguration\(process.env\)/);
+  assert.match(integrationsPage, /getQuickBooksConnectConfiguration\(process.env, admin.organizationId\)/);
   const config = readFileSync(new URL("../lib/integrations/quickbooks/connect-config.ts", import.meta.url), "utf8");
   assert.match(config, /QUICKBOOKS_CLIENT_ID/);
   assert.match(config, /QUICKBOOKS_CLIENT_SECRET/);
-  assert.match(integrationsPage, /!itemError/);
-  assert.match(integrationsPage, /items\?\.some/);
-  assert.match(integrationsPage, /item\.Id === connection\?\.default_item_id/);
+  assert.match(integrationsPage, /quickBooksConfigured && connection && catalog && catalog\.company === connection\.company_name/);
+  assert.match(integrationsPage, /connection\.invoice_mode !== "paused" && mappingMatches\(catalog, connection\)/);
+  const canada = readFileSync(new URL("../lib/integrations/quickbooks/canada.ts", import.meta.url), "utf8");
+  assert.match(canada, /i\.Active !== false/);
+  assert.match(canada, /catalog\.items\.some\(\(i\) => i\.Id === m\.default_item_id\)/);
+  assert.match(canada, /c\.id === m\.taxable_code && c\.percent > 0 && c\.percent === m\.tax_percent/);
   assert.match(
     integrationsPage,
     /open={Boolean\(\(connection && !quickBooksReady\) \|\| !quickBooksConfigured \|\| flashError\)}/,
@@ -118,10 +121,10 @@ test("settings readiness and preference copy describe their true scope", () => {
   assert.doesNotMatch(preferencesPage, /Personalize this device/);
 });
 
-test("OAuth error callback URLs wrap on narrow screens", () => {
+test("OAuth setup callback URLs wrap on narrow screens", () => {
   assert.match(
     integrationsPage,
-    /<code className="break-all text-xs">\s*\{quickBooksConnectConfig.ok \? quickBooksConnectConfig.redirectUri/,
+    /<code className="block break-all text-xs">\{quickBooksConnectConfig.redirectUri\}/,
   );
   assert.match(
     integrationsPage,

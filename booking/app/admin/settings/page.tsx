@@ -68,7 +68,7 @@ function studioSettings(platform: boolean, fotello: boolean, lightroom: "test" |
           href: "/admin/settings/business#billing",
           title: "Payment links",
           icon: "billing",
-          description: "When realtors get a payment link",
+          description: "When to include invoice links",
           keywords: "quickbooks billing timing invoices",
         },
         {
@@ -142,7 +142,7 @@ function studioSettings(platform: boolean, fotello: boolean, lightroom: "test" |
           href: "/admin/settings/integrations#quickbooks",
           title: "QuickBooks",
           icon: "invoices",
-          description: "Invoice settings and service items",
+          description: "Invoices, sales tax and balances",
           keywords: "accounts billing invoices mapping",
         },
         {

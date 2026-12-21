@@ -18,8 +18,7 @@ import "server-only";
  */
 
 const QBO_AUTH_URL = "https://appcenter.intuit.com/connect/oauth2";
-const QBO_TOKEN_URL =
-  "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
+const QBO_TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
 
 // Minimum scope for reading/writing customers + invoices.
 const QBO_SCOPE = "com.intuit.quickbooks.accounting";
@@ -70,6 +69,9 @@ export async function exchangeCodeForTokens({
 }): Promise<TokenResponse> {
   const res = await fetch(QBO_TOKEN_URL, {
     method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
     headers: {
       Accept: "application/json",
       Authorization: basicAuth(clientId, clientSecret),
@@ -82,14 +84,7 @@ export async function exchangeCodeForTokens({
     }).toString(),
   });
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(
-      `QBO token exchange failed (${res.status}): ${body.slice(0, 500)}`,
-    );
-  }
-
-  return (await res.json()) as TokenResponse;
+  return readTokens(res);
 }
 
 export async function refreshAccessToken({
@@ -103,6 +98,9 @@ export async function refreshAccessToken({
 }): Promise<TokenResponse> {
   const res = await fetch(QBO_TOKEN_URL, {
     method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
     headers: {
       Accept: "application/json",
       Authorization: basicAuth(clientId, clientSecret),
@@ -114,14 +112,7 @@ export async function refreshAccessToken({
     }).toString(),
   });
 
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(
-      `QBO token refresh failed (${res.status}): ${body.slice(0, 500)}`,
-    );
-  }
-
-  return (await res.json()) as TokenResponse;
+  return readTokens(res);
 }
 
 /** Hostname for QBO API calls — sandbox vs production. */
@@ -133,4 +124,38 @@ export function apiBaseUrl(env: QBOEnvironment): string {
 
 function basicAuth(id: string, secret: string): string {
   return `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`;
+}
+
+async function readTokens(res: Response): Promise<TokenResponse> {
+  if (!res.ok) throw new Error("QuickBooks authorization failed.");
+  const data = (await res.json()) as TokenResponse;
+  if (
+    typeof data?.access_token !== "string" ||
+    !data.access_token.trim() ||
+    typeof data.refresh_token !== "string" ||
+    !data.refresh_token.trim() ||
+    !Number.isSafeInteger(data.expires_in) ||
+    data.expires_in < 1 ||
+    data.expires_in > 86400 ||
+    data.token_type?.toLowerCase() !== "bearer"
+  ) {
+    throw new Error("Invalid QuickBooks authorization.");
+  }
+  return data;
+}
+
+export async function revokeQuickBooksToken(refreshToken: string, clientId: string, clientSecret: string) {
+  const res = await fetch("https://developer.api.intuit.com/v2/oauth2/tokens/revoke", {
+    method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(12_000),
+    headers: {
+      Accept: "application/json",
+      Authorization: basicAuth(clientId, clientSecret),
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ token: refreshToken }),
+  });
+  if (!res.ok) throw new Error("QuickBooks revocation could not be confirmed.");
 }

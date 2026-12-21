@@ -52,7 +52,8 @@ export async function deliveryProof({ db, storage, env, scope, actorId, sql, sta
       "actual rendered email includes exact fresh package URL",
     );
   assert.ok(sent[0].html.includes(video.url));
-  assert.ok(sent[0].html.includes(booking.quickbooks_invoice_url));
+  assert.ok(sent[0].html.includes("/portal/invoices/" + booking.id));
+  assert.doesNotMatch(sent[0].html, /app\.qbo\.intuit\.com|txnId=|realmId=/);
   f.runtime = () => null;
   assert.equal((await f.approve()).ok, true);
   assert.ok(!sent[1].html.includes("/api/photo-finals/"), "disabled factory preserves video-only delivery");
