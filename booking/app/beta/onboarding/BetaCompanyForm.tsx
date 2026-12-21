@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useSyncExternalStore } from "react";
 
 import {
   companySlugDraft,
@@ -8,6 +8,10 @@ import {
 } from "@/lib/platform/company-slug";
 
 import { acceptBetaCompanyInvite } from "./actions";
+
+// The server sends the form before React can keep its controlled inputs
+// in sync. Wait for hydration so a fast tap or autofill cannot lose a name.
+const subscribeToHydration = () => () => undefined;
 
 export default function BetaCompanyForm({
   invitationId,
@@ -21,6 +25,11 @@ export default function BetaCompanyForm({
   const [state, action, pending] = useActionState(
     acceptBetaCompanyInvite,
     null,
+  );
+  const ready = useSyncExternalStore(
+    subscribeToHydration,
+    () => true,
+    () => false,
   );
   const [companyName, setCompanyName] = useState("");
   const [customSlug, setCustomSlug] = useState<string | null>(null);
@@ -50,91 +59,102 @@ export default function BetaCompanyForm({
         <p className="mt-1 break-words text-base font-semibold text-realtor-text">
           {email}
         </p>
-        <p className="mt-1 text-xs text-realtor-muted">
-          Use this address to sign in. Invitation expires {expiry}.
+        <p className="mt-1 text-xs text-realtor-muted" role="status">
+          {ready
+            ? `Use this address to sign in. Invitation expires ${expiry}.`
+            : "Preparing your setup form…"}
         </p>
+        <noscript>
+          Enable JavaScript in your browser and reopen your invitation.
+        </noscript>
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          label="Company name"
-          name="company_name"
-          value={companyName}
-          onChange={setCompanyName}
-          placeholder="Forest House Media"
-          autoComplete="organization"
-        />
-        <Field
-          label="Booking handle"
-          name="slug"
-          value={slug}
-          onChange={(value) => setCustomSlug(companySlugDraft(value))}
-          onBlur={() => {
-            if (customSlug !== null)
-              setCustomSlug(normalizeCompanySlug(customSlug) || null);
-          }}
-          placeholder="forest-house-media"
-          helper={
-            "/book?org=" + (normalizeCompanySlug(slug) || "company-handle")
-          }
-          autoComplete="off"
-        />
-        <Field
-          label="Your name"
-          name="admin_name"
-          value={adminName}
-          onChange={setAdminName}
-          placeholder="Alex Morgan"
-          autoComplete="name"
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <ColorField
-            label="Primary"
-            name="primary_color"
-            value={primary}
-            onChange={setPrimary}
+      <fieldset
+        className="min-w-0 space-y-5"
+        aria-label="Company details"
+        disabled={!ready || pending}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Company name"
+            name="company_name"
+            value={companyName}
+            onChange={setCompanyName}
+            placeholder="Forest House Media"
+            autoComplete="organization"
           />
-          <ColorField
-            label="Accent"
-            name="accent_color"
-            value={accent}
-            onChange={setAccent}
+          <Field
+            label="Booking handle"
+            name="slug"
+            value={slug}
+            onChange={(value) => setCustomSlug(companySlugDraft(value))}
+            onBlur={() => {
+              if (customSlug !== null)
+                setCustomSlug(normalizeCompanySlug(customSlug) || null);
+            }}
+            placeholder="forest-house-media"
+            helper={
+              "/book?org=" + (normalizeCompanySlug(slug) || "company-handle")
+            }
+            autoComplete="off"
           />
+          <Field
+            label="Your name"
+            name="admin_name"
+            value={adminName}
+            onChange={setAdminName}
+            placeholder="Alex Morgan"
+            autoComplete="name"
+          />
+          <div className="grid grid-cols-2 gap-3">
+            <ColorField
+              label="Primary"
+              name="primary_color"
+              value={primary}
+              onChange={setPrimary}
+            />
+            <ColorField
+              label="Accent"
+              name="accent_color"
+              value={accent}
+              onChange={setAccent}
+            />
+          </div>
         </div>
-      </div>
 
-      <label className="flex items-start gap-3 rounded-2xl border border-realtor-primary/15 bg-realtor-soft/25 p-4">
-        <input
-          type="checkbox"
-          name="copy_catalog"
-          checked={copyCatalog}
-          onChange={(event) => setCopyCatalog(event.currentTarget.checked)}
-          className="mt-1 h-5 w-5 shrink-0 rounded border-realtor-primary/25 text-realtor-primary"
-        />
-        <span>
-          <span className="block text-sm font-semibold text-realtor-text">
-            Start with a sample real-estate media catalogue
+        <label className="flex items-start gap-3 rounded-2xl border border-realtor-primary/15 bg-realtor-soft/25 p-4">
+          <input
+            type="checkbox"
+            name="copy_catalog"
+            checked={copyCatalog}
+            onChange={(event) => setCopyCatalog(event.currentTarget.checked)}
+            className="mt-1 h-5 w-5 shrink-0 rounded border-realtor-primary/25 text-realtor-primary"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-realtor-text">
+              Start with a sample real-estate media catalogue
+            </span>
+            <span className="mt-1 block text-xs leading-5 text-realtor-muted">
+              Includes active services, pricing, durations and booking rules.
+              You can edit these later. Photos, videos, customers and
+              integrations stay separate.
+            </span>
           </span>
-          <span className="mt-1 block text-xs leading-5 text-realtor-muted">
-            Includes active services, pricing, durations and booking rules. You
-            can edit these later. Photos, videos, customers and integrations
-            stay separate.
-          </span>
-        </span>
-      </label>
+        </label>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 border-t border-realtor-primary/10 pt-5">
-        <p className="max-w-sm text-sm leading-5 text-realtor-muted">
-          Next, request a sign-in link using your invitation email address.
-        </p>
-        <button
-          type="submit"
-          disabled={pending}
-          className="min-h-11 w-full rounded-full bg-realtor-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-realtor-primary/90 disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-        >
-          {pending ? "Creating company..." : "Create my company"}
-        </button>
-      </div>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-realtor-primary/10 pt-5">
+          <p className="max-w-sm text-sm leading-5 text-realtor-muted">
+            Next, request a sign-in link using your invitation email address.
+          </p>
+          <button
+            type="submit"
+            disabled={pending}
+            className="min-h-11 w-full rounded-full bg-realtor-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-realtor-primary/90 disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
+          >
+            {pending ? "Creating company..." : "Create my company"}
+          </button>
+        </div>
+      </fieldset>
 
       {state?.error ? (
         <p

@@ -3,6 +3,7 @@ import * as crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { NextResponse } from "next/server.js";
+import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -100,6 +101,46 @@ test("a cross-site redirect gets one same-site retry, without disclosing the inv
     assert.match(denied, /Already set up/);
     assert.match(denied, /href="\/beta\/help"/);
   }
+});
+
+test("company details wait for the controlled form before accepting input", () => {
+  function render(hydrated, pending) {
+    const { default: Form } = loadSource(
+      "app/beta/onboarding/BetaCompanyForm.tsx",
+      {
+        react: {
+          ...React,
+          useActionState: () => [null, "/beta/onboarding", pending],
+          ...(hydrated && {
+            useSyncExternalStore: (_, snapshot) => snapshot(),
+          }),
+        },
+        "react/jsx-runtime": jsx,
+        "@/lib/platform/company-slug": slug,
+        "./actions": { acceptBetaCompanyInvite: assert.fail },
+      },
+    );
+    return renderToStaticMarkup(
+      React.createElement(Form, {
+        email: invite.email,
+        invitationId: invite.id,
+        expiresAt: "2027-01-01T12:00:00Z",
+      }),
+    );
+  }
+  const loading = render(false, false);
+  assert.match(loading, /Preparing your setup form/);
+  assert.match(
+    loading,
+    /<fieldset[^>]* disabled=""[^>]*>.*name="company_name".*name="slug".*name="admin_name".*<\/fieldset>/,
+  );
+  const ready = render(true, false);
+  assert.doesNotMatch(
+    ready,
+    /<fieldset[^>]*disabled|Preparing your setup form/,
+  );
+  assert.match(ready, /Create my company/);
+  assert.match(render(true, true), /<fieldset[^>]* disabled=""/);
 });
 
 test("tester help works without an account, a setup token or an invite lookup", () => {
