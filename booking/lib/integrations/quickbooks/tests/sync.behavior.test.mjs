@@ -14,6 +14,8 @@ const { validateInvoiceReceipt } = require("../receipt.ts");
 const config = {
   QUICKBOOKS_CLIENT_ID: "fixture",
   QUICKBOOKS_CLIENT_SECRET: "fixture",
+  QUICKBOOKS_TOKEN_KEY: "ab".repeat(32),
+  QUICKBOOKS_COMPANY_KEY: "cd".repeat(32),
   QUICKBOOKS_ENVIRONMENT: "production",
   NEXT_PUBLIC_APP_URL: "https://booking.example.test",
 };
@@ -176,7 +178,7 @@ const scope = { organizationId: "org", bookingId };
 function syncHarness({ rows = [row], inv = fixture, env = config, realm = "123", save = true } = {}) {
   const calls = [];
   const qb = {
-    realmId: realm,
+    realmId: "87654321", companyRef: realm,
     environment: "production",
     request: async (path, init) => {
       calls.push(["read", path, init]);
@@ -320,7 +322,7 @@ test("realtor access checks booking ownership, saved and current inbox, invoice 
           QBOError,
           getQBClient: async () => ({
             environment: "production",
-            realmId: realm,
+            realmId: "87654321", companyRef: realm,
             request: async (path, init) => {
               reads++;
               assert.equal(path, "/invoice/42");
@@ -375,4 +377,13 @@ test("realtor access checks booking ownership, saved and current inbox, invoice 
     assert.equal((await run(patch)).result, null);
   }
   assert.equal((await run({ invoice: { InvoiceLink: staff } })).result.link, null);
+});
+
+test("receipts use an internal booking link and client links never expose an accounting identifier", () => {
+  const path = "/api/admin/quickbooks/invoice/" + bookingId;
+  const origin = config.NEXT_PUBLIC_APP_URL;
+  assert.equal(clientInvoiceLink(path, origin, bookingId), origin + "/portal/invoices/" + bookingId);
+  assert.equal(clientInvoiceLink(path + "?sandbox=1", origin, bookingId), null);
+  assert.equal(clientInvoiceLink(path + "0", origin, bookingId), null);
+  assert.equal(clientInvoiceLink("https://example.invalid" + path, origin, bookingId), null);
 });

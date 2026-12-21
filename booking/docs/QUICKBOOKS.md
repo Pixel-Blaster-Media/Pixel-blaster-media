@@ -149,9 +149,31 @@ logs, tickets, or chat. Configure only the intended deployment target.
 | --- | --- |
 | `NEXT_PUBLIC_APP_URL` | Canonical HTTPS origin without a subpath, matching the Intuit callback |
 | `QUICKBOOKS_CLIENT_ID`, `QUICKBOOKS_CLIENT_SECRET` | Intuit keys for the selected environment, server only |
+| `QUICKBOOKS_TOKEN_KEY` | Private random 32-byte key, hex encoded. Encrypts the company ID and both OAuth tokens together with AES-256-GCM. |
+| `QUICKBOOKS_COMPANY_KEY` | Separate private random 32-byte key, hex encoded. Maintains the company reference across reconnects. |
 | `QUICKBOOKS_ENVIRONMENT` | Explicitly `production` for real books or `sandbox` for tests. Defaults to sandbox |
 | `QUICKBOOKS_ORGANIZATION_ID` | For the first rollout, the approved studio UUID. Omit only for a deliberate multi-studio rollout. A blank or invalid value disables connections |
 | `CRON_SECRET` | Existing protected scheduler secret, 32 to 512 characters, for scheduled balance checks |
+
+Keep both keys in the server secret store, separate from the database.
+Use different keys for each environment. Missing, malformed or reused keys
+block consent. Never expose them through a public client variable.
+
+The private connection row stores an authenticated encrypted record in
+`refresh_token`. Its `access_token` column stays empty. The numeric
+`realm_id` on connections and invoice history holds a stable keyed reference
+to the company. Staff invoice links resolve the real company ID only after
+checking the administrator, booking, confirmed invoice and connection.
+A production upgrade with existing plain-text connections or company-bound
+history needs a separate reviewed conversion before release. Never silently
+replace an existing company reference. A pending request with no company,
+payload or provider activity needs no conversion.
+
+Keep the company key for the full life of invoice history. Changing it
+requires a coordinated migration of the references. To replace a token key,
+pause creation and disconnect while the old key still works. Rotate the token
+key in the secret store, deploy, then reconnect and verify the same company
+and mappings. If a key is lost, revoke the app in Intuit before reconnecting.
 
 1. Follow the [production release process](PRODUCTION_RELEASE_EVIDENCE.md).
    Verify the migration ledger, actual schema, service-only grants and any

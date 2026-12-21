@@ -15759,7 +15759,9 @@ begin
   if exists(select 1 from public.bookings other join public.quickbooks_connection conn on conn.organization_id=other.organization_id where other.id<>b.id and other.quickbooks_invoice_id=p_invoice_id and conn.realm_id=i.realm_id and conn.environment=i.environment) then raise exception 'invoice already linked'; end if;
   if p_invoice_id is null or p_invoice_id !~ '^[0-9]{1,64}$' or p_total is null or p_balance is null or p_total<0 or p_balance<0 or p_balance>p_total or length(p_number)>128 then raise exception 'invalid invoice receipt'; end if;
   if b.quickbooks_invoice_id is not null and b.quickbooks_invoice_id<>p_invoice_id then raise exception 'invoice already linked'; end if;
-  u := 'https://' || case when i.environment='production' then 'app.qbo.intuit.com' else 'app.sandbox.qbo.intuit.com' end || '/app/invoice?txnId=' || p_invoice_id || '&realmId=' || i.realm_id;
+  -- Staff links resolve the encrypted company ID on access, never in a
+  -- booking column. A sandbox receipt must not generate a client email link.
+  u := '/api/admin/quickbooks/invoice/' || b.id::text || case when i.environment='sandbox' then '?sandbox=1' else '' end;
   update public.bookings set quickbooks_invoice_id=p_invoice_id,quickbooks_invoice_number=p_number,quickbooks_invoice_url=u,quickbooks_invoice_total_cents=p_total,quickbooks_invoice_status=case when p_balance=p_total then 'open' when p_balance>0 then 'partial' else 'paid' end,quickbooks_invoice_synced_at=now() where id=b.id and organization_id=p_organization_id;
  else
   update public.bookings set quickbooks_invoice_status='reconciliation_required' where id=b.id and organization_id=p_organization_id;

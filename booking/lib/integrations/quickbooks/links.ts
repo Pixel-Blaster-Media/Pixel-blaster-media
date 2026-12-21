@@ -9,7 +9,8 @@ export function clientInvoiceLink(
     !staffUrl ||
     !origin ||
     !/^[a-f0-9-]{36}$/i.test(bookingId) ||
-    !/^https:\/\/app\.qbo\.intuit\.com\/app\/invoice\?txnId=\d+&realmId=\d+$/.test(staffUrl)
+    (staffUrl !== "/api/admin/quickbooks/invoice/" + bookingId &&
+      !/^https:\/\/app\.qbo\.intuit\.com\/app\/invoice\?txnId=\d+&realmId=\d+$/.test(staffUrl))
   )
     return null;
   try {

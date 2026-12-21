@@ -61,7 +61,7 @@ export async function checkBalances(scope?: Scope) {
       if (!/^[0-9]{1,64}$/.test(row.invoice)) throw new Error();
       if (!clients.has(row.org)) clients.set(row.org, getQBClient({ organizationId: row.org }));
       const qb = await clients.get(row.org)!;
-      if (qb.realmId !== row.realm || qb.environment !== config.environment) throw new Error();
+      if (qb.companyRef !== row.realm || qb.environment !== config.environment) throw new Error();
       const { Invoice } = await qb.request<{ Invoice: unknown }>("/invoice/" + row.invoice);
       const { receipt, version } = verifyBalance(Invoice, row.invoice, row.customer);
       const saved = await rpc("save_quickbooks_check", {

@@ -38,6 +38,7 @@ import {
 } from "@/lib/integrations/google-calendar/client";
 import { getQBClient } from "@/lib/integrations/quickbooks/client";
 import { canadianCatalog, mappingMatches, type BillingMode } from "@/lib/integrations/quickbooks/canada";
+import { openQuickBooks } from "@/lib/integrations/quickbooks/token-store";
 import { buildAuthorizeUrl, revokeQuickBooksToken } from "@/lib/integrations/quickbooks/oauth";
 import { buildQuickBooksOAuthState } from "@/lib/integrations/quickbooks/oauth-state";
 import { getQuickBooksConnectConfiguration } from "@/lib/integrations/quickbooks/connect-config";
@@ -101,14 +102,15 @@ export async function disconnectQuickBooks(): Promise<void> {
   const admin = await requireAdmin();
   const { data, error } = await getServiceSupabase().from("quickbooks_connection")
     .delete().eq("organization_id", admin.organizationId)
-    .select("refresh_token,environment").maybeSingle<{refresh_token:string;environment:string}>();
+    .select("organization_id,realm_id,refresh_token,environment")
+    .maybeSingle<{ organization_id: string; realm_id: string; refresh_token: string; environment: string }>();
   revalidatePath("/admin/settings/integrations");
   if (error) redirect("/admin/settings/integrations?qbo_error=disconnect_failed#quickbooks");
   if (!data) return;
-  const config = getQuickBooksConnectConfiguration(process.env);
+  const config = getQuickBooksConnectConfiguration(process.env, admin.organizationId);
   try {
     if (!config.ok || data.environment !== config.environment) throw new Error();
-    await revokeQuickBooksToken(data.refresh_token, config.clientId, config.clientSecret);
+    await revokeQuickBooksToken(openQuickBooks(config, data).refreshToken, config.clientId, config.clientSecret);
   } catch {
     redirect("/admin/settings/integrations?qbo_error=disconnected_locally#quickbooks");
   }
@@ -633,7 +635,7 @@ export async function saveQuickBooksMapping(input: {
       const { data,error } = await service.from("quickbooks_connection")
         .update({ ...mapping, company_name: catalog.company, invoice_mode: input.mode })
         .eq("organization_id",admin.organizationId).eq("settings_version",input.version)
-        .eq("environment",qb.environment).eq("realm_id",qb.realmId).select("id").maybeSingle();
+        .eq("environment",qb.environment).eq("realm_id",qb.companyRef).select("id").maybeSingle();
       if (error || !data) return failure;
     }
     revalidatePath("/admin/settings/integrations");

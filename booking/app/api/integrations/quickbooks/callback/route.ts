@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { requireAdmin } from "@/lib/auth/require-admin";
 import { randomUUID } from "node:crypto";
+import { sealQuickBooks } from "@/lib/integrations/quickbooks/token-store";
 import { canadianCompany } from "@/lib/integrations/quickbooks/canada";
 import { createQBOTransport } from "@/lib/integrations/quickbooks/transport";
 import { apiBaseUrl, exchangeCodeForTokens } from "@/lib/integrations/quickbooks/oauth";
@@ -12,6 +13,13 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function returnToSettings(url: URL) {
+  return NextResponse.redirect(url, {
+    status: 302,
+    headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+  });
+}
 
 const STATE_COOKIE = "qbo_oauth_state";
 
@@ -53,7 +61,7 @@ export async function GET(request: NextRequest) {
   const expectedState = cookieStore.get(STATE_COOKIE)?.value;
   if (!state || !expectedState || expectedState !== state) {
     settingsUrl.searchParams.set("qbo_error", "state_mismatch");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   // Burn the state cookie before handling either success or denial so it
@@ -62,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   if (!quickBooksOAuthStateMatchesAdmin(state, admin.userId, admin.organizationId)) {
     settingsUrl.searchParams.set("qbo_error", "state_context_mismatch");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   if (errorParam) {
@@ -70,7 +78,7 @@ export async function GET(request: NextRequest) {
       "qbo_error",
       errorParam === "access_denied" ? "access_denied" : "authorization_failed",
     );
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   if (
@@ -82,12 +90,12 @@ export async function GET(request: NextRequest) {
     url.searchParams.getAll("state").length !== 1
   ) {
     settingsUrl.searchParams.set("qbo_error", "missing_params");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   if (!config.ok) {
     settingsUrl.searchParams.set("qbo_error", config.code);
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   let tokens;
@@ -101,7 +109,7 @@ export async function GET(request: NextRequest) {
   } catch {
     console.error("[qbo.callback] token exchange failed");
     settingsUrl.searchParams.set("qbo_error", "token_exchange_failed");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   let companyName: string;
@@ -116,9 +124,18 @@ export async function GET(request: NextRequest) {
     });
   } catch {
     settingsUrl.searchParams.set("qbo_error", "company_verification");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
+  let sealed;
+  try {
+    sealed = sealQuickBooks(config, admin.organizationId, {
+      realmId, refreshToken: tokens.refresh_token, accessToken: tokens.access_token,
+    });
+  } catch {
+    settingsUrl.searchParams.set("qbo_error", "persist_failed");
+    return returnToSettings(settingsUrl);
+  }
   const expiresAt = new Date(Date.now() + tokens.expires_in * 1000).toISOString();
 
   const supabase = getServiceSupabase();
@@ -126,9 +143,7 @@ export async function GET(request: NextRequest) {
     {
       organization_id: admin.organizationId,
       environment: config.environment,
-      realm_id: realmId,
-      refresh_token: tokens.refresh_token,
-      access_token: tokens.access_token,
+      ...sealed,
       access_token_expires_at: expiresAt,
       connected_by: admin.userId,
       connected_at: new Date().toISOString(),
@@ -148,9 +163,9 @@ export async function GET(request: NextRequest) {
   if (error) {
     console.error("[qbo.callback] persist failed");
     settingsUrl.searchParams.set("qbo_error", "persist_failed");
-    return NextResponse.redirect(settingsUrl);
+    return returnToSettings(settingsUrl);
   }
 
   settingsUrl.searchParams.set("qbo_connected", "1");
-  return NextResponse.redirect(settingsUrl);
+  return returnToSettings(settingsUrl);
 }

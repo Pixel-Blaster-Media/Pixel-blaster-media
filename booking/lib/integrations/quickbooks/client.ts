@@ -1,7 +1,8 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { getQuickBooksConnectConfiguration } from "./connect-config";
+import { getQuickBooksConnectConfiguration, type QuickBooksConnectConfiguration } from "./connect-config";
+import { openQuickBooks, sealQuickBooks } from "./token-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database } from "@/lib/supabase/database.types";
 
@@ -27,7 +28,10 @@ export { QBOError } from "./transport";
 
 export interface QBOClient {
   environment: QBOEnvironment;
+  /** Private provider identifier for requests to Intuit only. */
   realmId: string;
+  /** Workspace-independent company reference for database comparisons. */
+  companyRef: string;
   /** Raw request helper — returns parsed JSON. */
   request<T = unknown>(
     path: string,
@@ -72,14 +76,16 @@ export async function getQBClient(scope: QBConnectionScope): Promise<QBOClient> 
   ) {
     throw new QBOError("Check the company and environment in QuickBooks settings.", 409);
   }
-  const accessToken = await ensureFreshToken(conn, config.clientId, config.clientSecret);
+  const session = openQuickBooks(config, conn);
+  const accessToken = await ensureFreshToken(conn, config, session);
   const base = apiBaseUrl(conn.environment);
 
-  const request = createQBOTransport({ base, realmId: conn.realm_id, accessToken });
+  const request = createQBOTransport({ base, realmId: session.realmId, accessToken });
 
   return {
     environment: conn.environment,
-    realmId: conn.realm_id,
+    realmId: session.realmId,
+    companyRef: conn.realm_id,
     request,
     query<T = unknown>(q: string) {
       return request<T>("/query", { query: { query: q } });
@@ -91,12 +97,16 @@ export async function getQBClient(scope: QBConnectionScope): Promise<QBOClient> 
  * Check the stored access token; if it's missing or within 60s of
  * expiry, refresh via the refresh_token and persist both new tokens.
  */
-async function ensureFreshToken(conn: ConnectionRow, clientId: string, clientSecret: string): Promise<string> {
+async function ensureFreshToken(
+  conn: ConnectionRow,
+  config: Extract<QuickBooksConnectConfiguration, { ok: true }>,
+  session: ReturnType<typeof openQuickBooks>,
+): Promise<string> {
   const now = Date.now();
   const expiresAt = conn.access_token_expires_at ? new Date(conn.access_token_expires_at).getTime() : 0;
 
-  if (conn.access_token && expiresAt - now > 60_000) {
-    return conn.access_token;
+  if (expiresAt - now > 60_000) {
+    return session.accessToken;
   }
 
   // Compare-and-swap on a non-secret version. An overlapping request must not
@@ -114,13 +124,18 @@ async function ensureFreshToken(conn: ConnectionRow, clientId: string, clientSec
     .maybeSingle();
   if (error || !lease) throw new QBOError("QuickBooks is reconnecting. Try again shortly.", 409);
 
-  const tokens = await refreshAccessToken({ refreshToken: conn.refresh_token, clientId, clientSecret });
+  const tokens = await refreshAccessToken({
+    refreshToken: session.refreshToken, clientId: config.clientId, clientSecret: config.clientSecret,
+  });
+  const sealed = sealQuickBooks(config, conn.organization_id, {
+    realmId: session.realmId, refreshToken: tokens.refresh_token, accessToken: tokens.access_token,
+  });
   const { data: saved, error: saveError } = await supabase
     .from("quickbooks_connection")
     .update({
-      access_token: tokens.access_token,
+      refresh_token: sealed.refresh_token,
+      access_token: null,
       access_token_expires_at: new Date(now + tokens.expires_in * 1000).toISOString(),
-      refresh_token: tokens.refresh_token,
       token_version: randomUUID(),
       refresh_until: null,
     })

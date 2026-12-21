@@ -56,7 +56,7 @@ export async function readClientInvoice(user: UserContext, bookingId: string) {
   if (!context) return null;
   const { intent, booking } = context;
   const qb = await getQBClient({ organizationId: user.organizationId });
-  if (qb.environment !== "production" || qb.realmId !== intent.realm_id) return null;
+  if (qb.environment !== "production" || qb.companyRef !== intent.realm_id) return null;
   type InvoiceResponse = {
     Invoice: {
       BillEmail?: { Address?: string };
