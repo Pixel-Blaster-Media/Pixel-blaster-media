@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { DEFAULT_ORGANIZATION_ID } from "../lib/organizations/default.ts";
 import { fotelloMode } from "../lib/integrations/fotello/access.ts";
-import { suggestBrackets, changeBoundary, describeGroups } from "../lib/integrations/fotello/brackets.ts";
+import { suggestBrackets, changeBoundary, describeGroups, reviewGroups } from "../lib/integrations/fotello/brackets.ts";
 import {
   canSend,
   defaults,
@@ -15,7 +15,9 @@ import {
 } from "../lib/integrations/fotello/editor.ts";
 import { runEditor, conflict } from "../lib/integrations/fotello/workflow.ts";
 import { fotelloV1 } from "../lib/integrations/fotello/v1.ts";
-import { inspectFiles, putFile } from "../lib/integrations/fotello/browser.ts";
+import { inspectFiles, prepareUpload, putFile, reviewFiles } from "../lib/integrations/fotello/browser.ts";
+import { embeddedJpeg } from "../lib/integrations/fotello/preview.ts";
+import sharp from "sharp";
 
 const source = (i) => ({
   name: "image" + i + ".ARW",
@@ -189,6 +191,62 @@ test("the file picker sorts, reads exposure metadata and rejects duplicates befo
   assert.equal(result.byHash.get(result.items[1].hash), drone);
   const copy = new File([drone], "copy.DNG");
   await assert.rejects(inspectFiles([drone, copy], signal, () => {}), /duplicates/);
+});
+test("a RAW preview uses the larger complete JPEG and ignores a truncated frame", async () => {
+  const encode = (width) => sharp({
+    create: { width, height: width / 2, channels: 3, background: "#708387" },
+  }).jpeg().toBuffer();
+  const small = await encode(160);
+  const large = await encode(960);
+  const incomplete = (await encode(1600)).subarray(0, -2);
+  const raw = new File([Buffer.alloc(512), small, large, incomplete], "Example.DNG");
+  const signal = new AbortController().signal;
+  const result = await reviewFiles([raw], signal, () => {});
+  assert.equal(result.photos[0].preview.type, "image/jpeg");
+  assert.deepEqual(Buffer.from(await result.photos[0].preview.arrayBuffer()), large);
+  assert.equal(embeddedJpeg(incomplete), undefined);
+  assert.equal(embeddedJpeg(Uint8Array.from([255, 216, 255, 224, 0, 0, 255, 217])), undefined);
+  assert.equal(embeddedJpeg(Buffer.alloc(0)), undefined);
+});
+test("review only reads headers and excluded RAW files never enter the upload or draft", async () => {
+  const signal = new AbortController().signal;
+  const chosen = [0, -2, 2].map((ev, i) => rawFixture("Camera" + i + ".ARW", "ILCE-7M4", 10, ev));
+  chosen[1].arrayBuffer = async () => assert.fail("Read the entire unchecked file");
+  const { photos, suggested } = await reviewFiles(chosen, signal, () => {});
+  assert.deepEqual(suggested, [3]);
+  assert.equal(photos[1].preview, undefined);
+  const plan = reviewGroups(photos, suggested, new Set([photos[1]]));
+  const picked = await prepareUpload(plan.photos, signal, () => {});
+  assert.deepEqual(plan.groups, [2]);
+  assert.deepEqual(picked.items.map((f) => f.name), ["Camera0.ARW", "Camera2.ARW"]);
+  assert.deepEqual([...picked.byHash.values()], [chosen[0], chosen[2]]);
+  assert.ok(picked.items.every((f) => Object.keys(f).sort().join() === "bytes,hash,name"));
+  const f = fixture();
+  await f.call({ ...draft, files: picked.items, groups: plan.groups });
+  assert.equal(f.read().batch.files.length, 2);
+  assert.equal(f.calls.length, 0);
+  await assert.rejects(prepareUpload(photos, AbortSignal.abort(), () => {}), { name: "AbortError" });
+});
+test("all combinations of checked shots preserve order, individual boundaries and exact source bytes", () => {
+  const groups = [1, 3, 3, 1];
+  const photos = [0, -2, 0, 2, 0, -2, 2, 0].map((ev, i) => ({ ...source(i), ev }));
+  for (let mask = 0; mask < 256; mask++) {
+    const skipped = new Set(photos.filter((_, i) => mask & (1 << i)));
+    const plan = reviewGroups(photos, groups, skipped);
+    const keep = (item) => !skipped.has(item);
+    const sets = [[0], [1, 2, 3], [4, 5, 6], [7]].map((ix) => ix.map((i) => photos[i]).filter(keep));
+    assert.deepEqual(plan.photos, photos.filter(keep));
+    assert.deepEqual(plan.groups, sets.map((s) => s.length).filter(Boolean));
+    assert.equal(plan.partial, sets.some((set, i) => set.length > 0 && set.length < groups[i]));
+    for (const [i, row] of plan.rows.entries()) {
+      if (sets[i].length) assert.ok(sets[i].includes(row.cover));
+      if (sets[i].some((item) => item.ev === 0)) assert.equal(row.cover.ev, 0);
+    }
+    if (!plan.photos.length) continue;
+    const batch = newBatch({ ...draft, files: plan.photos, groups: plan.groups });
+    assert.deepEqual(batch.files.map((f) => f.hash), sets.flat().map((f) => f.hash));
+    assert.deepEqual(batch.shots.map((s) => s.count), plan.groups);
+  }
 });
 test("mixed drone singles and Sony brackets remain separate through all 13 submissions", async () => {
   const tags = [

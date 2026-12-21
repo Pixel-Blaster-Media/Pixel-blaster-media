@@ -1,13 +1,10 @@
 "use client";
 import { useState } from "react";
-import { ChevronDown, CornerDownRight, Upload } from "lucide-react";
-import { changeBoundary, describeGroups } from "@/lib/integrations/fotello/brackets";
-import {
-  defaults,
-  groupSizes,
-  type Settings,
-  type Source,
-} from "@/lib/integrations/fotello/editor";
+import { ChevronDown, Files, Layers, Plus, Upload } from "lucide-react";
+import { changeBoundary, describeGroups, reviewGroups } from "@/lib/integrations/fotello/brackets";
+import type { LocalPhoto } from "@/lib/integrations/fotello/preview";
+import { PhotoGrid } from "./FotelloPhotos";
+import { defaults, groupSizes, MAX_FILES, type Settings } from "@/lib/integrations/fotello/editor";
 
 const field =
   "block mt-1 min-h-11 w-full min-w-0 rounded-md border border-realtor-primary/15 bg-white px-3 text-base font-normal";
@@ -18,57 +15,124 @@ const labels = {
   automations: "Use team automations",
 };
 export function EditSetup({
-  files,
-  suggested,
+  picks,
   onStart,
-  onReset,
+  onAdd,
+  onCancel,
 }: {
-  files: Source[];
-  suggested: number[];
-  onStart: (groups: number[], settings: Settings) => void;
-  onReset: () => void;
+  picks: { photos: LocalPhoto[]; suggested: number[] }[];
+  onStart: (photos: LocalPhoto[], groups: number[], settings: Settings) => void;
+  onAdd: () => void;
+  onCancel: () => void;
 }) {
-  const [groups, setGroups] = useState(suggested);
-  const [preset, setPreset] = useState("auto");
+  const [layout, setLayout] = useState<string | { sizes: number[]; pickCount: number }>("auto");
+  const preset = typeof layout === "string" ? layout : "custom";
+  const photos = picks.flatMap((pick) => pick.photos);
+  // New folders never complete a short bracket from a previous file picker.
+  // Keep any manual splits/joins and use camera data for appended photos.
+  const groups =
+    typeof layout === "string"
+      ? picks.flatMap((pick) =>
+          preset === "auto" ? pick.suggested : groupSizes(pick.photos.length, Number(preset)),
+        )
+      : [...layout.sizes, ...picks.slice(layout.pickCount).flatMap((pick) => pick.suggested)];
   const [settings, setSettings] = useState(defaults);
-  const invalid = groups.some((n) => n > 20);
-  const starts = new Map<number, number>();
-  let offset = 0;
-  groups.forEach((n, i) => {
-    starts.set(offset, i + 1);
-    offset += n;
-  });
+  const [byFile, setByFile] = useState(false);
+  const [skipped, setSkipped] = useState(new Set<LocalPhoto>());
+  const plan = reviewGroups(photos, groups, skipped);
+  const invalid = plan.groups.some((n) => n > 20);
+  function toggle(items: LocalPhoto[], include: boolean) {
+    setSkipped((previous) => {
+      const next = new Set(previous);
+      for (const item of items) {
+        if (include) next.delete(item);
+        else next.add(item);
+      }
+      return next;
+    });
+  }
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+    <div className="min-w-0 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <div role="status">
           <h4 className="font-semibold">
-            {files.length} files · {groups.length} {groups.length === 1 ? "edit" : "edits"}
+            {plan.photos.length} of {photos.length} {photos.length === 1 ? "file" : "files"} selected
           </h4>
-          <p aria-live="polite" className="mt-1 text-sm font-medium text-realtor-primary">
-            {describeGroups(groups)}
+          <p className="mt-1 text-sm text-realtor-muted">
+            {describeGroups(plan.groups) || "Choose at least one photo to upload."}
           </p>
         </div>
         <button
           type="button"
-          className="min-h-11 text-sm font-semibold underline"
-          onClick={onReset}
+          className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold disabled:opacity-50"
+          disabled={photos.length >= MAX_FILES}
+          onClick={onAdd}
         >
-          Change files
+          <Plus size={16} /> Add photos
         </button>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <div role="group" aria-label="Photo view" className="flex rounded-lg bg-realtor-soft p-1">
+          {([false, true] as const).map((all) => (
+            <button
+              key={String(all)}
+              type="button"
+              aria-pressed={byFile === all}
+              className={
+                "flex min-h-11 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-semibold " +
+                (byFile === all ? "bg-white shadow-sm" : "text-realtor-muted")
+              }
+              onClick={() => setByFile(all)}
+            >
+              {all ? <Files size={16} /> : <Layers size={16} />}
+              {all ? "All files" : "By edit"}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-3 text-sm font-semibold">
+          <button
+            type="button"
+            className="min-h-11 disabled:opacity-40"
+            disabled={!skipped.size}
+            onClick={() => setSkipped(new Set())}
+          >
+            Select all
+          </button>
+          <button
+            type="button"
+            className="min-h-11 disabled:opacity-40"
+            disabled={!plan.photos.length}
+            onClick={() => setSkipped(new Set(photos))}
+          >
+            Clear
+          </button>
+        </div>
+      </div>
+      <p className="text-sm text-realtor-muted">
+        {byFile
+          ? "Check individual files or adjust their groups."
+          : "Tap to include or skip a photo or an entire HDR set."}
+      </p>
+      <PhotoGrid
+        key={String(byFile)}
+        rows={plan.rows}
+        skipped={skipped}
+        byFile={byFile}
+        toggle={toggle}
+        adjust={(index) => {
+          setLayout({ sizes: changeBoundary(groups, index), pickCount: picks.length });
+        }}
+      />
+      {plan.partial && (
+        <p role="status" className="text-sm text-amber-900">
+          Some HDR sets have unchecked exposures. Only checked files will upload. A single remaining
+          exposure counts as a single photo.
+        </p>
+      )}
       <div className="grid items-end gap-3 md:grid-cols-3">
         <label className="min-w-0 text-sm font-semibold">
           HDR grouping
-          <select
-            className={field}
-            value={preset}
-            onChange={(e) => {
-              const v = e.target.value;
-              setPreset(v);
-              setGroups(v === "auto" ? suggested : groupSizes(files.length, Number(v)));
-            }}
-          >
+          <select className={field} value={preset} onChange={(e) => setLayout(e.target.value)}>
             <option value="auto">Auto · camera data</option>
             <option value="1">Single photos</option>
             {[3, 5, 7].map((n) => (
@@ -104,65 +168,19 @@ export function EditSetup({
           </select>
         </label>
       </div>
-      {preset === "auto" && (
+      {preset === "auto" && !groups.some((n) => n > 1) && photos.length > 1 && (
         <p className="text-sm text-realtor-muted">
-          {suggested.some((n) => n > 1)
-            ? "Grouped by capture time and exposure. Check the singles and brackets below."
-            : "No clear brackets detected. Each file is a separate edit unless you group it."}
+          No clear brackets detected. Choose a group size or join photos in All files.
         </p>
       )}
-      {Number(preset) > 1 && files.length % Number(preset) !== 0 && (
+      {Number(preset) > 1 && groups.some((n) => n !== Number(preset)) && (
         <p className="text-sm text-amber-800" role="status">
-          The last group is short. Check it before uploading.
+          A group is short. Check it before uploading.
         </p>
       )}
-      <div className="overflow-hidden rounded-lg border border-realtor-primary/15">
-        <div className="flex flex-wrap justify-between gap-2 bg-realtor-bg px-3 py-2 text-xs font-semibold">
-          <span>Review groups</span>
-          <span>Sorted by filename</span>
-        </div>
-        <ol className="max-h-64 divide-y overflow-auto" aria-label="Photo groups">
-          {files.map((file, i) => (
-            <li
-              key={file.hash}
-              className="flex min-w-0 flex-wrap items-center gap-x-3 px-3 text-sm"
-            >
-              <span className="w-10 shrink-0 font-semibold tabular-nums">
-                {starts.has(i) ? (
-                  "#" + starts.get(i)
-                ) : (
-                  <CornerDownRight aria-hidden size={15} className="ml-1 text-realtor-muted" />
-                )}
-              </span>
-              <span className="min-w-0 flex-1 break-all py-2">
-                {starts.has(i) && (
-                  <span className="block text-xs font-semibold text-realtor-primary">
-                    {groups[starts.get(i)! - 1] === 1
-                      ? "Single"
-                      : "HDR · " + groups[starts.get(i)! - 1] + " exposures"}
-                  </span>
-                )}
-                {file.name}
-              </span>
-              {!!i && (
-                <button
-                  className="min-h-11 text-xs font-semibold underline"
-                  type="button"
-                  onClick={() => {
-                    setPreset("custom");
-                    setGroups(changeBoundary(groups, i));
-                  }}
-                >
-                  {starts.has(i) ? "Join above" : "Split here"}
-                </button>
-              )}
-            </li>
-          ))}
-        </ol>
-      </div>
       {invalid && (
         <p role="alert" className="text-sm text-red-800">
-          Split groups larger than 20 exposures.
+          Open All files to split groups larger than 20 exposures.
         </p>
       )}
       <details className="text-sm">
@@ -190,21 +208,26 @@ export function EditSetup({
       </details>
       {settings.exteriorSky && !settings.automations && settings.shotType !== "interior" && (
         <p className="text-sm text-realtor-muted">
-          Exterior sky replacement is on, including for drone photos. Change it above to keep the original sky.
+          Exterior sky replacement is on, including for drone photos. Change it above to keep the
+          original sky.
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <button
           type="button"
-          className="studio-primary w-full sm:w-auto"
-          disabled={invalid}
-          onClick={() => onStart(groups, settings)}
+          className="studio-primary grow sm:grow-0"
+          disabled={invalid || !plan.photos.length}
+          onClick={() => onStart(plan.photos, plan.groups, settings)}
         >
           <Upload size={17} />
           Upload to Fotello
         </button>
-        <span className="text-sm text-realtor-muted">
-          You’ll confirm fees before editing starts.
+        <button type="button" className="min-h-11 text-sm font-semibold underline" onClick={onCancel}>
+          Cancel
+        </button>
+        <span className="text-sm text-realtor-muted" aria-live="polite">
+          {plan.photos.length} {plan.photos.length === 1 ? "file" : "files"} · {plan.groups.length}{" "}
+          {plan.groups.length === 1 ? "edit" : "edits"}. You’ll confirm fees before editing starts.
         </span>
       </div>
     </div>

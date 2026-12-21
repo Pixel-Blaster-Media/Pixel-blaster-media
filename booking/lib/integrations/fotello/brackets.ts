@@ -61,3 +61,31 @@ export function changeBoundary(groups: number[], index: number) {
   }
   return groups;
 }
+
+// Filter inside the reviewed brackets. Re-running detection or chunking the
+// remaining files could combine the last exposure of one room with the next.
+export function reviewGroups<T extends { ev?: number }>(
+  photos: T[],
+  groups: number[],
+  skipped: ReadonlySet<T>,
+) {
+  let offset = 0;
+  const rows = groups.map((count) => {
+    const start = offset;
+    offset += count;
+    const members = photos.slice(start, offset);
+    const selected = members.filter((photo) => !skipped.has(photo));
+    const candidates = selected.length ? selected : members;
+    // A camera might shoot 0, -2, +2 or -2, 0, +2.
+    const cover = candidates.reduce((best, item) =>
+      Math.abs(item.ev ?? Infinity) < Math.abs(best.ev ?? Infinity) ? item : best,
+    );
+    return { start, members, selected, cover };
+  });
+  return {
+    rows,
+    photos: rows.flatMap((row) => row.selected),
+    groups: rows.map((row) => row.selected.length).filter(Boolean),
+    partial: rows.some((row) => row.selected.length > 0 && row.selected.length < row.members.length),
+  };
+}
