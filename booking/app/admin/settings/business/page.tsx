@@ -14,6 +14,7 @@ interface OrganizationRow {
   id: string;
   name: string;
   slug: string;
+  lifecycle_status: "active" | "onboarding" | "suspended";
   primary_color: string | null;
   accent_color: string | null;
   logo_url: string | null;
@@ -53,7 +54,7 @@ export default async function BusinessSettingsPage({
     service
       .from("organizations")
       .select(
-        "id, name, slug, primary_color, accent_color, logo_url, booking_hero_image_url, booking_hero_secondary_image_url, email_from_name, reply_to_email, admin_notification_email, invoice_timing",
+        "id, name, slug, lifecycle_status, primary_color, accent_color, logo_url, booking_hero_image_url, booking_hero_secondary_image_url, email_from_name, reply_to_email, admin_notification_email, invoice_timing",
       )
       .eq("id", admin.organizationId)
       .maybeSingle<OrganizationRow>(),
@@ -78,10 +79,13 @@ export default async function BusinessSettingsPage({
 
   const bookingPath = `/book?org=${organization.slug}`;
   const appUrl = (process.env.NEXT_PUBLIC_APP_URL ?? "").replace(/\/+$/, "");
-  const bookingUrl = appUrl ? `${appUrl}${bookingPath}` : bookingPath;
+  const bookingUrl =
+    organization.lifecycle_status === "active" && organization.slug
+      ? appUrl + bookingPath
+      : null;
   const setupStatus: SetupStatus = {
     businessProfile: Boolean(organization.name && organization.primary_color),
-    bookingLink: Boolean(organization.slug),
+    bookingLink: Boolean(bookingUrl),
     pricing: (activeCatalogCount ?? 0) > 0,
     availability: (hours ?? []).length > 0,
     calendar: Boolean(calendarConnection),
@@ -90,23 +94,46 @@ export default async function BusinessSettingsPage({
         organization.reply_to_email ||
         organization.admin_notification_email,
     ),
-    testBookingLink: Boolean(organization.slug && organization.name),
+    testBookingLink: Boolean(bookingUrl && organization.name),
   };
 
   return (
     <div className="setting-page">
       <header className="max-w-3xl">
-        <Link href="/admin/settings" className="text-sm font-semibold text-realtor-primary">← Settings</Link>
+        <Link
+          href="/admin/settings"
+          className="text-sm font-semibold text-realtor-primary"
+        >
+          ← Settings
+        </Link>
 
         <h1 className="mt-2 text-2xl font-semibold text-realtor-text md:text-3xl">
           {isWelcome ? "Set up your booking system" : "Business profile"}
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-realtor-muted">
           {isWelcome
-            ? "You are in. Finish these basics and your booking link will be ready to send to realtors."
+            ? "Start with your company details, service prices and working hours."
             : "Manage your brand, booking page, email and payment links."}
         </p>
       </header>
+
+      {!bookingUrl && (
+        <section className="rounded-2xl border border-realtor-primary/15 bg-realtor-soft/50 p-5">
+          <h2 className="font-semibold text-realtor-text">
+            Your booking page is private
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-realtor-muted">
+            {organization.lifecycle_status === "onboarding"
+              ? "Explore your workspace and review your settings. When you’re ready for customers, ask the person who invited you to activate your booking link."
+              : "Customers can’t book online right now. Contact the platform owner for help."}
+          </p>
+          {organization.lifecycle_status === "onboarding" && (
+            <Link href="/beta/help" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-realtor-primary underline">
+              Setup help &amp; tester guide
+            </Link>
+          )}
+        </section>
+      )}
 
       {isWelcome ? (
         <SetupChecklist
@@ -114,9 +141,9 @@ export default async function BusinessSettingsPage({
           bookingUrl={bookingUrl}
           calendarEmail={calendarConnection?.google_account_email ?? null}
         />
-      ) : (
+      ) : bookingUrl ? (
         <BookingLinkBar bookingUrl={bookingUrl} />
-      )}
+      ) : null}
 
       <BusinessSettingsForm organization={organization} />
     </div>
@@ -155,52 +182,61 @@ function SetupChecklist({
   calendarEmail,
 }: {
   status: SetupStatus;
-  bookingUrl: string;
+  bookingUrl: string | null;
   calendarEmail: string | null;
 }) {
-  const completed = Object.values(status).filter(Boolean).length;
-  const total = Object.keys(status).length;
+  const { bookingLink, testBookingLink, ...privateSteps } = status;
+  const steps = Object.values(bookingUrl ? status : privateSteps);
+  const completed = steps.filter(Boolean).length;
+  const total = steps.length;
 
   return (
     <section className="rounded-2xl border border-realtor-primary/15 bg-realtor-surface/85 p-5 shadow-lg shadow-realtor-text/10">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-realtor-primary/80">
-            Launch checklist
+            {bookingUrl ? "Launch checklist" : "Workspace checklist"}
           </p>
           <h2 className="mt-2 text-xl font-semibold text-realtor-text">
             {completed}/{total} setup steps complete
           </h2>
           <p className="mt-1 text-sm leading-6 text-realtor-muted">
-            Keep this short: brand it, set email identity, confirm pricing,
-            set hours, connect the calendar, then preview the booking link.
+            {bookingUrl
+              ? "Review your details, then preview your booking page before sharing it."
+              : "You can try the workspace without connecting a live calendar."}
           </p>
         </div>
         <span className="rounded-full border border-realtor-primary/20 bg-realtor-primary/10 px-3 py-1 text-xs font-semibold text-realtor-primary">
-          {completed === total ? "Ready to launch" : "Needs setup"}
+          {!bookingUrl
+            ? "Private"
+            : completed === total
+              ? "Ready to launch"
+              : "Needs setup"}
         </span>
       </div>
 
-      <div className="mt-5 rounded-2xl border border-realtor-primary/10 bg-realtor-soft/60 p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
-          Public booking link
-        </p>
-        <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
-          <code className="min-w-0 flex-1 overflow-x-auto rounded-xl border border-realtor-primary/15 bg-white px-3 py-2 text-sm text-realtor-text">
-            {bookingUrl}
-          </code>
-          <div className="flex flex-wrap gap-2">
-            <CopyBookingLinkButton value={bookingUrl} />
-            <Link
-              href={bookingUrl}
-              target="_blank"
-              className="rounded-full border border-realtor-primary/20 bg-white px-4 py-2 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
-            >
-              Preview page
-            </Link>
+      {bookingUrl && (
+        <div className="mt-5 rounded-2xl border border-realtor-primary/10 bg-realtor-soft/60 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
+            Public booking link
+          </p>
+          <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center">
+            <code className="min-w-0 flex-1 overflow-x-auto rounded-xl border border-realtor-primary/15 bg-white px-3 py-2 text-sm text-realtor-text">
+              {bookingUrl}
+            </code>
+            <div className="flex flex-wrap gap-2">
+              <CopyBookingLinkButton value={bookingUrl} />
+              <Link
+                href={bookingUrl}
+                target="_blank"
+                className="rounded-full border border-realtor-primary/20 bg-white px-4 py-2 text-sm font-semibold text-realtor-primary transition hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
+              >
+                Preview page
+              </Link>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="mt-5 grid gap-3 md:grid-cols-2">
         <ChecklistItem
@@ -209,13 +245,15 @@ function SetupChecklist({
           body="Name, brand colors, and logo live here."
           href="/admin/settings/business"
         />
-        <ChecklistItem
-          done={status.bookingLink}
-          title="Booking link"
-          body="This is the public link realtors can use."
-          href={bookingUrl}
-          external
-        />
+        {bookingUrl && (
+          <ChecklistItem
+            done={bookingLink}
+            title="Booking link"
+            body="This is the public link realtors can use."
+            href={bookingUrl}
+            external
+          />
+        )}
         <ChecklistItem
           done={status.emailIdentity}
           title="Email identity"
@@ -245,13 +283,15 @@ function SetupChecklist({
           href="/admin/settings/integrations"
           external
         />
-        <ChecklistItem
-          done={status.testBookingLink}
-          title="Preview booking"
-          body="Open the public booking page and make sure it feels right."
-          href={bookingUrl}
-          external
-        />
+        {bookingUrl && (
+          <ChecklistItem
+            done={testBookingLink}
+            title="Preview booking"
+            body="Open the public booking page and make sure it feels right."
+            href={bookingUrl}
+            external
+          />
+        )}
       </div>
     </section>
   );

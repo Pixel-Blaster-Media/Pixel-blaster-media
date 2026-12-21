@@ -9,6 +9,7 @@ import {
   CalendarOff,
   Camera,
   ChevronRight,
+  CircleHelp,
   CircleDollarSign,
   Clock3,
   CreditCard,
@@ -45,6 +46,7 @@ const icons = {
   maps: MapPin,
   jobs: Workflow,
   email: Mail,
+  help: CircleHelp,
   bundle: Layers,
 };
 

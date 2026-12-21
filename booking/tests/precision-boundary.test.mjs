@@ -1,3 +1,4 @@
+import { beforeBetaOnboarding, betaOnboardingPaths } from "./helpers/beta-onboarding-boundary.mjs";
 import { beforeShootReview, shootReviewPaths } from "./helpers/shoot-review-boundary.mjs";
 import { lightroomPaths, newLightroomFiles } from "./helpers/lightroom-cloud-boundary.mjs";
 import { studioSettingsPaths } from "./helpers/studio-settings-boundary.mjs";
@@ -18,6 +19,19 @@ import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './help
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
+test("beta invitation changes preserve the earlier settings and presentation snapshots", () => {
+  const cwd = new URL("..", import.meta.url);
+  for (const path of betaOnboardingPaths) {
+    const prior = beforeBetaOnboarding(path, readFileSync(new URL(path, cwd), "utf8"));
+    if (path === "app/beta/help/page.tsx") {
+      assert.equal(prior, "");
+    } else if (studioSettingsPaths.includes(path)) {
+      beforeListingPreview(path);
+    } else {
+      assert.equal(prior, execFileSync("git", ["show", base + ":booking/" + path], { cwd, encoding: "utf8" }), path);
+    }
+  }
+});
 test("shoot review preserves the preceding release and isolates the arrow tool", () => {
   for (const file of shootReviewPaths) {
     const prior = beforeShootReview(file, readFileSync(new URL("../" + file, import.meta.url), "utf8"));
@@ -112,6 +126,8 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   // Finals UI and ConfirmForm's separately tested OTP lifecycle fix are not
   // part of the earlier presentation-only release.
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
+    // Each invitation surface is compared with its pre-beta version above.
+    .filter(f => !betaOnboardingPaths.includes(f) || Object.hasOwn(changes, f))
     .filter(f => !["app/portal/[propertyId]/CopyLinkButton.tsx", "tests/shoot/Markup.tsx", "app/listings/[slug]/page.tsx"].includes(f) || !shootReviewPaths.includes(f))
     .filter(f => !newLightroomFiles.includes(f))
     .filter(f => !studioSettingsPaths.includes(f) || Object.hasOwn(changes, f))

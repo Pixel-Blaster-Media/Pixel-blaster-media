@@ -9,6 +9,7 @@ interface BusinessSettingsFormProps {
   organization: {
     name: string;
     slug: string;
+    lifecycle_status: "active" | "onboarding" | "suspended";
     primary_color: string | null;
     accent_color: string | null;
     logo_url: string | null;
@@ -116,11 +117,17 @@ export default function BusinessSettingsForm({ organization }: BusinessSettingsF
                           className="mt-1 box-border w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2 text-sm text-realtor-text outline-none placeholder:text-realtor-muted/60 focus:border-realtor-primary/45"
                         />
                         <span className="mt-1 block text-xs leading-5 text-realtor-muted">
-                          Public booking link:{" "}
-                          <code className="rounded-md bg-realtor-soft px-1.5 py-0.5 text-realtor-text">
-                            /book?org={bookingHandle || "your-company"}
-                          </code>
-                          . Changing the handle changes your public link.
+                          {organization.lifecycle_status === "active" ? (
+                            <>
+                              Public booking link{" "}
+                              <code className="break-all rounded-md bg-realtor-soft px-1.5 py-0.5 text-realtor-text">
+                                /book?org={bookingHandle || "your-company"}
+                              </code>
+                              . Changing the handle changes your public link.
+                            </>
+                          ) : (
+                            "This handle sets the address customers will use after activation."
+                          )}
                         </span>
                       </label>
 

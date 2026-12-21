@@ -1,3 +1,4 @@
+import { beforeBetaOnboarding } from "./beta-onboarding-boundary.mjs";
 import { beforeShootReview } from "./shoot-review-boundary.mjs";
 import { beforeLightroomCloud } from "./lightroom-cloud-boundary.mjs";
 import { beforeStudioSettings } from "./studio-settings-boundary.mjs";
@@ -38,7 +39,8 @@ export const newPreviews = [
 
 // Pin this release before applying the earlier presentation checks.
 export function beforeListingPreview(path) {
-  let source = beforeStudioSettings(path, beforeLightroomCloud(path, beforeShootReview(path, readFileSync(new URL(path, root), "utf8"))));
+  const prior = beforeBetaOnboarding(path, readFileSync(new URL(path, root), "utf8"));
+  let source = beforeStudioSettings(path, beforeLightroomCloud(path, beforeShootReview(path, prior)));
   if (Object.hasOwn(fotelloChanges, path)) {
     assert.equal(createHash("sha256").update(source).digest("hex"), fotelloChanges[path], path);
     if (newPreviews.includes(path)) return "";

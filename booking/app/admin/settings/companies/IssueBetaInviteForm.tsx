@@ -10,7 +10,10 @@ import {
 const initialState: IssueBetaInviteResult = { ok: false };
 
 export default function IssueBetaInviteForm() {
-  const [state, action, pending] = useActionState(issueBetaInvite, initialState);
+  const [state, action, pending] = useActionState(
+    issueBetaInvite,
+    initialState,
+  );
 
   return (
     <form
@@ -23,12 +26,12 @@ export default function IssueBetaInviteForm() {
             Invite-only beta
           </p>
           <h2 className="mt-2 text-lg font-semibold text-realtor-text">
-            Let an owner build their own company
+            Invite a company owner
           </h2>
           <p className="mt-2 text-sm leading-6 text-realtor-muted">
-            Send an email-bound, single-use link. The owner chooses their company
-            name, booking handle, branding, and starter catalogue. Pixel&apos;s
-            customers and integration credentials are never copied.
+            Use an email address with no Booking account. Each owner can copy
+            your active services, prices and booking rules into their own
+            workspace. Their booking page stays private until you activate it.
           </p>
         </div>
         <span className="rounded-full border border-realtor-primary/20 bg-realtor-primary/10 px-3 py-1 text-xs font-semibold text-realtor-primary">
@@ -45,31 +48,44 @@ export default function IssueBetaInviteForm() {
             name="email"
             type="email"
             required
-            autoComplete="email"
+            autoComplete="off"
+            maxLength={254}
             placeholder="owner@example.com"
-            className="mt-1 box-border w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2.5 text-sm text-realtor-text outline-none placeholder:text-realtor-muted/50 focus:border-realtor-primary/45"
+            className="mt-1 box-border min-h-11 w-full rounded-xl border border-realtor-primary/15 bg-realtor-surface px-3 py-2.5 text-base text-realtor-text outline-none placeholder:text-realtor-muted/50 focus:border-realtor-primary/45"
           />
         </label>
         <button
           type="submit"
           disabled={pending}
-          className="rounded-full bg-realtor-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-realtor-primary/90 disabled:cursor-not-allowed disabled:opacity-55"
+          className="min-h-11 rounded-full bg-realtor-primary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-realtor-primary/90 disabled:cursor-not-allowed disabled:opacity-55"
         >
           {pending ? "Sending..." : "Invite beta company"}
         </button>
       </div>
 
       {state.error ? (
-        <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <p
+          role="alert"
+          className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+        >
           {state.error}
         </p>
       ) : null}
       {state.ok ? (
-        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-900">
+        <div
+          role="status"
+          className={
+            state.invitationSent
+              ? "mt-4 break-words rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-900"
+              : "mt-4 break-words rounded-xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900"
+          }
+        >
           <p className="font-semibold">
-            {state.invitationSent
-              ? `Beta invitation sent to ${state.email}.`
-              : `Invitation created for ${state.email}, but delivery was not confirmed.`}
+            {state.alreadyIssued
+              ? `An invitation is already open for ${state.email}.`
+              : state.invitationSent
+                ? `Beta invitation sent to ${state.email}.`
+                : `Invitation created for ${state.email}, but delivery was not confirmed.`}
           </p>
           {state.warning ? <p className="mt-1">{state.warning}</p> : null}
         </div>
