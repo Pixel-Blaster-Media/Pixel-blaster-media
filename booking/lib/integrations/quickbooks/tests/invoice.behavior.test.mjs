@@ -104,7 +104,8 @@ function harness({
     },
   };
   const qb = {
-    realmId: "123",
+    realmId: "87654321",
+    companyRef: "123",
     environment: "sandbox",
     query: async (q) => {
       if (q.includes("FROM Customer") && customerLookup) return customerLookup(q);
@@ -144,7 +145,7 @@ function harness({
       throw Error(q);
     },
     request: async (path, init) => {
-      if (path === "/companyinfo/123") return { CompanyInfo: { CompanyName: company, Country: "CA" } };
+      if (path === "/companyinfo/87654321") return { CompanyInfo: { CompanyName: company, Country: "CA" } };
       if (path === "/preferences")
         return { Preferences: { CurrencyPrefs: { HomeCurrency: { value: "CAD" } } } };
       if (path === "/customer") {

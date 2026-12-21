@@ -13,6 +13,8 @@ const require = createRequire(import.meta.url);
 const configured = {
   QUICKBOOKS_CLIENT_ID: "fixture-client",
   QUICKBOOKS_CLIENT_SECRET: "fixture-secret",
+  QUICKBOOKS_TOKEN_KEY: "ab".repeat(32),
+  QUICKBOOKS_COMPANY_KEY: "cd".repeat(32),
   NEXT_PUBLIC_APP_URL: "https://booking.example.invalid",
   QUICKBOOKS_ENVIRONMENT: "production",
   NODE_ENV: "production",
@@ -30,15 +32,18 @@ function load(path, dependencies, globals = {}) {
     "@/lib/integrations/quickbooks/transport": { createQBOTransport: () => ({}) },
   };
   vm.runInNewContext(code, {
-    exports, URL, URLSearchParams, console: { error() {} }, Date,
+    exports, URL, URLSearchParams, Buffer, Response, console: { error() {} }, Date,
     require(name) {
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
       if (Object.hasOwn(extra, name)) return extra[name];
+      if (name === "@/lib/integrations/quickbooks/token-store") return tokenStore;
       throw new Error(`Unexpected dependency: ${name}`);
     }, ...globals,
   });
   return exports;
 }
+
+const tokenStore = load("lib/integrations/quickbooks/token-store.ts", { "server-only": {} });
 
 function action(env, authError) {
   const writes = [];
@@ -182,7 +187,12 @@ test("accepted consent validates company and resets existing invoice permissions
   let verified = true;
   const dependencies = {
     "next/headers": {cookies:async()=>({get:()=>({value:"fixture-state"}),delete(){}})},
-    "next/server": {NextResponse:{redirect:url=>url.toString()}},
+    "next/server": { NextResponse: { redirect: (url, init) => {
+      assert.equal(init.status, 302);
+      assert.match(init.headers["Cache-Control"], /no-store/);
+      assert.equal(init.headers["Referrer-Policy"], "no-referrer");
+      return url.toString();
+    } } },
     "@/lib/auth/require-admin":{requireAdmin:async()=>({userId:"admin-a",organizationId:"org-a"})},
     "@/lib/integrations/quickbooks/oauth":{apiBaseUrl:()=>"https://example.test",exchangeCodeForTokens:async()=>{
       exchanges++;return {access_token:"fixture-access",refresh_token:"fixture-refresh",expires_in:3600};
@@ -217,7 +227,151 @@ test("accepted consent validates company and resets existing invoice permissions
   const row=written[0];
   assert.equal(row.company_name,"Sample Studio");
   assert.equal(row.organization_id,"org-a");
-  assert.equal(row.realm_id,"123");
+  assert.match(row.realm_id,/^[0-9]{58}$/);
+  assert.equal(row.access_token,null);
+  assert.match(row.refresh_token,/^qbo1\./);
+  assert.doesNotMatch(JSON.stringify(row),/fixture-refresh|fixture-access/);
+  const restored=tokenStore.openQuickBooks(getQuickBooksConnectConfiguration(configured),row);
+  assert.equal(restored.realmId,"123");
+  assert.equal(restored.refreshToken,"fixture-refresh");
+  assert.equal(restored.accessToken,"fixture-access");
   assert.equal(row.invoice_mode,"paused");
   for (const key of ["default_item_id","taxable_code","untaxed_code","tax_percent","refresh_until"]) assert.equal(row[key],null);
+});
+
+test("the Intuit disconnect landing page is public guidance with no account actions", () => {
+  const html = fs.readFileSync(new URL("../public/auth/quickbooks-disconnected.html", import.meta.url), "utf8");
+  assert.match(html, /<h1>QuickBooks disconnected<\/h1>/);
+  assert.match(html, /existing invoices stay in QuickBooks/);
+  assert.match(html, /Connect QuickBooks/);
+  assert.match(html, /Invoicing stays paused/);
+  assert.match(html, /name="referrer" content="no-referrer"/);
+  assert.match(html, /default-src 'none'/);
+  assert.doesNotMatch(html, /<(script|form|input|iframe|object|embed)\b|\son\w+=|http-equiv="refresh"/i);
+  assert.deepEqual([...html.matchAll(/\b(?:href|src|action)="([^"]*)"/gi)].map(([, url]) => url),
+    ["/admin/settings/integrations#quickbooks"]);
+});
+
+test("QuickBooks requires two independent server keys before starting consent", async () => {
+  for (const overrides of [
+    { QUICKBOOKS_TOKEN_KEY: undefined },
+    { QUICKBOOKS_TOKEN_KEY: "not-a-key" },
+    { QUICKBOOKS_COMPANY_KEY: "" },
+    { QUICKBOOKS_COMPANY_KEY: "zz".repeat(32) },
+    { QUICKBOOKS_COMPANY_KEY: configured.QUICKBOOKS_TOKEN_KEY.toUpperCase() },
+  ]) {
+    const env = { ...configured, ...overrides };
+    assert.equal(getQuickBooksConnectConfiguration(env).ok, false);
+    const { start, writes } = action(env);
+    await assert.rejects(start(), e => e.url.endsWith("?qbo_error=not_configured#quickbooks"));
+    assert.equal(writes.length, 0);
+  }
+});
+
+const sessionFixture = {
+  realmId: "9132400000123456",
+  accessToken: "example-access-token",
+  refreshToken: "example-refresh-token",
+};
+function sealedRow(org = "org-a", config = getQuickBooksConnectConfiguration(configured), session = sessionFixture) {
+  return {
+    organization_id: org, environment: config.environment,
+    ...tokenStore.sealQuickBooks(config, org, session),
+  };
+}
+
+test("encrypted credentials are bound to the studio and company with stable duplicate protection", () => {
+  const config = getQuickBooksConnectConfiguration(configured);
+  const row = sealedRow();
+  const otherStudio = sealedRow("org-b");
+  const again = sealedRow();
+  const updated = sealedRow("org-a", config, { ...sessionFixture, accessToken: "rotated", refreshToken: "new" });
+  const changedCompany = sealedRow("org-a", config, { ...sessionFixture, realmId: "777" });
+  assert.match(row.realm_id, /^[0-9]{58}$/);
+  for (const saved of [row, otherStudio, again, updated]) {
+    assert.equal(saved.realm_id, row.realm_id);
+    assert.equal(saved.access_token, null);
+    for (const value of Object.values(sessionFixture)) assert.ok(!JSON.stringify(saved).includes(value));
+  }
+  assert.notEqual(row.refresh_token, again.refresh_token);
+  assert.notEqual(changedCompany.realm_id, row.realm_id);
+  assert.equal(tokenStore.openQuickBooks(config, updated).accessToken, "rotated");
+  assert.equal(tokenStore.openQuickBooks(config, updated).refreshToken, "new");
+  const altered = row.refresh_token.slice(0, 24) + (row.refresh_token[24] === "A" ? "B" : "A") + row.refresh_token.slice(25);
+  for (const overrides of [
+    { organization_id: "org-b" }, { realm_id: changedCompany.realm_id }, { environment: "sandbox" },
+    { refresh_token: altered }, { refresh_token: sessionFixture.refreshToken },
+    { refresh_token: row.refresh_token.slice(0, -4) }, { refresh_token: otherStudio.refresh_token },
+  ]) {
+    assert.throws(() => tokenStore.openQuickBooks(config, { ...row, ...overrides }),
+      e => e.message === "QuickBooks session is unavailable. Reconnect in Settings.");
+  }
+  const rotatedKey = { ...config, tokenKey: "ef".repeat(32) };
+  assert.equal(sealedRow("org-a", rotatedKey).realm_id, row.realm_id);
+  assert.throws(() => tokenStore.openQuickBooks(rotatedKey, row), /unavailable/);
+  assert.throws(() => tokenStore.openQuickBooks({ ...config, companyKey: "ef".repeat(32) }, row), /unavailable/);
+  assert.throws(() => tokenStore.openQuickBooks({ ...config, organizationId: "org-b" }, row), /unavailable/);
+  assert.notEqual(sealedRow("org-a", { ...config, environment: "sandbox" }).realm_id, row.realm_id);
+});
+
+test("staff invoice redirects require the same studio, confirmed invoice and current encrypted company", async () => {
+  const bookingId = "31000000-0000-4000-8000-000000000003";
+  const conn = sealedRow();
+  class AdminAccessError extends Error {
+    constructor(kind) { super(); this.kind = kind; }
+  }
+  let reads = 0;
+  async function visit(change = {}) {
+    const db = {
+      bookings: { organization_id: "org-a", id: bookingId, quickbooks_invoice_id: "42", ...change.booking },
+      quickbooks_invoice_intents: {
+        organization_id: "org-a", booking_id: bookingId, invoice_id: "42", state: "confirmed",
+        realm_id: conn.realm_id, environment: conn.environment, ...change.intent,
+      },
+      quickbooks_connection: { ...conn, ...change.connection },
+    };
+    const route = load("app/api/admin/quickbooks/invoice/[bookingId]/route.ts", {
+      "@/lib/auth/require-admin": { AdminAccessError, requireAdmin: async mode => {
+        assert.equal(mode, "json");
+        if (change.denied) throw new AdminAccessError(change.denied);
+        return { organizationId: change.org ?? "org-a" };
+      } },
+      "@/lib/supabase/server": { getServiceSupabase: () => ({
+        from(name) {
+          reads++;
+          const row = db[name];
+          let hit = true;
+          return {
+            select() { return this; },
+            eq(k,v) { hit &&= row[k] === v; return this; },
+            async maybeSingle() { return { data: hit ? row : null }; },
+          };
+        },
+      }) },
+      "@/lib/integrations/quickbooks/connect-config": { getQuickBooksConnectConfiguration },
+    }, { process: { env: configured } });
+    return route.GET({ url: "https://booking.example.invalid/?realmId=999&txnId=444&next=https://example.test" },
+      { params: Promise.resolve({ bookingId: change.id ?? bookingId }) });
+  }
+  assert.equal((await visit({ denied: "unauthenticated" })).status, 401);
+  assert.equal((await visit({ denied: "forbidden" })).status, 403);
+  assert.equal((await visit({ id: "bad-id" })).status, 404);
+  assert.equal(reads, 0);
+  for (const changed of [
+    { org: "org-b" }, { intent: { state: "pending" } }, { booking: { quickbooks_invoice_id: "43" } },
+    { intent: { booking_id: "wrong" } }, { intent: { organization_id: "org-b" } },
+    { intent: { realm_id: "1" } }, { connection: { organization_id: "org-b" } },
+    { connection: { environment: "sandbox" } }, { connection: { refresh_token: "invalid" } },
+  ]) {
+    const result = await visit(changed);
+    assert.ok(result.status >= 400);
+    assert.equal(result.headers.get("location"), null);
+    assert.doesNotMatch(await result.text(), /example-refresh-token|9132400000123456/);
+  }
+  const r = await visit();
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get("location"), "https://app.qbo.intuit.com/app/invoice?txnId=42&realmId=9132400000123456");
+  assert.match(r.headers.get("cache-control"), /no-store/);
+  assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(await r.text(), "");
 });

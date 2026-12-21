@@ -304,7 +304,7 @@ async function draft(
   let qb: QBOClient;
   try {
     qb = await getQBClient({ organizationId, settingsVersion: conn.settings_version });
-    if (qb.realmId !== conn.realm_id || qb.environment !== conn.environment) {
+    if (qb.companyRef !== conn.realm_id || qb.environment !== conn.environment) {
       return hold("QuickBooks company changed. Check the connection in Settings.");
     }
     const catalog = await canadianCatalog(qb);
@@ -410,7 +410,7 @@ export async function createInvoiceForBooking(input: CreateInvoiceInput): Promis
   const { data: claimData, error: lockErr } = await invoiceRPC("begin_quickbooks_invoice", {
     p_organization_id: organizationId,
     p_booking_id: bookingId,
-    p_realm_id: qb.realmId,
+    p_realm_id: qb.companyRef,
     p_environment: qb.environment,
     p_snapshot: {
       realtor,
@@ -511,7 +511,7 @@ export async function createInvoiceForBooking(input: CreateInvoiceInput): Promis
     totalCents: result.totalCents,
     balanceCents: result.balanceCents,
     status: result.status,
-    invoiceUrl: buildInvoiceUrl(qb.environment, qb.realmId, result.invoiceId),
+    invoiceUrl: staffInvoicePath(qb.environment, bookingId),
   };
 }
 
@@ -540,7 +540,7 @@ export async function adoptInvoiceForBooking(
           "No verifiable invoice request. Legacy attempts require manual investigation; adoption is blocked.",
       };
     const qb = await getQBClient({ organizationId });
-    if (qb.realmId !== intent.realm_id || qb.environment !== intent.environment)
+    if (qb.companyRef !== intent.realm_id || qb.environment !== intent.environment)
       return { ok: false, error: "QuickBooks connection does not match the invoice intent." };
     const fetched = await qb.request<{ Invoice: unknown }>(`/invoice/${invoiceId}`);
     const receipt = verifyAdoption(
@@ -555,7 +555,7 @@ export async function adoptInvoiceForBooking(
       p_booking_id: bookingId,
       p_actor: actorId,
       p_note: note,
-      p_realm_id: qb.realmId,
+      p_realm_id: qb.companyRef,
       p_environment: qb.environment,
       p_body: intent.invoice_body,
       p_invoice_id: invoiceId,
@@ -565,7 +565,7 @@ export async function adoptInvoiceForBooking(
     });
     if (saved.error || saved.data !== true)
       return { ok: false, error: "Adoption was not confirmed. Refresh and investigate; do not recreate." };
-    return { ok: true, invoiceId, invoiceUrl: buildInvoiceUrl(qb.environment, qb.realmId, invoiceId) };
+    return { ok: true, invoiceId, invoiceUrl: staffInvoicePath(qb.environment, bookingId) };
   } catch {
     return { ok: false, error: "Invoice verification or adoption failed. No new invoice was created." };
   }
@@ -657,8 +657,7 @@ function escapeQBQLString(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
-/** Deep-link to the invoice inside QB's UI so the admin can open it. */
-function buildInvoiceUrl(env: "sandbox" | "production", realmId: string, invoiceId: string): string {
-  const host = env === "production" ? "app.qbo.intuit.com" : "app.sandbox.qbo.intuit.com";
-  return `https://${host}/app/invoice?txnId=${invoiceId}&realmId=${realmId}`;
+// Matches the internal reference written by finish_quickbooks_invoice.
+function staffInvoicePath(environment: "sandbox" | "production", bookingId: string): string {
+  return "/api/admin/quickbooks/invoice/" + bookingId + (environment === "sandbox" ? "?sandbox=1" : "");
 }

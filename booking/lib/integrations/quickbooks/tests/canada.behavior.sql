@@ -78,6 +78,9 @@ begin
   if not public.stage_quickbooks_invoice(org,(c->>'id')::uuid,(c->>'lease_token')::uuid,body)
     or not public.finish_quickbooks_invoice(org,(c->>'id')::uuid,(c->>'lease_token')::uuid,'confirmed','42','TEST-42',39550,39550)
     then raise exception 'Receipt failed'; end if;
+  if (select quickbooks_invoice_url from public.bookings where id=bid) is distinct from
+    ('/api/admin/quickbooks/invoice/' || bid::text || '?sandbox=1')
+    then raise exception 'Staff URL must use only the booking reference'; end if;
   if exists(select 1 from public.claim_quickbooks_checks('production',org,bid))
      or exists(select 1 from public.claim_quickbooks_checks('sandbox',gen_random_uuid(),bid)) then raise exception 'Wrong company'; end if;
   select * into strict a from public.claim_quickbooks_checks('sandbox');

@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { requireAdmin } from "@/lib/auth/require-admin";
+import { AdminAccessError, requireAdmin } from "@/lib/auth/require-admin";
 import { randomUUID } from "node:crypto";
+import { sealQuickBooks } from "@/lib/integrations/quickbooks/token-store";
 import { canadianCompany } from "@/lib/integrations/quickbooks/canada";
 import { createQBOTransport } from "@/lib/integrations/quickbooks/transport";
 import { apiBaseUrl, exchangeCodeForTokens } from "@/lib/integrations/quickbooks/oauth";
@@ -12,6 +13,13 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+function returnToBooking(url: URL) {
+  return NextResponse.redirect(url, {
+    status: 302,
+    headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+  });
+}
 
 const STATE_COOKIE = "qbo_oauth_state";
 
@@ -35,7 +43,23 @@ type MutableCookieStore = {
  */
 export async function GET(request: NextRequest) {
   // Must be admin — no anon / realtor QB connections.
-  const admin = await requireAdmin();
+  // A normal login continuation includes the current query string. Never
+  // copy an OAuth code, state or company ID into a link to the login page.
+  let admin;
+  try {
+    admin = await requireAdmin("json");
+  } catch (error) {
+    if (error instanceof AdminAccessError && error.kind === "unauthenticated") {
+      const signIn = new URL("/auth/sign-in", process.env.NEXT_PUBLIC_APP_URL || "https://pixelblastermedia.com");
+      signIn.searchParams.set("audience", "company");
+      signIn.searchParams.set("next", "/admin/settings/integrations");
+      return returnToBooking(signIn);
+    }
+    return new Response(null, {
+      status: error instanceof AdminAccessError && error.kind === "forbidden" ? 403 : 503,
+      headers: { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" },
+    });
+  }
 
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
@@ -53,7 +77,7 @@ export async function GET(request: NextRequest) {
   const expectedState = cookieStore.get(STATE_COOKIE)?.value;
   if (!state || !expectedState || expectedState !== state) {
     settingsUrl.searchParams.set("qbo_error", "state_mismatch");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   // Burn the state cookie before handling either success or denial so it
@@ -62,7 +86,7 @@ export async function GET(request: NextRequest) {
 
   if (!quickBooksOAuthStateMatchesAdmin(state, admin.userId, admin.organizationId)) {
     settingsUrl.searchParams.set("qbo_error", "state_context_mismatch");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   if (errorParam) {
@@ -70,7 +94,7 @@ export async function GET(request: NextRequest) {
       "qbo_error",
       errorParam === "access_denied" ? "access_denied" : "authorization_failed",
     );
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   if (
@@ -82,12 +106,12 @@ export async function GET(request: NextRequest) {
     url.searchParams.getAll("state").length !== 1
   ) {
     settingsUrl.searchParams.set("qbo_error", "missing_params");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   if (!config.ok) {
     settingsUrl.searchParams.set("qbo_error", config.code);
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   let tokens;
@@ -101,7 +125,7 @@ export async function GET(request: NextRequest) {
   } catch {
     console.error("[qbo.callback] token exchange failed");
     settingsUrl.searchParams.set("qbo_error", "token_exchange_failed");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   let companyName: string;
@@ -116,9 +140,18 @@ export async function GET(request: NextRequest) {
     });
   } catch {
     settingsUrl.searchParams.set("qbo_error", "company_verification");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
+  let sealed;
+  try {
+    sealed = sealQuickBooks(config, admin.organizationId, {
+      realmId, refreshToken: tokens.refresh_token, accessToken: tokens.access_token,
+    });
+  } catch {
+    settingsUrl.searchParams.set("qbo_error", "persist_failed");
+    return returnToBooking(settingsUrl);
+  }
   const expiresAt = new Date(Date.now() + tokens.expires_in * 1000).toISOString();
 
   const supabase = getServiceSupabase();
@@ -126,9 +159,7 @@ export async function GET(request: NextRequest) {
     {
       organization_id: admin.organizationId,
       environment: config.environment,
-      realm_id: realmId,
-      refresh_token: tokens.refresh_token,
-      access_token: tokens.access_token,
+      ...sealed,
       access_token_expires_at: expiresAt,
       connected_by: admin.userId,
       connected_at: new Date().toISOString(),
@@ -148,9 +179,9 @@ export async function GET(request: NextRequest) {
   if (error) {
     console.error("[qbo.callback] persist failed");
     settingsUrl.searchParams.set("qbo_error", "persist_failed");
-    return NextResponse.redirect(settingsUrl);
+    return returnToBooking(settingsUrl);
   }
 
   settingsUrl.searchParams.set("qbo_connected", "1");
-  return NextResponse.redirect(settingsUrl);
+  return returnToBooking(settingsUrl);
 }

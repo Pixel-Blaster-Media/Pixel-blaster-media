@@ -9,6 +9,8 @@ export type QuickBooksConnectConfiguration =
       ok: true;
       clientId: string;
       clientSecret: string;
+      tokenKey: string;
+      companyKey: string;
       redirectUri: string;
       environment: QBOEnvironment;
       organizationId: string | null;
@@ -41,6 +43,11 @@ export function getQuickBooksConnectConfiguration(
       code: "not_configured",
       message: `QuickBooks connection setup is incomplete. Configure ${missing.join(", ")} on the booking app, then reload this page.`,
     };
+  }
+  const tokenKey = env.QUICKBOOKS_TOKEN_KEY?.trim().toLowerCase() ?? "";
+  const companyKey = env.QUICKBOOKS_COMPANY_KEY?.trim().toLowerCase() ?? "";
+  if (!/^[a-f0-9]{64}$/.test(tokenKey) || !/^[a-f0-9]{64}$/.test(companyKey) || tokenKey === companyKey) {
+    return { ok: false, code: "not_configured", message: "QuickBooks secure storage needs setup." };
   }
   const environment = env.QUICKBOOKS_ENVIRONMENT?.trim() || "sandbox";
   if (environment !== "sandbox" && environment !== "production") {
@@ -75,6 +82,8 @@ export function getQuickBooksConnectConfiguration(
   return {
     ok: true,
     organizationId,
+    tokenKey,
+    companyKey,
     clientId: env.QUICKBOOKS_CLIENT_ID!.trim(),
     clientSecret: env.QUICKBOOKS_CLIENT_SECRET!.trim(),
     redirectUri: new URL(QUICKBOOKS_CALLBACK_PATH, app.origin).toString(),
@@ -88,7 +97,7 @@ export function quickBooksConnectErrorMessage(code: string): string {
     case "studio_unavailable":
       return "QuickBooks connections are not enabled for this studio.";
     case "not_configured":
-      return "QuickBooks connection setup is incomplete. Check QUICKBOOKS_CLIENT_ID, QUICKBOOKS_CLIENT_SECRET, and NEXT_PUBLIC_APP_URL on the booking app.";
+      return "QuickBooks connection setup is incomplete. Check the server credentials, secure storage and booking app URL.";
     case "invalid_app_url":
       return "QuickBooks cannot connect because NEXT_PUBLIC_APP_URL is not a valid secure app URL. Correct it on the booking app, then try again.";
     case "invalid_environment":
