@@ -26,6 +26,19 @@ const booking = {
   realtor_media_access: "download",
 };
 const base = "https://youriguide.com/sample_road/";
+test("manual iGUIDE ZIPs cannot outlive a relink or mix addresses", () => {
+  const url = base + "doc/gallery.zip";
+  const manual = { ...row("photo_gallery", { manual_entry: true, high_res_photo_zip_url: url }), url };
+  const packages = (entry, b = booking) => realtorMedia([entry], b, [], null).downloads.length;
+  assert.equal(packages(manual), 1);
+  assert.equal(packages(manual, { ...booking, iguide_portal_id: "igRepeat" }), 0);
+  const legacy = { ...manual, metadata: { manual_entry: true, high_res_photo_zip_url: url } };
+  assert.equal(packages(legacy), 1);
+  assert.equal(packages(legacy, { ...booking, iguide_id: "other_unit" }), 0);
+  assert.equal(packages(legacy, { ...booking, iguide_id: null }), 0);
+  legacy.metadata.mls_photo_zip_url = "https://youriguide.com/other_unit/doc/gallery-mls.zip";
+  assert.equal(packages(legacy), 0);
+});
 const row = (type, metadata = {}) => ({
   id: randomUUID(),
   source: "iguide",

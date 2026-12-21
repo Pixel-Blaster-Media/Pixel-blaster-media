@@ -1,11 +1,12 @@
 import FotelloEditor from "./FotelloEditor";
-import LightroomSync from "@/components/media/LightroomSync";
+import BookingLightroom from "@/components/media/BookingLightroom";
 import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Download, FileText, Video } from "lucide-react";
-import {keyedPhotos} from "@/lib/booking/iguide-photo-keys";
+import type { ListingEdit } from "@/lib/booking/listing-edits";
+import {keyedPhotos, listingPhotos} from "@/lib/booking/iguide-photo-keys";
 import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
 import type { DeliverySourceCandidate } from "@/lib/booking/delivery-source-policy";
 import type { ListingMedia, MediaLink } from "@/lib/booking/listing-media";
@@ -37,6 +38,7 @@ export default function MediaWorkflow({
   tab,
   bookingId,
   listing,
+  edits = [],
   linked,
   cancelled,
   fotelloEnabled = false,
@@ -50,10 +52,12 @@ export default function MediaWorkflow({
   autoenhance,
   video,
   manualLinks,
+  order = [],
 }: {
   tab: WorkspaceTabId;
   bookingId: string;
   listing: ListingMedia;
+  edits?: ListingEdit[];
   linked: boolean;
   cancelled: boolean;
   fotelloEnabled?: boolean;
@@ -67,8 +71,10 @@ export default function MediaWorkflow({
   autoenhance: ReactNode;
   video: ReactNode;
   manualLinks: ReactNode;
+  order?: string[];
 }) {
-  const { photos, previewOnly, photoLinks, floors, pdfs, videos, tours, received } = listing;
+  const { photoLinks, floors, pdfs, videos, tours, received } = listing;
+  const { photos, previewOnly } = listingPhotos(bookingId, listing, edits);
   const kind = listing.packageType ?? packageType;
   const waiting = linked && !received && !cancelled;
   const hasFloors = floors.feet.length > 0 || floors.metres.length > 0;
@@ -175,6 +181,27 @@ export default function MediaWorkflow({
   return (
     <>
       <ReleaseWatch waiting={waiting} />
+      {!cancelled && (linked || order.some((slug) => ["blue_print","ultimate","social_media_plus","social_media_special","iguide_tour","iguide_measurements"].includes(slug))) && (
+        <section className="studio-panel space-y-1 px-4 py-3 text-sm" aria-label="Shoot progress">
+          <h2 className="font-semibold">
+            {!linked ? "Connect this shoot to iGUIDE" : waiting ? "Waiting for iGUIDE" :
+              previewOnly || !photos.length ? "Check the finished photos" : "Check the gallery order"}
+          </h2>
+          <p className="text-realtor-muted">
+            {!linked ? "Start here or choose an existing tour. Check the unit and shoot date." :
+              waiting ? "After PLANIX shows Uploaded, you can close this tab. Check the linked job before uploading again." :
+              "Finish locally, add final JPEGs to the linked iGUIDE, then sync. Check exterior, foyer and interiors before sending."}
+          </p>
+          <div className="flex flex-wrap gap-x-5">
+            <Link prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline"
+              href={`/admin/bookings/${bookingId}?tab=tours#iguide`}>
+              {linked ? "Check iGUIDE & sync" : "Set up or link iGUIDE"}
+            </Link>
+            {received && <Link prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline"
+              href={`/admin/bookings/${bookingId}?tab=delivery`}>Review delivery</Link>}
+          </div>
+        </section>
+      )}
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight">
@@ -190,7 +217,7 @@ export default function MediaWorkflow({
                 ? incumbent.length
                   ? "The individual photos haven’t synced. You can still try the gallery ZIP."
                   : "iGUIDE hasn’t supplied individual photos yet."
-                : "From iGUIDE"
+                : edits.length ? "Shared listing photos" : "From iGUIDE"
               : waiting
                 ? "iGUIDE photos will appear here if included at release."
                 : received
@@ -198,7 +225,12 @@ export default function MediaWorkflow({
                   : "Add your finished photos or connect an iGUIDE gallery."}
           </p>
         </div>
-        {incumbent.length ? (
+        {edits.length > 0 && photoDownloads && photos.length > 0 && !previewOnly ? (
+          <Links download items={[
+            { label: "MLS ZIP", url: "/api/bookings/" + bookingId + "/iguide-photos?size=mls" },
+            { label: "High-res ZIP", url: "/api/bookings/" + bookingId + "/iguide-photos?size=gallery" },
+          ]} />
+        ) : incumbent.length ? (
           <Links
             items={incumbent.map((item) => ({
               url: item.url,
@@ -211,8 +243,8 @@ export default function MediaWorkflow({
         )}
       </div>
       {lightroomEnabled && !cancelled && (
-        <LightroomSync key={"lr-" + bookingId} bookingId={bookingId}
-          studioPhotos={photoDownloads && !previewOnly ? keyedPhotos(photos) : []} />
+        <BookingLightroom key={"lr-" + bookingId} bookingId={bookingId}
+          studioPhotos={photoDownloads && !listing.previewOnly ? keyedPhotos(listing.photos) : []} />
       )}
       {fotelloEnabled && !cancelled && <FotelloEditor key={bookingId} bookingId={bookingId} />}
       <Links items={photoLinks} />
@@ -237,7 +269,7 @@ export default function MediaWorkflow({
           Virtual staging and decluttering need individual photos. Connect an iGUIDE gallery to prepare a room or open an approved photo if your studio has AI editing enabled.
         </p>
       )}
-      <ListingGallery operator download={photoDownloads && !previewOnly} feedbackEnabled={!previewOnly} items={keyedPhotos(photos)} bookingId={cancelled || previewOnly ? undefined : bookingId}>
+      <ListingGallery operator download={photoDownloads && !previewOnly} feedbackEnabled={!previewOnly} items={photos} bookingId={cancelled || previewOnly ? undefined : bookingId}>
         <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (

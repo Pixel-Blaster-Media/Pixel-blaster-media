@@ -5,7 +5,7 @@ import { randomUUID as uuid } from "node:crypto";
 import sharp from "sharp";
 import { loadSource } from "./helpers/source-module.mjs";
 import { unzip } from "./helpers/gallery-download.mjs";
-import { keyedPhotos } from "../lib/booking/iguide-photo-keys.ts";
+import { keyedPhotos, listingPhotos } from "../lib/booking/iguide-photo-keys.ts";
 import * as downloads from "../lib/media/gallery-download.ts";
 import * as transforms from "../lib/media/finals/transforms.ts";
 const require = createRequire(import.meta.url);
@@ -48,7 +48,7 @@ function fixture() {
     };
   const ids = keyedPhotos(urls.map((url) => ({ url }))).map((p) => p.id);
   const layout = { order: [ids[2], ids[1], ids[0]], hidden: [ids[1]], revision: uuid() };
-  const calls = [];
+  const calls = [], edits = [], edited = new Map();
   const dependencies = {
     sharp: { default: sharp },
     "@/lib/integrations/iguide/bounded-media": loadSource(
@@ -63,7 +63,11 @@ function fixture() {
       readDeliveryRows: async () => ({ data: [row] }),
     },
     "./download-layout": { readDownloadLayout: async () => layout, verifyDownload: async () => {} },
-    "./iguide-photo-keys": { keyedPhotos },
+    "./iguide-photo-keys": { keyedPhotos, listingPhotos },
+    "./listing-edits": {
+      readListingEdits: async () => structuredClone(edits),
+      readListingJpeg: async (_booking, pick) => edited.get(pick.version)(),
+    },
     "./listing-media": { listingMedia },
     "./realtor-media": { readyMedia },
     "./delivery-links": { buildDeliveryLinks },
@@ -82,7 +86,7 @@ function fixture() {
   });
   const get = (query, legacy) =>
     downloadIGuidePhotos({}, booking.id, new URLSearchParams(query), new AbortController().signal, legacy);
-  return { row, booking, get, calls, ids, layout };
+  return { row, booking, get, calls, ids, layout, edits, edited };
 }
 test("iGUIDE uses actual ready images in saved order, even via an old ZIP link, and never fetches hidden ones", async () => {
   const { ids, get, calls, layout } = fixture();
@@ -127,4 +131,63 @@ test("iGUIDE proof mode, disabled access, expired galleries and preview-only ima
   row.ready_at = null;
   assert.equal((await get({ size: "gallery" }, zip)).status, 409);
   assert.equal(calls.length, 0);
+});
+
+test("a Lightroom replacement keeps its position in singles, full ZIP and MLS until restored", async () => {
+  const { get, ids, layout, edits, edited, calls } = fixture();
+  const version = uuid(), asset = "a".repeat(32);
+  const bytes = await sharp({ create: { width: 1620, height: 1080, channels: 3, background: "#a22c96" } }).jpeg().toBuffer();
+  edits.push({ asset, id: ids[2], version, original: ids[2] });
+  edited.set(version, () => bytes);
+  const single = await get({ single: ids[2] });
+  assert.match(single.headers.get("content-disposition"), /001.jpg/);
+  assert.deepEqual(Buffer.from(await single.arrayBuffer()), bytes);
+  const gallery = await get({ size: "gallery" });
+  assert.deepEqual(unzip(Buffer.from(await gallery.arrayBuffer())), [["001.jpg", bytes], ["002.jpg", images[0]]]);
+  assert.deepEqual(calls, [0]);
+  const mls = await get({ size: "mls" });
+  const [[name, photo]] = unzip(Buffer.from(await mls.arrayBuffer()));
+  assert.equal(name, "001.jpg");
+  const expected = await transforms.transformFinalJpeg(bytes, "mls", { signal: AbortSignal.timeout(5000) });
+  assert.deepEqual(photo, expected.bytes);
+  layout.hidden.push(ids[2]);
+  assert.equal((await get({ single: ids[2] })).status, 409);
+  assert.deepEqual(unzip(Buffer.from(await (await get({ size: "gallery" })).arrayBuffer())), [["001.jpg", images[0]]]);
+  layout.hidden.pop();
+  edits.length = 0;
+  assert.deepEqual(Buffer.from(await (await get({ single: ids[2] })).arrayBuffer()), images[2]);
+});
+
+test("an approved copy can be ordered, downloaded alone and kept when its original is hidden", async () => {
+  const { get, ids, layout, edits, edited, calls } = fixture();
+  const version = uuid(), asset = "b".repeat(32);
+  edits.push({ asset, id: asset, original: ids[1], version });
+  edited.set(version, () => images[1]);
+  layout.order.unshift(asset);
+  const all = await get({ size: "gallery" }, zip);
+  assert.deepEqual(unzip(Buffer.from(await all.arrayBuffer())), [
+    ["001.jpg", images[1]], ["002.jpg", images[2]], ["003.jpg", images[0]],
+  ]);
+  assert.deepEqual(calls, [2, 0]);
+  assert.equal((await get({ single: ids[1] })).status, 409);
+  edited.set(version, () => { edits.pop(); return images[1]; });
+  await assert.rejects(async () => (await get({ single: asset })).arrayBuffer(), /Gallery changed/);
+});
+
+test("an added Lightroom photo works without an iGUIDE, including view-only and download permissions", async () => {
+  const { row, booking, get, edits, edited } = fixture();
+  const version = uuid(), asset = "c".repeat(32);
+  row.metadata.image_urls = [];
+  edits.push({ asset, id: asset, original: null, version });
+  edited.set(version, () => images[1]);
+  const assets = realtorMedia([], booking, [], null, edits);
+  assert.equal(assets.photos.length, 1);
+  assert.equal(assets.downloads.length, 2);
+  assert.ok(!JSON.stringify(assets).includes(version));
+  assert.deepEqual(unzip(Buffer.from(await (await get({ size: "gallery" })).arrayBuffer())), [["001.jpg", images[1]]]);
+  booking.realtor_media_access = "view";
+  const view = realtorMedia([], booking, [], null, edits);
+  assert.equal(view.downloads.length, 0);
+  assert.equal(view.photos[0].url, "/api/listing-proof/" + booking.id + "?photo=0");
+  assert.equal((await get({ single: asset })).status, 409);
 });

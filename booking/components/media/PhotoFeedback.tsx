@@ -4,7 +4,7 @@ import { Heart, MessageCircle, CheckCircle2, X } from "lucide-react";
 import type { PhotoFeedback } from "@/lib/supabase/database.types";
 
 type Row = Pick<PhotoFeedback, "photo_id" | "note" | "favourite" | "status" | "revision">;
-type Item = { id: string; name?: string; label?: string };
+type Item = { id: string; url?: string; name?: string; label?: string };
 type Feedback = ReturnType<typeof usePhotoFeedback>;
 const control =
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-realtor-primary/20 bg-white px-3 py-2 text-sm font-semibold text-realtor-primary disabled:opacity-50";
@@ -106,7 +106,9 @@ export function FeedbackList({
 }) {
   if (!f.enabled) return null;
   const requests = f.rows.filter((r) => r.status === "open");
-  const count = f.rows.filter((r) => r.favourite && items.some((p) => p.id === r.photo_id)).length;
+  const favourites = new Set(f.rows.filter((r) => r.favourite).map((r) => r.photo_id));
+  const picks = items.map((item, index) => ({ item, index })).filter(({ item }) => favourites.has(item.id));
+  const count = picks.length;
   return (
     <>
       {f.error && (
@@ -121,9 +123,23 @@ export function FeedbackList({
           {f.staff ? "Realtor’s picks" : "Used first in your marketing kit"}
         </p>
       )}
+      {f.staff && !!count && (
+        <div role="group" aria-label="Realtor’s picks" className="flex gap-2 overflow-x-auto pb-2">
+          {picks.map(({ item, index }) => (
+            <button key={item.id} type="button" className="min-h-11 min-w-16 shrink-0 text-sm"
+              aria-label={"Open favourite photo " + (index + 1)} onClick={() => open(index)}>
+              {item.url && (
+                /* eslint-disable-next-line @next/next/no-img-element -- Only the authenticated viewer may fetch this. */
+                <img src={item.url} referrerPolicy="no-referrer" loading="lazy" alt="" className="h-16 w-24 rounded-lg object-cover" />
+              )}
+              {item.name || item.label || "Photo " + (index + 1)}
+            </button>
+          ))}
+        </div>
+      )}
       {!!requests.length && (
         <details open={f.staff} className="rounded-xl border border-realtor-primary/15 p-4 text-sm">
-          <summary className="cursor-pointer font-semibold">Open photo requests · {requests.length}</summary>
+          <summary className="min-h-11 cursor-pointer font-semibold">Open photo requests · {requests.length}</summary>
           {requests.map((row) => {
             const index = items.findIndex((p) => p.id === row.photo_id);
             return (
@@ -131,6 +147,13 @@ export function FeedbackList({
                 key={row.photo_id}
                 className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
               >
+                {f.staff && index >= 0 && items[index].url && (
+                  <button type="button" aria-label={"Review request for photo " + (index + 1)} onClick={() => open(index)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- Private session-bound thumbnail. */}
+                    <img src={items[index].url} referrerPolicy="no-referrer" loading="lazy" alt=""
+                      className="h-16 w-24 rounded-lg object-cover" />
+                  </button>
+                )}
                 <div className="min-w-0 flex-1 basis-44">
                   <strong>
                     {index >= 0 ? items[index].name || items[index].label : "Hidden photo · Restore to view"}
@@ -227,7 +250,7 @@ export function PhotoActions({ item, feedback: f }: { item: Item; feedback: Feed
               <textarea
                 className="mt-2 min-h-28 w-full rounded-xl border border-slate-300 p-3 text-base"
                 maxLength={600}
-                placeholder="Please remove the garbage bins by the driveway."
+                placeholder="Please use this as the cover, or remove the bins by the driveway."
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />

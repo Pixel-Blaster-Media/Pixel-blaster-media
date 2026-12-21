@@ -16,10 +16,15 @@ export function currentFinalsDto(state:Record<string,unknown>,identity:FinalsIde
  const base='/api/photo-finals/'+id(identity.scope.bookingId);
  const release=state.release?record(state.release):null,batch=state.batch?record(state.batch):null;
  const complete=state.complete===true;
+ // A saved, unapproved order can be recovered without exposing the manifest,
+ // its storage locations or a reusable approval receipt to the browser.
+ const draft = identity.operator && release?.state === 'review_pending' && release.manifest
+   ? list(record(release.manifest).items).map(item => id(item.media_version_id)) : undefined;
  const items=complete?list(state.items):[],packages=complete?list(state.packages,2):[];
  if(complete&&(packages.length!==2||items.length<1||!release))throw new Error('finals_response_invalid');
  const candidates:DeliverySourceCandidate[]=packages.map(p=>({category:'photos',label:p.package_type==='mls_zip'?'MLS export (provisional)':'Full-resolution ZIP',source:'pixel_release',slot:p.package_type==='mls_zip'?'photos_mls':'photos_full_res',url:base+'?download='+id(p.id)}));
  return {status:'enabled',
+  ...(draft ? { draft } : {}),
   ...(identity.operator&&process.env.LIGHTROOM_SYNC_ENABLED==='true'&&identity.actorId===process.env.LIGHTROOM_OPERATOR_ID?{lightroom:true}:{}),
   recoveryKey:identity.operator?[mediaOrganizationId(identity.scope.organizationId),...[identity.actorId,identity.scope.bookingId,identity.scope.propertyId].map(id)].join(':'):null,batchId:batch?id(batch.id):null,revision:release?Number(release.revision_number):0,
   release:identity.operator&&release?{id:id(release.id),state:release.state,revision:release.revision_number}:null,

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID as uid } from "node:crypto";
+import { DEFAULT_ORGANIZATION_ID } from "../lib/organizations/default.ts";
 import { checklist, scheduleTime, tomorrowMorning, mailCopies } from "../lib/listing-workflow/checklist.ts";
 import { favourites, disclosure } from "../lib/listing-workflow/artwork.ts";
 import { roomGroups, signature } from "../lib/listing-workflow/angles.ts";
@@ -27,6 +28,87 @@ test("approved email links follow current releases and withdrawal before send re
   assert.equal(report.mockedEmailCount, 4);
 });
 const future = tomorrowMorning();
+function lightroomReview(studio) {
+  const f = workflowFixture({ organizationId: DEFAULT_ORGANIZATION_ID, propertyId: uid(), bookingId: uid() });
+  f.runtime = () => null;
+  const state = { studio, items: [], listingPicks: [] };
+  f.tables.booking_lightroom_jobs = [{ ...f.scopeKeys, actor_id: f.admin.userId, state }];
+  return { f, state };
+}
+test("an approved Lightroom edit opens in delivery review even without an iGUIDE", async () => {
+  const { f, state } = lightroomReview("uploads");
+  const asset = uid().replaceAll("-", "");
+  const version = uid();
+  state.items.push({ id: asset });
+  assert.equal((await f.read()).review.eligible, false);
+  state.listingPicks.push({ asset, version, replace: false });
+  const { review, assets } = await f.read();
+  assert.equal(review.eligible, true);
+  assert.equal(review.contents.photos, 1);
+  assert.equal(review.galleries[0].label, "Listing photos");
+  const [cover] = review.galleries[0].items;
+  assert.equal(cover.url, assets.photos[0].url);
+  assert.match(cover.url, new RegExp("^/api/listing-proof/" + f.booking.id + "[?]edit=[a-f0-9]{64}$"));
+  assert.equal(cover.edit, "Lightroom");
+  assert.ok(!JSON.stringify(review).includes(version));
+  assert.ok(!JSON.stringify(review).includes(asset));
+  f.booking.realtor_media_access = "view";
+  assert.equal((await f.read()).review.eligible, false);
+  assert.equal(f.sent.length, 0);
+  f.booking.realtor_media_access = "download";
+  assert.equal((await f.approve("", "office@example.invalid")).ok, true);
+  assert.equal(f.sent.length, 1);
+  assert.ok(!f.sent[0].html.includes("?edit="));
+});
+test("replacing the cover keeps its position, protects signed URLs and invalidates old approvals", async () => {
+  const { f, state } = lightroomReview("iguide");
+  f.booking.iguide_id = "sample_road";
+  const url = "https://youriguide.com/sample_road/";
+  f.tables.deliverables.push({
+    ...f.scopeKeys, id: uid(), type: "photo_gallery", source: "iguide", url, ready_at: "2026",
+    metadata: { alias: "sample_road", photo_source: "gallery",
+      image_urls: [url + "one.jpg?token=test-only", url + "two.jpg"] },
+  });
+  const [first, second] = (await f.read()).assets.photos;
+  const asset = uid().replaceAll("-", "");
+  state.items.push({ id: asset, source: second.id });
+  f.tables.listing_gallery_layouts.push({
+    ...f.scopeKeys, gallery: "iguide", revision: uid(), photo_order: [second.id, first.id], hidden: [],
+  });
+  const before = (await f.read()).review;
+  state.listingPicks.push({ asset, version: uid(), replace: true });
+  const { review, assets } = await f.read();
+  assert.deepEqual(review.galleries[0].items, [
+    { url: assets.photos[1].url, edit: "Lightroom" },
+    { url: "/api/listing-proof/" + f.booking.id + "?photo=0", edit: "" },
+  ]);
+  assert.ok(!JSON.stringify(review).includes("test-only"));
+  assert.notEqual(review.fingerprint, before.fingerprint);
+  state.listingPicks[0].version = uid();
+  const updated = (await f.read()).review;
+  assert.notEqual(updated.galleries[0].items[0].url, review.galleries[0].items[0].url);
+  assert.equal((await f.approve("", "", { fingerprint: review.fingerprint })).ok, false);
+  assert.equal(f.sent.length, 0);
+  state.listingPicks = [];
+  assert.deepEqual((await f.read()).review.galleries, before.galleries);
+});
+test("review thumbnails use the visible portal order and labels, and exclude hidden originals", async () => {
+  const f = workflowFixture();
+  const [first, hidden, cover] = f.state.items;
+  f.copies.push({ sourceId: first.id, mode: "stage" });
+  f.tables.listing_gallery_layouts.push({
+    ...f.scopeKeys, gallery: f.state.release.id, revision: uid(),
+    photo_order: [cover.id, first.id, hidden.id, first.id + ":stage"], hidden: [hidden.id],
+  });
+  const { review } = await f.read();
+  assert.equal(review.galleries.length, 1);
+  const { items } = review.galleries[0];
+  assert.equal(items.length, 3);
+  assert.ok(items[0].url.endsWith("?image=" + cover.id));
+  assert.ok(items[1].url.endsWith("?image=" + first.id));
+  assert.equal(items[2].edit, "Staged");
+  assert.ok(!JSON.stringify(review).includes(hidden.id));
+});
 const stub = {
   photos: 7,
   external: false,

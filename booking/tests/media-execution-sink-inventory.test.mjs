@@ -95,7 +95,7 @@ test("repository-backed media sink discovery is represented in the reviewed inve
   const bookingUi = "app/admin/bookings/[id]/IGuideSection.tsx";
   const bookingActions = "app/admin/bookings/[id]/actions.ts";
   const expectedUiCalls = {
-    saveIGuideId: 4,
+    saveIGuideId: 3, // paste, clear, one atomic picker selection
     syncIGuide: 2,
     createIGuideForBooking: 1,
     listExistingIGuides: 1,

@@ -29,8 +29,10 @@ function Viewer({ docs }: { docs: MediaLink[] }) {
     const controller = new AbortController();
     const { signal } = controller;
     async function load() {
+      // Keep the PDF.js viewer and worker on the same compatibility build.
+      // Older browsers lack Map.getOrInsertComputed, which page rendering uses.
       const [viewer, response] = await Promise.all([
-        import("pdfjs-dist"),
+        import("pdfjs-dist/legacy/build/pdf.mjs"),
         fetch(url, { signal, cache: "no-store", mode: "same-origin", redirect: "error" }),
       ]);
       if (!response.ok || response.headers.get("content-type")?.split(";")[0] !== "application/pdf")
@@ -39,7 +41,7 @@ function Viewer({ docs }: { docs: MediaLink[] }) {
       if (signal.aborted) return;
       if (data.byteLength > 64 * 1024 * 1024) throw Error("File too large");
       viewer.GlobalWorkerOptions.workerSrc = new URL(
-        "pdfjs-dist/build/pdf.worker.min.mjs",
+        "pdfjs-dist/legacy/build/pdf.worker.min.mjs",
         import.meta.url,
       ).href;
       task = viewer.getDocument({

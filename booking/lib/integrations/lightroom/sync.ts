@@ -15,7 +15,10 @@ export type Item = {
   render?: { stamp: string; started: number };
   result?: { stamp: string; version: string };
 };
+export type ListingPick = { asset: string; version: string; replace: boolean };
 export type Plan = {
+  // Pins a reviewed JPEG, independent of subsequent flags or Adobe renders.
+  listingPicks?: ListingPick[];
   studio?: "iguide" | "uploads" | "fotello";
   album: string;
   created: string;
@@ -108,6 +111,7 @@ export type Transport = {
   accept(data: Buffer, item: Item): Promise<string>;
   checkpoint(): Promise<void>;
   canRun(): boolean;
+  includePick?(item: Item): boolean;
 };
 // Each upload is resumable. Never use the filename, address or a position to match an edit.
 export async function sync(job: Plan, io: Transport) {
@@ -165,7 +169,8 @@ export async function sync(job: Plan, io: Transport) {
       return;
     }
   }
-  const byId = new Map(items.filter((i) => i.phase === "linked").map((i) => [i.id, i]));
+  const byId = new Map(items.filter(i => i.phase === "linked" && (!io.includePick || io.includePick(i)))
+    .map(i => [i.id, i]));
   async function selections() {
     const rows = (await adobe.members(job.album, true)).filter((row) => byId.has(row.id));
     // Lex64's alphabet is in ASCII sort order. Fall back to the original booking order.

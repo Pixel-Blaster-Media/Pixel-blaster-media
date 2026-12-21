@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element -- Authenticated gallery thumbnails must bypass shared optimization. */
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AlertCircle, CalendarDays, CheckCircle2, ChevronRight, Eye, Mail, Send } from "lucide-react";
@@ -28,6 +29,59 @@ const date = (value: string) =>
   });
 const amount = (n: number, label: string) => (n ? n + " " + label + (n === 1 ? "" : "s") : "");
 const join = (...items: string[]) => items.filter(Boolean).join(" · ");
+
+function ReviewGallery({ review: r, url }: { review: Review; url: string }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const [expanded, expand] = useState(false);
+  const d = r.contents;
+  const destinations = [
+    { tab: "photos", label: "Photos & ZIPs", show: d.photos || d.external },
+    { tab: "tours", label: "3D tour", show: d.tours },
+    { tab: "plans", label: "Floor plans", show: d.planPdfs || d.floors },
+  ].filter((link) => link.show);
+  if (!destinations.length) return null;
+  return (
+    <section aria-label="Review gallery order" className="min-w-0 space-y-3">
+      {r.galleries.map((group, i) => (
+        <div key={group.label}>
+          <h3 className="mb-2 font-semibold">{group.label} · {group.items.length} visible</h3>
+          <ol className={expanded ? "grid grid-cols-3 gap-2 sm:grid-cols-5" : "flex gap-2 overflow-x-auto pb-2"}>
+            {group.items.map(({ url: src, edit }, j) => (
+              <li key={src} className={expanded ? "min-w-0" : "w-28 shrink-0"}>
+                <img src={src} referrerPolicy="no-referrer" loading="lazy"
+                  alt={group.label + " photo " + (j + 1)}
+                  onError={() => setFailed((old) => old.includes(src) ? old : [...old, src])}
+                  className="aspect-[3/2] w-full rounded-lg bg-stone-100 object-contain" />
+                <span className="mt-1 block text-xs font-semibold">
+                  {String(j + 1).padStart(3, "0")}{!i && !j && " · Cover"}{edit && " · " + edit}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
+      {d.photos > 3 && <button type="button" className={secondary} onClick={() => expand(!expanded)}
+        aria-expanded={expanded}>{expanded ? "Collapse photos" : "See all in order"}</button>}
+      {failed.length > 0 && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-amber-950">
+        {failed.length} photo previews couldn’t load. Check the source and refresh before sending.
+      </p>}
+      <div>
+        <p className="font-semibold">Check the realtor links</p>
+        <div className="flex flex-wrap gap-x-4">
+          {destinations.map(({ tab, label }) => (
+            <a key={tab} className="inline-flex min-h-11 items-center font-semibold text-realtor-primary underline"
+              href={url + "/preview?tab=" + tab} target="_blank" rel="noreferrer">{label}</a>
+          ))}
+        </div>
+        <p className="text-xs leading-5 text-realtor-muted">
+          {r.access === "view" ? "Downloads are locked. " : ""}
+          Check the count and open the links. A saved link can expire or require access.
+          {d.photos > 0 && " Cover shows the first visible listing photo. The email may use the iGUIDE cover."}
+        </p>
+      </div>
+    </section>
+  );
+}
 
 // Availability is a projection of the files the realtor will receive. Signing off
 // on their order or a linked tour never changes which files are available.
@@ -228,7 +282,7 @@ function ReviewPanel({
   return (
     <div className="studio-panel min-w-0 space-y-3 p-4 text-sm sm:space-y-5 sm:p-6">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
-        <h2 className="text-xl font-semibold sm:text-2xl">Listing delivery</h2>
+        <h2 className="text-xl font-semibold sm:text-2xl">Ready-to-send review</h2>
         <a
           className={secondary + " sm:row-span-2"}
           aria-label="Realtor preview"
@@ -285,6 +339,7 @@ function ReviewPanel({
         )}
       </div>
       <Contents review={r} url={url} />
+      <ReviewGallery review={r} url={url} />
       {r.canSchedule && r.access === "view" && !busy && (
         <p className="rounded-lg bg-realtor-primary/5 p-3">
           Preview only. To send now, choose <strong>View &amp; download</strong> in Realtor access above.
@@ -421,9 +476,11 @@ export default function DeliveryApproval(props: Props) {
   const [pending, run] = useTransition();
   const [notice, report] = useState<Notice | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const submitting = useRef(false);
   const router = useRouter();
   function submit(action: Action, options?: Options) {
-    if (pending) return;
+    if (pending || submitting.current) return;
+    submitting.current = true;
     run(async () => {
       try {
         let result: { ok: boolean; message?: string; error?: string; billingWarning?: string };
@@ -456,6 +513,8 @@ export default function DeliveryApproval(props: Props) {
               ? "Couldn’t confirm the test email. Check your inbox."
               : "We couldn’t confirm the outcome. Check the email provider before sending again.",
         });
+      } finally {
+        submitting.current = false;
       }
       if (action !== "test") router.refresh();
       top.current?.scrollIntoView({ block: "nearest" });

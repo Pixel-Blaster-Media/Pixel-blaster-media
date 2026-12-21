@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { ListingEdit } from "./listing-edits";
 import type { MediaLink } from "./listing-media";
 
 // Both the real image and its proof get the same opaque key. Never persist
@@ -16,4 +17,30 @@ export function keyedPhotos(items: MediaLink[]) {
       .slice(0, 32);
     return { ...item, id };
   });
+}
+
+export function listingEditPreview(bookingId: string, id: string, version: string) {
+  const tag = createHash("sha256").update([bookingId, id, version].join("/")).digest("hex");
+  return "/api/listing-proof/" + bookingId + "?edit=" + tag;
+}
+
+// This is the shared listing gallery. Keep the original slot for replacements,
+// give copies their own stable slot, and never turn a tour cover into a photo.
+export function listingPhotos(bookingId: string, media: { photos: MediaLink[]; previewOnly: boolean }, edits: ListingEdit[] = []) {
+  const source = keyedPhotos(media.photos);
+  const originals = media.previewOnly ? [] : source;
+  const ids = new Set(originals.map(p => p.id));
+  const active = edits.filter(p => !p.original || ids.has(p.original));
+  const photos = [...originals];
+  const seen = new Set<string>();
+  for (const edit of active) {
+    const index = originals.findIndex(p => p.id === edit.id);
+    if (seen.has(edit.id) || (index >= 0 && edit.id !== edit.original)) throw Error("Ambiguous gallery photo");
+    seen.add(edit.id);
+    const item = { id: edit.id, label: "Lightroom edit", url: listingEditPreview(bookingId, edit.id, edit.version) };
+    if (index === -1) photos.push(item);
+    else photos[index] = item;
+  }
+  if (photos.length > 1000 && active.length) throw Error("Gallery is full");
+  return { photos: active.length ? photos : source, previewOnly: !active.length && media.previewOnly };
 }

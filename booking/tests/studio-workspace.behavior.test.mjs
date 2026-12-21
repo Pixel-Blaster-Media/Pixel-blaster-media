@@ -68,9 +68,17 @@ function weather(credential, fetch) {
   }, { fetch, AbortController, setTimeout, clearTimeout }).loadShootWeather;
 }
 test('weather has an overall deadline even if credential lookup never settles', async () => {
+  // Compile the TypeScript fixture before measuring the runtime deadline.
+  let lookups = 0, requests = 0;
+  const load = weather(() => { lookups++; return new Promise(() => {}); }, () => {
+    requests++;
+    throw Error('must not fetch');
+  });
   const start = performance.now();
-  const result = await weather(() => new Promise(() => {}), () => { throw Error('must not fetch'); })(booking, 'tenant', 25);
+  const result = await load(booking, 'tenant', 25);
   assert.equal(result, null); assert.ok(performance.now() - start < 500);
+  assert.equal(lookups, 1);
+  assert.equal(requests, 0);
 });
 test('weather aborts stalled providers and returns a stable unavailable state', async () => {
   let signal;
@@ -115,6 +123,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/booking/catalog': { getFullCatalog: async () => { calls.push('catalog'); return { bundles: [], aLaCarte: [], addons: [] }; } },
     '@/lib/integrations/iguide/portal-client': { hasPortalCredentials: async () => { calls.push('portal'); return true; } },
     '@/lib/integrations/fotello/access': pure('integrations/fotello/access'),
+    '@/lib/booking/listing-edits': { readListingEdits: async () => [] },
     '@/lib/integrations/lightroom/oauth': { config: () => null, allowed: () => false },
     '@/lib/integrations/provider-enablement': { isPhotoEditingProviderEnabled: async provider => { calls.push(provider); return true; } },
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },

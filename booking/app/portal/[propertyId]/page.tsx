@@ -39,9 +39,8 @@ export default async function PropertyDetailPage({
   const { propertyId } = await params;
   const query = await searchParams;
   const path = "/portal/" + encodeURIComponent(propertyId);
-  const user = await requireUser(
-    typeof query.booking === "string" ? path + "?booking=" + encodeURIComponent(query.booking) : path,
-  );
+  const listingPath = typeof query.booking === "string" ? path + "?booking=" + encodeURIComponent(query.booking) : path;
+  const user = await requireUser(listingPath);
   const db = await getServerSupabase();
   const { data, error, status } = await db
     .from("properties")
@@ -56,7 +55,7 @@ export default async function PropertyDetailPage({
     return (
       <p role="alert">
         We couldn’t load this listing.{" "}
-        <Link className="underline" href={path}>
+        <Link className="inline-flex min-h-11 items-center underline" href={listingPath}>
           Retry
         </Link>
       </p>

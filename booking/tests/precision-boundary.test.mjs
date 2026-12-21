@@ -1,3 +1,4 @@
+import { beforeShootReview, shootReviewPaths } from "./helpers/shoot-review-boundary.mjs";
 import { lightroomPaths, newLightroomFiles } from "./helpers/lightroom-cloud-boundary.mjs";
 import { studioSettingsPaths } from "./helpers/studio-settings-boundary.mjs";
 import { beforeStudioLists } from "./helpers/studio-lists.mjs";
@@ -17,6 +18,13 @@ import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './help
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
+test("shoot review preserves the preceding release and isolates the arrow tool", () => {
+  for (const file of shootReviewPaths) {
+    const prior = beforeShootReview(file, readFileSync(new URL("../" + file, import.meta.url), "utf8"));
+    if (file === "tests/shoot/Markup.tsx") assert.equal(prior, "");
+    else assert.ok(prior.length, file);
+  }
+});
 test("only the scoped Lightroom UI changes are present", () => {
   for (const path of newLightroomFiles) assert.ok(lightroomPaths.includes(path), path);
   for (const path of lightroomPaths) beforeListingPreview(path);
@@ -104,6 +112,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   // Finals UI and ConfirmForm's separately tested OTP lifecycle fix are not
   // part of the earlier presentation-only release.
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
+    .filter(f => !["app/portal/[propertyId]/CopyLinkButton.tsx", "tests/shoot/Markup.tsx", "app/listings/[slug]/page.tsx"].includes(f) || !shootReviewPaths.includes(f))
     .filter(f => !newLightroomFiles.includes(f))
     .filter(f => !studioSettingsPaths.includes(f) || Object.hasOwn(changes, f))
     // Only the newly themed surfaces verified against the release above.

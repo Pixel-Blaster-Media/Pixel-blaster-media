@@ -260,9 +260,7 @@ export async function syncIGuideFromReadyEvent(
     event,
   });
   if (!enriched.ok) {
-    console.warn(
-      `[iguide.sync] Ready-event asset enrichment failed for ${portalId}: ${enriched.error}`,
-    );
+    console.warn("[iguide.sync] Ready-event asset enrichment failed");
   }
 
   return {
@@ -914,7 +912,7 @@ async function upsertDeliverables(
     .from("deliverables")
     .upsert(rows, { onConflict: "organization_id,source,external_id" });
   if (upsertError) {
-    console.error("[iguide.sync] deliverable upsert failed", upsertError);
+    console.error("[iguide.sync] deliverable upsert failed", upsertError.code);
     return {
       upserts: 0,
       error: `iGUIDE media could not be saved: ${upsertError.message}`,
@@ -1031,7 +1029,7 @@ export async function syncIGuideFromWebhook(
         matched_booking_id: booking.id,
         match_source: matched.source,
         processed_at: result.ok ? new Date().toISOString() : null,
-        last_error: result.ok ? null : result.error ?? "Sync failed.",
+        last_error: result.ok ? null : "Sync failed. Check the linked iGUIDE and refresh its media.",
       },
       { organizationId },
     );
@@ -1097,7 +1095,7 @@ async function saveWebhookEvent(
       .eq("id", existing.id)
       .eq("organization_id", organizationId);
     if (error) {
-      console.warn("[iguide.webhook] failed to update event inbox", error);
+      console.warn("[iguide.webhook] failed to update event inbox", error.code);
       return null;
     }
     return existing;
@@ -1109,7 +1107,7 @@ async function saveWebhookEvent(
     .select("id")
     .single<WebhookRecord>();
   if (error) {
-    console.warn("[iguide.webhook] failed to save event inbox", error);
+    console.warn("[iguide.webhook] failed to save event inbox", error.code);
     return null;
   }
   return data;
@@ -1128,7 +1126,7 @@ async function updateWebhookEvent(
     query = query.eq("organization_id", scope.organizationId);
   }
   const { error } = await query;
-  if (error) console.warn("[iguide.webhook] failed to update event status", error);
+  if (error) console.warn("[iguide.webhook] failed to update event status", error.code);
 }
 
 async function findBookingForReadyEvent(
@@ -1229,27 +1227,24 @@ async function findSingleBookingByAddress(
   property: IGuideReadyEvent["property"],
   scope: Required<IGuideOrganizationScope>,
 ): Promise<{ booking: BookingTarget | null; error?: string }> {
-  const target = normalizeAddress(
-    [
-      property?.streetNumber,
-      property?.streetName,
-      property?.unit,
-      property?.city,
-      property?.postalCode,
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
+  // Keep fields separate. "44 Road 3" and unit 3 at "44 Road" are different
+  // listings. Postal spacing is immaterial, unit punctuation and zeroes aren't.
   const postal = normalizePostalCode(property?.postalCode);
-  if (!target || !postal || !property?.streetNumber || !property.streetName || !property.city)
+  if (!/^[A-Z0-9][A-Z0-9-]{2,11}$/.test(postal) || !property?.streetNumber || !property.streetName || !property.city)
     return { booking: null };
+  const street = normalizeAddress(property.streetNumber + " " + property.streetName);
+  const city = normalizeAddress(property.city);
+  const unit = (value?: string | null) => String(value ?? "").trim().toLowerCase();
+  if (!street || !city) return { booking: null };
 
-  const { data, error } = await getServiceSupabase()
+  const { data, error, count } = await getServiceSupabase()
     .from("bookings")
     .select(
-      "id, organization_id, property_id, iguide_id, iguide_portal_id, scheduled_at, status, unit_number, properties(street_address, city, postal_code)",
+      "id, organization_id, property_id, iguide_id, iguide_portal_id, scheduled_at, status, unit_number, properties!inner(street_address, city, postal_code)",
+      { count: "exact" },
     )
     .eq("organization_id", scope.organizationId)
+    .ilike("properties.postal_code", "%" + postal.split("").join("%") + "%")
     .in("status", ["requested", "confirmed", "shot", "editing", "delivered"])
     .returns<PropertyMatchBooking[]>();
 
@@ -1262,25 +1257,21 @@ async function findSingleBookingByAddress(
     };
   }
 
-  const matches = data.filter((booking) => {
-    const dbPostal = normalizePostalCode(booking.properties?.postal_code);
-    if (dbPostal !== postal) return false;
-    const dbAddress = normalizeAddress(
-      [
-        booking.properties?.street_address,
-        booking.unit_number,
-        booking.properties?.city,
-        booking.properties?.postal_code,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    );
-    return dbAddress === target;
-  });
+  // A truncated PostgREST response cannot establish uniqueness on repeat shoots.
+  if (count !== data.length) return { booking: null };
+  const matches = data.filter((booking) =>
+    normalizePostalCode(booking.properties?.postal_code) === postal &&
+    normalizeAddress(booking.properties?.street_address) === street &&
+    normalizeAddress(booking.properties?.city) === city &&
+    unit(booking.unit_number) === unit(property.unit),
+  );
 
   if (matches.length !== 1) return { booking: null };
   const match = matches[0];
-  if (match.iguide_portal_id || match.iguide_id) return { booking: null };
+  // Older deliveries and unconfirmed requests can make a match ambiguous,
+  // but must never acquire new media based on an address alone.
+  if (!["confirmed", "shot", "editing"].includes(match.status) || match.iguide_portal_id || match.iguide_id)
+    return { booking: null };
   return {
     booking: {
       id: match.id,
@@ -1315,7 +1306,7 @@ async function upsertIGuideJobFromReadyEvent(
   const { error } = await supabase
     .from("iguide_jobs")
     .upsert(row, { onConflict: "organization_id,iguide_id" });
-  if (error) console.warn("[iguide.sync] failed to upsert job", error);
+  if (error) console.warn("[iguide.sync] failed to upsert job", error.code);
 }
 
 export async function recordIGuideCreateJob(input: {
@@ -1382,11 +1373,12 @@ function asJsonObject(value: unknown): Json {
 }
 
 function normalizePostalCode(value: string | null | undefined): string {
-  return (value ?? "").replace(/\s+/g, "").toUpperCase();
+  return typeof value === "string" ? value.replace(/\s+/g, "").toUpperCase() : "";
 }
 
 function normalizeAddress(value: string | null | undefined): string {
-  return (value ?? "")
+  return (typeof value === "string" ? value : "")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/\b(street|st)\b/g, "st")
     .replace(/\b(avenue|ave)\b/g, "ave")
@@ -1394,7 +1386,7 @@ function normalizeAddress(value: string | null | undefined): string {
     .replace(/\b(drive|dr)\b/g, "dr")
     .replace(/\b(court|ct)\b/g, "ct")
     .replace(/\b(lane|ln)\b/g, "ln")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}\-/]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { readListingEdits } from "@/lib/booking/listing-edits";
 import { readDeliveryRows } from "@/lib/booking/delivery-reader";
 import { readyMedia, realtorMedia, type DeliveryBooking } from "@/lib/booking/realtor-media";
 import { listingMedia } from "@/lib/booking/listing-media";
@@ -178,6 +179,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     guideJob.error
   )
     throw Error("Incomplete delivery data");
+  const edits = await readListingEdits(b);
   const ready = readyMedia(rows.data ?? [], b);
   const media = listingMedia(ready, b);
   const assets = realtorMedia(
@@ -185,6 +187,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     { ...b, realtor_media_access: "download" },
     photos?.downloads ?? [],
     website.data?.slug ?? null,
+    edits,
   );
   const igIds = assets.previewOnly ? [] : assets.photos.map((p) => p.id);
   const [pixel, iguide] = await Promise.all([
@@ -203,6 +206,39 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     assets.photoLinks.length > 0 ||
     (!igIds.length && !iguide.revision && assets.downloads.some((d) => d.source === "iguide" && d.slot));
   const photoApproval = visible > 0 || external;
+  // Same two independent orders and cover priority as the portal. Project only
+  // visible items. Never give the UI raw provider rows or storage locations.
+  const originals = new Map(photos?.items.map((item) => [item.id, item.url]));
+  const guide = new Map(assets.photos.map((item, index) => [item.id, index]));
+  const galleries = [
+    {
+      label: "Finished JPEGs",
+      items: (pixel?.visible ?? []).map((key) => {
+        const [sourceId, mode] = key.split(":");
+        const url = mode
+          ? "/api/portal/photo-studio/" + b.property_id + "/copies?" +
+            new URLSearchParams({ bookingId: id, sourceId, mode })
+          : originals.get(sourceId);
+        if (!url) throw Error("Missing final");
+        return { url, edit: mode === "stage" ? "Staged" : mode ? "Edited" : "" };
+      }),
+    },
+    {
+      label: assets.edited ? "Listing photos" : "iGUIDE",
+      items: iguide.visible.map((key) => {
+        const index = guide.get(key);
+        if (index === undefined) throw Error("Missing iGUIDE photo");
+        const src = assets.photos[index].url;
+        // Lightroom replacements and copies already use an authenticated,
+        // version-specific preview. Keep that identity across order changes.
+        if (src.startsWith("/api/listing-proof/" + id + "?edit=")) {
+          return { url: src, edit: "Lightroom" };
+        }
+        const url = new URL(src).search ? "/api/listing-proof/" + id + "?photo=" + index : src;
+        return { url, edit: "" };
+      }),
+    },
+  ].filter((group) => group.items.length);
   const contents = {
     photos: visible,
     staged,
@@ -306,6 +342,9 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
           photos,
           pixel,
           iguide,
+          // Keep outstanding approvals stable for untouched listings. Even an
+          // in-place replacement changes the contents the operator reviewed.
+          ...(edits.length ? [edits] : []),
           checks,
           recipient,
           copies,
@@ -336,6 +375,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     settings,
     job: current,
     review: {
+      galleries,
       checks,
       blocker,
       headline,

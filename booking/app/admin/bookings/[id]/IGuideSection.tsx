@@ -114,7 +114,9 @@ export default function IGuideSection({
     setError(null);
     setOkMessage(null);
     startSaving(async () => {
-      const res = await saveIGuideId(bookingId, inputValue);
+      const res = await saveIGuideId(bookingId, inputValue, {
+        previousPortal: portalId, previousAlias: savedId,
+      });
       if (!res.ok) {
         setError(res.error ?? "Save failed.");
         return;
@@ -130,7 +132,7 @@ export default function IGuideSection({
       if (res.portalId !== undefined && res.portalId !== null) {
         setPortalId(res.portalId);
       }
-      if (res.iguideId !== undefined && res.iguideId !== null) {
+      if (res.iguideId !== undefined) {
         setSavedId(res.iguideId);
       }
       setInputValue("");
@@ -250,25 +252,16 @@ export default function IGuideSection({
     setError(null);
     setOkMessage(null);
     startSaving(async () => {
-      const saved = await saveIGuideId(bookingId, tour.id);
+      const saved = await saveIGuideId(bookingId, tour.id, {
+        alias: tour.alias, previousPortal: portalId, previousAlias: savedId,
+      });
       if (!saved.ok) {
         setError(saved.error ?? "Could not link that iGUIDE.");
         return;
       }
 
       setPortalId(saved.portalId ?? tour.id);
-      if (tour.alias) {
-        const aliasSaved = await saveIGuideId(bookingId, tour.alias);
-        if (!aliasSaved.ok) {
-          setError(
-            `The Portal ID was linked, but its public alias could not be saved: ${
-              aliasSaved.error ?? "save failed"
-            }`,
-          );
-          return;
-        }
-        if (aliasSaved.iguideId) setSavedId(aliasSaved.iguideId);
-      }
+      setSavedId(saved.iguideId ?? null);
       setTourPickerOpen(false);
       setTourSearch("");
 
@@ -329,7 +322,7 @@ export default function IGuideSection({
     const query = tourSearch.trim().toLowerCase();
     if (!query) return portalTours ?? [];
     return (portalTours ?? []).filter((tour) =>
-      [tour.address, tour.alias, tour.id, tour.status]
+      [tour.address, tour.alias, tour.id, tour.status, tour.updatedAt]
         .filter(Boolean)
         .some((value) => value!.toLowerCase().includes(query)),
     );
@@ -550,6 +543,10 @@ export default function IGuideSection({
 
         {tourPickerOpen ? (
           <div className="rounded-2xl border border-realtor-primary/15 bg-white/80 p-3 shadow-sm">
+            <p className="mb-2 text-sm">
+              {scanAddress && <strong className="block">{scanAddress}</strong>}
+              Check the unit, date and Portal ID before choosing a tour. For repeat shoots, check the job in iGUIDE.
+            </p>
             <label className="block">
               <span className="text-xs font-semibold text-realtor-muted">Search your iGUIDEs</span>
               <input
@@ -573,11 +570,13 @@ export default function IGuideSection({
                       className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border border-realtor-primary/10 bg-realtor-surface px-3 py-2 text-left transition hover:border-realtor-primary/30 hover:bg-realtor-primary/5 disabled:opacity-60"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold text-realtor-text">
+                        <span className="block break-words text-sm font-semibold text-realtor-text">
                           {tour.address || tour.alias || tour.id}
                         </span>
-                        <span className="mt-0.5 block truncate text-xs text-realtor-muted">
-                          {[tour.alias, tour.status, tour.id].filter(Boolean).join(" · ")}
+                        <span className="mt-0.5 block break-words text-xs text-realtor-muted">
+                          {[tour.id, tour.status].filter(Boolean).join(" · ")}
+                          {tour.updatedAt && <span className="block">Updated {tour.updatedAt.slice(0, 10)}</span>}
+                          {tour.alias && <span className="block break-all">{tour.alias}</span>}
                         </span>
                       </span>
                       <span className="shrink-0 rounded-full border border-realtor-primary/15 px-2.5 py-1 text-[10px] font-semibold text-realtor-primary">

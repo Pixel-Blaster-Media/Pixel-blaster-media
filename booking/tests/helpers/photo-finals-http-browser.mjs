@@ -25,7 +25,7 @@ async function openUploads(page){
 // Neither proves this upload completed: require the actual workspace to be idle.
 async function waitForAcceptedUploads(page){
  const idle=page.locator('section[aria-label="Finished photo finals"][aria-busy="false"]');
- await idle.getByText('Photos remain private until approval and all packages are verified.',{exact:true}).waitFor();
+ await idle.getByText('Upload checked.',{exact:false}).waitFor();
  await idle.locator('input[aria-label="Select photo 2"]:enabled').waitFor();
  assert.equal(await idle.getByRole('checkbox').count(),2);
 }
@@ -155,6 +155,7 @@ export async function browserProof({db,storage,sql,env,scope,actorId}){
    const files=buffers.map((buffer,n)=>({name:`synthetic-${width}-${n}.jpg`,mimeType:'image/jpeg',buffer}));
    failOnce=width===320?'intent':width===390?'complete':width===768?'put':'';
    if(width===768)heldSha=createHash('sha256').update(buffers[1]).digest('hex');
+   if(await page.getByText('A new batch or review replaces',{exact:false}).count())page.once('dialog',d=>{assert.match(d.message(),/take the current gallery offline/);return d.accept();});
    await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);
    if(width===320||width===390){await page.getByText('Photo finals could not be confirmed.',{exact:false}).waitFor();await page.reload();await openUploads(page);await page.getByLabel('Upload finished JPEGs',{exact:true}).setInputFiles(files);}
    if(width===768){

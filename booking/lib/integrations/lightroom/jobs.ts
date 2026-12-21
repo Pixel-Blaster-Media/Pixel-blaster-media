@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { listingEditPreview } from "@/lib/booking/iguide-photo-keys";
 import { activeAdmin } from "@/lib/listing-workflow/review";
 import { getCredentialStrict } from "@/lib/integrations/credentials";
 import { fotelloMode } from "@/lib/integrations/fotello/access";
@@ -9,7 +10,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { createProductionFinalsRuntime } from "@/lib/media/finals/production";
 import { account, accountScope, client } from "./account";
-import { galleryFor, galleryPhoto, privateStore } from "./studio";
+import { checkGalleryCapacity, galleryFor, galleryPhoto, privateStore, sourceGallery } from "./studio";
 import { check, digest, reasons, SyncError, type Issue } from "./client";
 import { authorizedVersions, originalFromBooking, originalFromFotello, returnForReview } from "./media";
 import { allowed, config, type Config } from "./oauth";
@@ -132,6 +133,19 @@ export async function status(c: Config, bookingId: string) {
     connected: true,
     job: {
       ...view,
+      ...(c.studio && {
+        matched: state.studio === "iguide",
+        listing: (state.listingPicks ?? []).map(p => {
+          const item = state.items.find(i => i.id === p.asset);
+          check(item, "changed");
+          return {
+            version: p.version,
+            replace: p.replace,
+            current: item.result?.version,
+            preview: listingEditPreview(bookingId, p.replace ? item.source : item.id, p.version),
+          };
+        }),
+      }),
       paused: job.paused,
       revision: job.revision,
       checked: job.checked_at,
@@ -159,7 +173,7 @@ export async function reviewPick(c: Config, bookingId: string, version: string) 
     check(state.studio && summary(state).versions.includes(version), "changed");
     if (state.studio === "iguide") {
       const visible = new Set((await galleryFor(ctx.identity)).map((p) => p.id));
-      check(state.items.every((item) => visible.has(item.source)), "changed");
+      check(state.items.some(i => i.result?.version === version && visible.has(i.source)), "changed");
     }
   };
   await canRead();
@@ -168,6 +182,43 @@ export async function reviewPick(c: Config, bookingId: string, version: string) 
   check(fresh.identity.ownerId === ctx.identity.ownerId && fresh.scopeRow.property_id === ctx.scopeRow.property_id, "changed");
   await canRead();
   return bytes;
+}
+
+// A flag in Adobe is never publication consent. Only the operator can choose a
+// specific complete return. Commit with the same revision/lease as the worker.
+export async function changeListing(c: Config, bookingId: string, body: Record<string, unknown>) {
+  const { version, revision, action } = body;
+  check(c.studio && localId(version) && localId(revision) &&
+    (action === "replace" || action === "add" || action === "undo"), "changed");
+  const [ctx, row, acct] = await Promise.all([context(c, bookingId), jobFor(c, bookingId), account(c)]);
+  check(row && acct && row.revision === revision && row.account_id === acct.account_id &&
+    row.catalog_id === acct.catalog_id && row.property_id === ctx.scopeRow.property_id &&
+    row.owner_id === ctx.identity.ownerId, "changed");
+  const state = row.state as unknown as Plan;
+  check(state.studio, "changed");
+  const listing = state.listingPicks ?? [];
+  if (action === "undo") {
+    // Undo must still work after a Pick is cleared, hidden or rendered again.
+    check(listing.some(p => p.version === version), "changed");
+    state.listingPicks = listing.filter(p => p.version !== version);
+  } else {
+    const item = state.items.find(i => i.result?.version === version);
+    check(item && !row.issue && (action !== "replace" || state.studio === "iguide"), "changed");
+    await reviewPick(c, bookingId, version);
+    const prior = listing.findIndex(p => p.asset === item.id);
+    const next = { asset: item.id, version, replace: action === "replace" };
+    if (prior === -1) listing.push(next);
+    else {
+      check(listing[prior].replace === next.replace, "changed");
+      listing[prior] = next;
+    }
+    state.listingPicks = listing;
+    if (!next.replace) await checkGalleryCapacity(ctx.identity, listing.filter(p => !p.replace).length);
+  }
+  const update = await table().update({ state: state as unknown as Json, revision: randomUUID() })
+    .match({ ...match(c, bookingId), property_id: row.property_id, owner_id: row.owner_id, revision })
+    .lte("lease_until", iso()).select("revision").maybeSingle();
+  check(!update.error && update.data, "changed");
 }
 
 // No retrospective scan. Consume only the post-commit receipt of the current batch.
@@ -272,10 +323,15 @@ async function run(c: Config, row: Job, deadline: number) {
     const ctx = await context(c, row.booking_id);
     check(ctx.scopeRow.property_id === row.property_id && ctx.identity.ownerId === row.owner_id, "changed");
     check(!!job.studio === !!c.studio, "changed");
+    const gallery = job.studio === "iguide" ? await sourceGallery(ctx.identity) : null;
+    const active = new Set(gallery?.visible.map(p => p.id));
+    // An already linked, now hidden original is skipped, not re-imported. An
+    // unlinked hidden photo or a missing source still stops the transfer.
+    if (gallery) check(job.items.every(i => i.phase === "linked" || active.has(i.source)), "changed");
     const source: Source | null = job.listing
       ? await ctx.fotello()
-      : job.studio === "iguide"
-        ? { kind: "iguide", versions: (await galleryFor(ctx.identity)).map((p) => p.id) }
+      : gallery
+        ? { kind: "iguide", versions: gallery.ids }
         : { kind: "booking", versions: job.studio === "uploads" ? job.items.map((i) => i.source) : ctx.versions };
     check(source, "changed");
     verifySource(job, source);
@@ -303,6 +359,7 @@ async function run(c: Config, row: Job, deadline: number) {
     };
     await sync(job, {
       adobe: linked.adobe,
+      ...(gallery && { includePick: (item: typeof job.items[number]) => active.has(item.source) }),
       canRun: () => Date.now() < deadline,
       async checkpoint() {
         const updated = await table()

@@ -4,6 +4,7 @@ import * as crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { loadSource } from "./source-module.mjs";
 import { simulator, keys } from "./lightroom-simulator.mjs";
+import * as galleryKeys from "../../lib/booking/iguide-photo-keys.ts";
 import * as api from "../../lib/integrations/lightroom/client.ts";
 import * as media from "../../lib/integrations/lightroom/media.ts";
 import * as samples from "../../lib/integrations/lightroom/sample.ts";
@@ -78,8 +79,11 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
       },
     },
     "./sync": sync,
+    "@/lib/booking/iguide-photo-keys": galleryKeys,
     "./studio": {
+      checkGalleryCapacity: async (_ctx, count) => assert.equal(count, 1),
       galleryFor: async () => visible ? [{ id: photoId }] : [],
+      sourceGallery: async () => ({ ids: [photoId], visible: visible ? [{ id: photoId }] : [] }),
       galleryPhoto: async (_ctx, id) => { assert.equal(id, photoId); return original; },
       privateStore: async ({ scope }) => ({
         async accept(data) {
@@ -271,14 +275,37 @@ export async function roundTrip({ sql, wire, runtime, identity, initial, origina
   assert.ok(version);
   assert.deepEqual(await jobs.reviewPick(c, studioId, version), edited);
   await assert.rejects(jobs.reviewPick(c, other, version));
+  const listingChange = async (action, v = version) => ({
+    action, version: v, revision: (await jobs.status(c, studioId)).job.revision,
+  });
+  const replace = await listingChange("replace");
+  assert.equal((await jobs.status(c, studioId)).job.listing.length, 0);
+  await assert.rejects(jobs.changeListing(c, studioId, await listingChange("replace", crypto.randomUUID())));
+  await assert.rejects(jobs.changeListing(c, other, replace));
+  await jobs.changeListing(c, studioId, replace);
+  await assert.rejects(jobs.changeListing(c, studioId, replace), "reject a stale tab");
+  assert.equal((await jobs.status(c, studioId)).job.listing[0].replace, true);
+  await jobs.changeListing(c, studioId, await listingChange("undo"));
+  assert.equal((await jobs.status(c, studioId)).job.listing.length, 0);
+  await jobs.changeListing(c, studioId, await listingChange("add"));
+  assert.equal((await jobs.status(c, studioId)).job.listing[0].replace, false);
   visible = false;
   await assert.rejects(jobs.reviewPick(c, studioId, version));
+  await jobs.tick(studioId);
+  const hiddenView = (await jobs.status(c, studioId)).job;
+  assert.equal(hiddenView.paused, false);
+  assert.equal(hiddenView.versions.length, 0);
+  assert.equal(hiddenView.listing[0].version, version);
   visible = true;
   await jobs.tick(studioId);
   assert.equal(studioFiles.size, 1, "rechecking the same edit must not duplicate it");
   remote.picks.delete(asset);
   await jobs.tick(studioId);
   await assert.rejects(jobs.reviewPick(c, studioId, version));
+  assert.equal((await jobs.status(c, studioId)).job.listing[0].version, version, "unflag keeps explicit choice");
+  await jobs.changeListing(c, studioId, await listingChange("undo"));
+  assert.equal((await jobs.status(c, studioId)).job.listing.length, 0);
+  await assert.rejects(jobs.changeListing(c, studioId, await listingChange("replace")));
   sql("update bookings set status='cancelled' where id='" + studioId + "'");
   await assert.rejects(jobs.status(c, studioId));
   c.studio = false;

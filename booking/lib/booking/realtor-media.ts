@@ -1,4 +1,5 @@
-import { keyedPhotos } from "./iguide-photo-keys";
+import type { ListingEdit } from "./listing-edits";
+import { listingPhotos } from "./iguide-photo-keys";
 import { buildDeliveryLinks, type DeliveryLinkInput } from "./delivery-links";
 import { currentListingRow, listingMedia, type MediaLink } from "./listing-media";
 import { selectDeliverySources, type DeliverySourceCandidate } from "./delivery-source-policy";
@@ -42,6 +43,7 @@ export function realtorMedia(
   booking: DeliveryBooking,
   pixel: DeliverySourceCandidate[],
   website: string | null,
+  edits: ListingEdit[] = [],
 ) {
   const ready = readyMedia(rows, booking);
   const media = listingMedia(ready, booking);
@@ -51,7 +53,8 @@ export function realtorMedia(
   const videos = media.videos
     .filter((v) => download || streaming(v))
     .map((v) => ({ ...v, streaming: streaming(v) }));
-  const photos = keyedPhotos(media.photos).map((photo, index) =>
+  const { photos: gallery, previewOnly } = listingPhotos(booking.id, media, edits);
+  const photos = gallery.map((photo, index) =>
     download
       ? photo
       : {
@@ -80,11 +83,12 @@ export function realtorMedia(
         pixelPackageSetComplete: pixel.length === 2,
       })
     : [];
-  if (download && photos.length && !media.previewOnly) {
+  const edited = gallery.some(p => p.url.startsWith("/api/listing-proof/"));
+  if (download && photos.length && !previewOnly) {
     const base = "/api/bookings/" + booking.id + "/iguide-photos?size=";
     downloads.push(
-      { source: "iguide", category: "photos", label: "iGUIDE gallery ZIP", url: base + "gallery" },
-      { source: "iguide", category: "photos", label: "iGUIDE MLS export (provisional)", url: base + "mls" },
+      { source: "iguide", category: "photos", label: edited ? "Listing photos ZIP" : "iGUIDE gallery ZIP", url: base + "gallery" },
+      { source: "iguide", category: "photos", label: edited ? "Listing MLS export (provisional)" : "iGUIDE MLS export (provisional)", url: base + "mls" },
     );
   } else if (download && !downloads.length) {
     for (const zip of buildDeliveryLinks(ready, "").filter((item) => item.source === "iguide" && item.slot)) {
@@ -94,8 +98,9 @@ export function realtorMedia(
   return {
     download,
     photos,
-    previewOnly: media.previewOnly,
-    cover: download ? media.cover : photos[0]?.url,
+    ...(edited && { edited: true }),
+    previewOnly,
+    cover: download && !edited ? media.cover : photos[0]?.url,
     photoLinks: download ? media.photoLinks : [],
     downloads,
     pdfs,
