@@ -45,6 +45,7 @@ function harness() {
       storage, from: () => resultQuery({ data: { iguide_id: "test", realtor_media_access: fixture.access } }),
     }) },
     "@/lib/booking/delivery-reader": { readDeliveryRows: async () => ({ data: [] }) },
+    "@/lib/booking/listing-edits": { readAddedPhotos: async () => [], readLightroomPicks: async () => [] },
     "@/lib/booking/download-layout": { readDownloadLayout: async () => ({ hidden: fixture.hidden, order: ["b", "c", "a"] }) },
     "@/lib/booking/realtor-media": { readyMedia: r => r },
     "@/lib/booking/iguide-photo-keys": { keyedPhotos: r => r },
@@ -142,6 +143,7 @@ test("only pinned studio versions in the exact booking scope reach listing previ
   let duringRead = () => {};
   const lib = loadSource("lib/booking/listing-edits.ts", {
     "@/lib/supabase/server": { getServiceSupabase: () => ({ from: name => {
+      if (name === "booking_listing_photos") return resultQuery({ data: null }, calls);
       assert.equal(name, "booking_lightroom_jobs");
       return resultQuery({ data: { actor_id: actor, state } }, calls);
     } }) },

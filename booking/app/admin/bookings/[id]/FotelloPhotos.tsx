@@ -105,12 +105,14 @@ export function PhotoGrid({
   byFile,
   toggle,
   adjust,
+  finished = false,
 }: {
   rows: ReturnType<typeof reviewGroups<LocalPhoto>>["rows"];
   skipped: ReadonlySet<LocalPhoto>;
   byFile: boolean;
   toggle: (photos: LocalPhoto[], include: boolean) => void;
   adjust: (index: number) => void;
+  finished?: boolean;
 }) {
   const [view, setView] = useState<number>();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -142,14 +144,14 @@ export function PhotoGrid({
   }
   return (
     <>
-      <ol className={grid} aria-label={byFile ? "Original files" : "Photo groups"}>
+      <ol className={grid} aria-label={finished ? "Finished photos" : byFile ? "Original files" : "Photo groups"}>
         {frames.map((frame) => {
           if (!byFile && !frame.cover) return null;
           const { photo, members, selected, group, index, i } = frame;
           const included = byFile ? !skipped.has(photo) : selected.length > 0;
           const count = members.length;
           const caption =
-            count === 1
+            finished ? (included ? "Selected" : "") : count === 1
               ? "Single"
               : byFile
                 ? "Set " + (group + 1) + " · " + (i + 1) + "/" + count
@@ -234,7 +236,7 @@ export function PhotoGrid({
             {current && (
               <p className="text-xs font-normal text-realtor-muted">
                 {current.index + 1} of {frames.length} ·{" "}
-                {current.members.length === 1
+                {finished ? "Finished photo" : current.members.length === 1
                   ? "Single"
                   : "HDR set " +
                     (current.group + 1) +

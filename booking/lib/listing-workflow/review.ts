@@ -229,10 +229,11 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
         const index = guide.get(key);
         if (index === undefined) throw Error("Missing iGUIDE photo");
         const src = assets.photos[index].url;
-        // Lightroom replacements and copies already use an authenticated,
+        // Replacements and additions already use an authenticated,
         // version-specific preview. Keep that identity across order changes.
         if (src.startsWith("/api/listing-proof/" + id + "?edit=")) {
-          return { url: src, edit: "Lightroom" };
+          const source = edits.find(photo => photo.id === key)?.source;
+          return { url: src, edit: source === "fotello" ? "Fotello" : source === "device" ? "Studio" : "Lightroom" };
         }
         const url = new URL(src).search ? "/api/listing-proof/" + id + "?photo=" + index : src;
         return { url, edit: "" };

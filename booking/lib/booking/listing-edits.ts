@@ -12,11 +12,63 @@ export type ListingEdit = {
   asset: string;
   version: string;
   actor: string;
+  source?: "fotello" | "device";
 };
+
+export type Addition = {
+  asset: string;
+  version: string;
+  source: "fotello" | "device";
+  receipt: string | null;
+};
+
+export function photoOperator(admin: { organizationId: string; userId: string }) {
+  // The photographer can reuse the studio's designated operator ID. No
+  // Adobe credentials, connection, sync setting or job required.
+  const operator = process.env.STUDIO_PHOTO_OPERATOR_ID ?? process.env.LIGHTROOM_OPERATOR_ID;
+  return admin.organizationId === DEFAULT_ORGANIZATION_ID && localId(operator) && admin.userId === operator;
+}
+
+export function canAddPhotos(admin: { organizationId: string; userId: string }, status: string) {
+  return photoOperator(admin) && ["confirmed", "shot", "editing"].includes(status);
+}
+
+export function additions(value: unknown): Addition[] {
+  if (!Array.isArray(value) || value.length > 1000 || new Set(value.map(p => p?.asset)).size !== value.length)
+    throw Error("Invalid listing photos");
+  return value.map(({ asset, version, source, receipt }) => {
+    if (typeof asset !== "string" || !/^[a-f0-9]{32}$/.test(asset) || !localId(version) ||
+      !(source === "device" && receipt === null ||
+        source === "fotello" && typeof receipt === "string" && /^[a-f0-9]{64}$/.test(receipt)))
+      throw Error("Invalid listing photo");
+    return { asset, version, source, receipt };
+  });
+}
+
+// Gallery readers only load the published references. The private queue
+// stays out of listings, delivery reviews, proofs and archives.
+export async function readAddedPhotos(b: Booking): Promise<ListingEdit[]> {
+  if (b.organization_id !== DEFAULT_ORGANIZATION_ID || b.status === "cancelled") return [];
+  const { data, error } = await getServiceSupabase().from("booking_listing_photos")
+    .select("actor_id,published")
+    .match({ organization_id: b.organization_id, booking_id: b.id, property_id: b.property_id, owner_id: b.owner_id })
+    .maybeSingle();
+  if (error) throw Error("Cannot verify listing photos");
+  if (!data) return [];
+  if (!localId(data.actor_id)) throw Error("Invalid listing photo owner");
+  return additions(data.published).map(({ asset, version, source }) => ({
+    id: asset, original: null, asset, version, actor: data.actor_id, source,
+  }));
+}
 
 // Only after the booking has been authorized. A published choice survives
 // Adobe reconnects, unflagging and subsequent edits. Never send this row to the browser.
 export async function readListingEdits(b: Booking): Promise<ListingEdit[]> {
+  const [picks, photos] = await Promise.all([readLightroomPicks(b), readAddedPhotos(b)]);
+  return [...picks, ...photos];
+}
+
+export async function readLightroomPicks(b: Booking): Promise<ListingEdit[]> {
   if (b.organization_id !== DEFAULT_ORGANIZATION_ID || b.status === "cancelled") return [];
   const { data, error } = await getServiceSupabase().from("booking_lightroom_jobs")
     .select("actor_id,state")

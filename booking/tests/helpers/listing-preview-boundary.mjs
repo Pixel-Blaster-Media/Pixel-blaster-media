@@ -1,6 +1,7 @@
 import { beforeQuickBooks } from "./quickbooks-boundary.mjs";
 import { beforeBetaOnboarding } from "./beta-onboarding-boundary.mjs";
-import { beforeShootReview, photoGridPath } from "./shoot-review-boundary.mjs";
+import { beforeShootReview } from "./shoot-review-boundary.mjs";
+import { newPhotoTools } from "./fotello-photos-boundary.mjs";
 import { beforeLightroomCloud } from "./lightroom-cloud-boundary.mjs";
 import { beforeStudioSettings } from "./studio-settings-boundary.mjs";
 import { beforeStudioLists } from "./studio-lists.mjs";
@@ -28,10 +29,10 @@ const scanChanges = {
   "app/admin/bookings/[id]/IGuideSetup.tsx": "07b9f17df0134ca91c514fc6c3a9d57ec6c32d9cab57d8d7190955ae196fe5f9",
   "app/admin/bookings/[id]/IGuideSection.tsx": "58d6566570c2bf1b43ba64148eacafbbf3ff485dfcd372f9e88b3a5160f71595"
 };
-export const previewComponents = [...new Set([...Object.keys(hashes), ...Object.keys(studioChanges), ...Object.keys(scanChanges), ...Object.keys(fotelloChanges), photoGridPath])];
+export const previewComponents = [...new Set([...Object.keys(hashes), ...Object.keys(studioChanges), ...Object.keys(scanChanges), ...Object.keys(fotelloChanges), ...newPhotoTools])];
 
 export const newPreviews = [
-  photoGridPath,
+  ...newPhotoTools,
   "app/admin/bookings/[id]/FotelloEditor.tsx",
   "app/admin/bookings/[id]/FotelloSetup.tsx",
   "components/media/TourPreview.tsx",

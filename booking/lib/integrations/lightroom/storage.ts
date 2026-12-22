@@ -33,19 +33,20 @@ export async function privateStore({ scope, actorId, ownerId }: Identity) {
     "storage",
   );
   const store = storage.from(bucketName);
-  const path = (folder: "sources" | "picks", id: string) => {
+  type Folder = "sources" | "picks" | "incoming";
+  const path = (folder: Folder, id: string) => {
     check(localId(id), "changed");
     return prefix + folder + "/" + id + ".jpg";
   };
-  async function read(folder: "sources" | "picks", id: string) {
+  async function read(folder: Folder, id: string) {
     const result = await store.download(path(folder, id));
     check(!result.error && result.data && result.data.size > 0 && result.data.size <= MAX_JPEG, "storage");
     return Buffer.from(await result.data.arrayBuffer());
   }
   return {
-    async upload() {
+    async upload(folder: "sources" | "incoming" = "sources") {
       const id = randomUUID();
-      const key = path("sources", id);
+      const key = path(folder, id);
       const signed = await store.createSignedUploadUrl(key, { upsert: false });
       check(!signed.error && signed.data?.path === key, "storage");
       const url = new URL(signed.data.signedUrl);
@@ -56,7 +57,15 @@ export async function privateStore({ scope, actorId, ownerId }: Identity) {
     async original(id: string) {
       return validate(await read("sources", id));
     },
-    async accept(bytes: Buffer, item: Item) {
+    // A temporary object is untrusted until accept() fully decodes it.
+    // Never consume a Lightroom original or a URL supplied by a browser.
+    async incoming(id: string) {
+      return read("incoming", id);
+    },
+    async clearIncoming(id: string) {
+      await store.remove([path("incoming", id)]);
+    },
+    async accept(bytes: Buffer, item: Pick<Item, "id">) {
       await validate(bytes);
       // A failed checkpoint must be able to recover the same immutable edit.
       const id = storedVersion(item.id, bytes);

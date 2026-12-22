@@ -29,7 +29,20 @@ export async function validate(data: Buffer) {
 export async function originalFromFotello(
   provider: Pick<FotelloV1, "poll" | "download">,
   listing: string,
-  item: Item,
+  item: Pick<Item, "edit" | "source">,
+  send = fetch,
+) {
+  const bytes = await downloadFotelloVariant(provider, listing, item, "original", send);
+  return bytes && validate(bytes);
+}
+
+// A picker decodes a bounded MLS-size rendition. Full-size originals are
+// fetched only for checked items and validated by the immutable store.
+export async function downloadFotelloVariant(
+  provider: Pick<FotelloV1, "poll" | "download">,
+  listing: string,
+  item: Pick<Item, "edit" | "source">,
+  size: "original" | "mls",
   send = fetch,
 ) {
   check(item.edit, "fotello");
@@ -39,7 +52,7 @@ export async function originalFromFotello(
     "fotello",
   );
   if (status.status !== "completed") return null;
-  const { url, counts } = await provider.download(listing, item.source);
+  const { url, counts } = await provider.download(listing, item.source, size);
   check(counts.total === 1 && counts.processed === 1, "fotello");
   const location = new URL(url);
   check(
@@ -49,9 +62,7 @@ export async function originalFromFotello(
       /^\/fotello-(?:data|temp-downloads)\//.test(location.pathname),
     "fotello",
   );
-  return validate(
-    await jpeg(await send(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) })),
-  );
+  return jpeg(await send(url, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(15000) }));
 }
 
 export async function authorizedVersions(runtime: FinalsRuntime, identity: FinalsIdentity) {

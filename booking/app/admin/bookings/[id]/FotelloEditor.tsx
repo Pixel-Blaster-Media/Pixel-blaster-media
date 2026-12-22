@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
   Aperture,
   ArrowUpRight,
@@ -37,9 +37,19 @@ type Selection = Map<string, LocalPhoto>;
 const secondary = "studio-secondary gap-2 disabled:opacity-50";
 const text = "text-sm leading-relaxed text-realtor-muted";
 
-export default function FotelloEditor({ bookingId }: { bookingId: string }) {
+export default function FotelloEditor({
+  bookingId, onSession, onReceive, refreshRef,
+}: {
+  bookingId: string;
+  onSession?: (session: Snapshot) => void;
+  onReceive?: () => void;
+  refreshRef?: Ref<() => Promise<void>>;
+}) {
   const endpoint = "/api/admin/fotello/" + bookingId;
   const [session, setSession] = useState<Snapshot>();
+  useEffect(() => {
+    if (session) onSession?.(session);
+  }, [session, onSession]);
   const [picks, setPicks] = useState<Review[]>([]);
   const [selection, setSelection] = useState<Selection>();
   const [link, setLink] = useState("");
@@ -118,6 +128,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       }),
     [endpoint, run],
   );
+  useImperativeHandle(refreshRef, () => () => refresh(true), [refresh]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -570,8 +581,9 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
             {processing && !busy && !session?.claim && !canSend(session)
               ? "Fotello is processing. You can close this tab and check back later. "
               : ""}
-            Private edits only. Check the count, download originals, then finish locally.
-            Upload only your final JPEGs to the listing.
+            {onReceive
+              ? "Use From Fotello to choose finished photos for the listing."
+              : "Private edits only. Check the count, download originals, then finish locally. Upload only your final JPEGs to the listing."}
           </p>
           {counts && (
             <p className="text-sm font-semibold">
@@ -582,10 +594,15 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
+            {onReceive && (!batch || !!ready) && (
+              <button type="button" className="studio-primary" disabled={!!busy} onClick={onReceive}>
+                Bring in finished photos
+              </button>
+            )}
             {!!ready && !preview && (
               <button
                 type="button"
-                className="studio-primary"
+                className={onReceive ? secondary : "studio-primary"}
                 disabled={!!busy}
                 onClick={() => manage("photo", finished[0])}
               >

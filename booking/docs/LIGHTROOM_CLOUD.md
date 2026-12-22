@@ -4,6 +4,8 @@ The photographer can edit on an iPad while the booking system moves the JPEGs in
 
 ## Private review for real shoots
 
+For finished photos that need no further editing, open **Photos → From Fotello** or **Upload my photos**. The [direct listing picker](FOTELLO_BOOKING_EDITOR.md#bringing-finished-photos-into-a-booking) is separate from the single Lightroom set. Expand **Lightroom Cloud** only when you want to edit a set or review its returned Picks.
+
 Use `LIGHTROOM_SYNC_ENABLED=studio` to give the configured Pixel Blaster photographer a private Lightroom section on the booking’s **Photos** tab. The same operator can search Settings for Lightroom Cloud. The Adobe account and grant from the iPad test carry over.
 
 1. Open a confirmed, shot or editing booking. Pick **one set per booking**. Select visible download-enabled iGUIDE photos, choose finished JPEGs on this device, or use the whole eligible Fotello batch ordered in the booking system. The source remains fixed once sent. Confirm the booking and your selection first. Keep the tab open during device uploads.

@@ -1,6 +1,7 @@
 import "server-only";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { readDeliveryRows } from "@/lib/booking/delivery-reader";
+import { readAddedPhotos, readLightroomPicks } from "@/lib/booking/listing-edits";
 import { readDownloadLayout } from "@/lib/booking/download-layout";
 import { readyMedia } from "@/lib/booking/realtor-media";
 import { keyedPhotos } from "@/lib/booking/iguide-photo-keys";
@@ -21,12 +22,14 @@ async function currentBooking({ scope, ownerId }: Identity) {
   return b;
 }
 
-export async function checkGalleryCapacity(identity: Identity, additions: number) {
+export async function checkGalleryCapacity(identity: Identity, additions: number, direct = false) {
   const b = await currentBooking(identity);
   const rows = await readDeliveryRows(b);
   check(!rows.error && rows.data);
   const media = listingMedia(readyMedia(rows.data, b), b);
-  check((media.previewOnly ? 0 : media.photos.length) + additions <= 1000, "size");
+  const other = direct ? await readLightroomPicks(b) : await readAddedPhotos(b);
+  const copies = other.filter(photo => photo.id !== photo.original).length;
+  check((media.previewOnly ? 0 : media.photos.length) + additions + copies <= 1000, "size");
 }
 
 // The worker distinguishes hidden, already-linked items from a revoked gallery.
