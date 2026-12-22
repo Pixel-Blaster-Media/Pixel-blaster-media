@@ -1,5 +1,6 @@
 import FotelloEditor from "./FotelloEditor";
 import BookingPhotoTools from "./BookingPhotoTools";
+import IGuidePhotoImport from "./IGuidePhotoImport";
 import BookingLightroom from "@/components/media/BookingLightroom";
 import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
@@ -10,7 +11,7 @@ import type { ListingEdit } from "@/lib/booking/listing-edits";
 import {keyedPhotos, listingPhotos} from "@/lib/booking/iguide-photo-keys";
 import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
 import type { DeliverySourceCandidate } from "@/lib/booking/delivery-source-policy";
-import type { ListingMedia, MediaLink } from "@/lib/booking/listing-media";
+import type { IGuidePhotoOffer, ListingMedia, MediaLink } from "@/lib/booking/listing-media";
 import type { WorkspaceTabId } from "./BookingWorkspaceTabs";
 import ListingGallery, { PlanGallery, ReleaseWatch } from "./ListingGallery";
 
@@ -40,6 +41,7 @@ export default function MediaWorkflow({
   bookingId,
   listing,
   edits = [],
+  photoOffer,
   linked,
   cancelled,
   fotelloEnabled = false,
@@ -61,6 +63,7 @@ export default function MediaWorkflow({
   bookingId: string;
   listing: ListingMedia;
   edits?: ListingEdit[];
+  photoOffer?: IGuidePhotoOffer | null;
   linked: boolean;
   cancelled: boolean;
   fotelloEnabled?: boolean;
@@ -188,9 +191,13 @@ export default function MediaWorkflow({
       <ReleaseWatch waiting={waiting} />
       {directPhotos && !cancelled && (
         <BookingPhotoTools key={bookingId} bookingId={bookingId} fotello={fotelloEnabled}
+          iGuideOffer={linked ? photoOffer : null}
           fotelloInGallery={edits.filter(edit => edit.source === "fotello").length}
           lightroom={lightroomEnabled && <BookingLightroom bookingId={bookingId}
             studioPhotos={photoDownloads && !listing.previewOnly ? keyedPhotos(listing.photos) : []} />} />
+      )}
+      {!directPhotos && !cancelled && linked && photoOffer && (
+        <IGuidePhotoImport key={photoOffer.batch} bookingId={bookingId} offer={photoOffer} />
       )}
       {!cancelled && (!directPhotos || waiting) && (linked || order.some((slug) => ["blue_print","ultimate","social_media_plus","social_media_special","iguide_tour","iguide_measurements"].includes(slug))) && (
         <section className="studio-panel space-y-1 px-4 py-3 text-sm" aria-label="Shoot progress">

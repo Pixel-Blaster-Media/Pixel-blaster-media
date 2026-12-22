@@ -3,7 +3,7 @@ import { finalsExecutionAllowed } from "@/lib/media/finals/production-config";
 import { config as lightroomConfig, allowed as canSync } from "@/lib/integrations/lightroom/oauth";
 import { fotelloMode } from "@/lib/integrations/fotello/access";
 import RealtorAccess from "./RealtorAccess";
-import { currentListingRow, listingMedia } from "@/lib/booking/listing-media";
+import { currentListingRow, listingMedia, pendingIGuidePhotos } from "@/lib/booking/listing-media";
 import VendorInvites from "./VendorInvites";
 import { getVendorInvitePanelData, loadVendorContacts } from "@/lib/booking/vendor-invite-server";
 import Link from "next/link";
@@ -41,6 +41,7 @@ import { listBookingAutoenhanceBatches } from "@/lib/integrations/autoenhance/wo
 import { isPhotoEditingProviderEnabled } from "@/lib/integrations/provider-enablement";
 import {
   getServerSupabase,
+  getServiceSupabase,
 } from "@/lib/supabase/server";
 import type {
   BookingStatus,
@@ -289,9 +290,12 @@ export default async function BookingDetailPage({
       : undefined;
   const meta = BOOKING_STATUSES[booking.status];
   const transitions = nextBookingStatuses(booking.status);
-  const visibleDeliverables = (deliverables ?? []).filter(
+  const currentDeliverables = (deliverables ?? []).filter(
     (deliverable) => deliverable.source !== "fotello" && currentListingRow(deliverable, booking),
   );
+  // Withheld sets must also stay out of manual links and website defaults.
+  const visibleDeliverables = currentDeliverables.filter(d =>
+    d.ready_at || d.source !== "iguide" || d.type !== "photo_gallery");
   const readyDeliverables = visibleDeliverables.filter((d) => d.ready_at);
   const iguidePhotoDownloads = findIGuidePhotoDownloads(readyDeliverables);
   const listing = listingMedia(readyDeliverables, booking);
@@ -299,6 +303,19 @@ export default async function BookingDetailPage({
     ? await readListingEdits({ id: booking.id, property_id: property.id, owner_id: profile.id,
       organization_id: admin.organizationId, status: booking.status }).catch(() => null)
     : [];
+  let photoOffer = activeTabId === "media" && edits && property && profile
+    ? pendingIGuidePhotos(currentDeliverables, booking) : null;
+  if (photoOffer && property && profile && !edits?.some(edit => !edit.original)) {
+    // A separate approved finals gallery also counts. A private queue or
+    // an upload that was undone after sync must never produce a prompt.
+    const { data, error } = await getServiceSupabase().rpc("iguide_existing_photo_count", {
+      p_org: admin.organizationId, p_booking: id, p_property: property.id, p_owner: profile.id,
+    });
+    if (error || data === null) photoOffer = null;
+  }
+  if (currentDeliverables.some(d => d.source === "iguide" && d.type === "photo_gallery" &&
+      !d.ready_at && metadataString(d.metadata, "pbm_photo_batch")))
+    listing.received = true;
   const linked = Boolean(booking.iguide_portal_id || booking.iguide_id);
   const packageType =
     iguideJob?.iguide_id === booking.iguide_portal_id ? iguideJob?.package_type : null;
@@ -480,6 +497,7 @@ export default async function BookingDetailPage({
             })}
             lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
             edits={edits}
+            photoOffer={photoOffer}
             listing={listing}
             photoDownloads={booking.realtor_media_access === "download"}
             linked={linked}

@@ -451,7 +451,9 @@ function buildDeliverableRowsFromMedia({
     property_id: propertyId,
     source: "iguide" as const,
     ready_at: new Date().toISOString(),
-    thumbnail_url: previews[0] ?? photoUrls[0] ?? null,
+    // The gallery may be waiting for studio approval. Its first image
+    // must not also ship as a ready tour thumbnail.
+    thumbnail_url: previews[0] ?? null,
   };
   const rows: DeliverableInsert[] = [];
   if (kind !== "photos")
@@ -580,7 +582,6 @@ function buildDeliverableRowsFromRESO(
 ): DeliverableInsert[] {
   const now = new Date().toISOString();
   const photoUrls = photoUrlsFromRESO(reso, alias);
-  const thumbnailUrl = photoUrls[0] ?? null;
   const plans = (reso.Media ?? [])
     .filter((item) => findMediaByCategory([item], "floor plan"))
     .map((item) => safeIGuideUrl(item.MediaURL))
@@ -598,7 +599,7 @@ function buildDeliverableRowsFromRESO(
       external_id: `${booking.id}:iguide-tour`,
       url: iguideViewerUrl(alias),
       embed_html: iguideEmbedHtml(alias),
-      thumbnail_url: thumbnailUrl,
+      thumbnail_url: null,
       metadata: {
         alias,
         source_api: "reso_autofill",
@@ -638,7 +639,7 @@ function buildDeliverableRowsFromRESO(
       source: "iguide",
       external_id: `${booking.id}:iguide-photos`,
       url: photoUrls[0],
-      thumbnail_url: thumbnailUrl,
+      thumbnail_url: photoUrls[0],
       metadata: {
         alias,
         source_api: "reso_autofill",
@@ -793,7 +794,7 @@ function isPhotoMedia(media: IGuideRESOMedia): boolean {
     .join(" ")
     .toLowerCase();
   if (/floor[ _-]?plan|video|tour|panorama|logo|document/.test(haystack)) return false;
-  if (media.MediaURL && /\/doc\/(floor_|floor-page|floorplan|embed_preview)|\.(zip|pdf|mp4)(\?|$)/i.test(media.MediaURL)) return false;
+  if (media.MediaURL && /\/doc\/(floor_|floor-page|floorplan|front\.image|embed_preview)|\.(zip|pdf|mp4)(\?|$)/i.test(media.MediaURL)) return false;
   if (haystack.includes("photo") || haystack.includes("image")) return true;
   return Boolean(media.MediaURL && /\.(jpg|jpeg|png|webp)$/i.test(media.MediaURL));
 }

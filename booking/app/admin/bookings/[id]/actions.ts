@@ -1416,6 +1416,22 @@ export async function syncIGuide(
   };
 }
 
+export async function importIGuidePhotos(bookingId: string, batch: string): Promise<ActionResult> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  if (typeof bookingId !== "string" || typeof batch !== "string" || !uuid.test(bookingId) || !uuid.test(batch))
+    return { ok: false, error: "Reopen the booking to check the iGUIDE photos." };
+  const admin = await requireAdminForBooking(bookingId);
+  if (!admin) return { ok: false, error: "Booking not found." };
+  const { data, error } = await getServiceSupabase().rpc("import_iguide_photos", {
+    p_org: admin.organizationId, p_actor: admin.userId, p_booking: bookingId, p_batch: batch,
+  });
+  if (error) return { ok: false, error: "Couldn’t confirm the import. Refresh the gallery and check the photos." };
+  if (data === -1) return { ok: false, error: "Adding this set would exceed the 1,000 photo limit." };
+  if (!data) return { ok: false, error: "The gallery changed. Refresh the booking to see the latest photos." };
+  revalidatePath(`/admin/bookings/${bookingId}`);
+  return { ok: true };
+}
+
 export async function saveIGuidePhotoDownloads(
   bookingId: string,
   formData: FormData,

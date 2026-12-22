@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Aperture, ArrowRight, CheckCircle2, Cloud, ImagePlus, Upload } from "lucide-react";
 import { useFinalsDirty } from "@/components/media/FinalsNavigationOwner";
+import type { IGuidePhotoOffer } from "@/lib/booking/listing-media";
 import {
   listingClient,
   type From,
@@ -17,6 +18,7 @@ import { reviewGroups } from "@/lib/integrations/fotello/brackets";
 import { EditorError, isProcessing, type Snapshot } from "@/lib/integrations/fotello/editor";
 import type { LocalPhoto } from "@/lib/integrations/fotello/preview";
 import FotelloEditor from "./FotelloEditor";
+import IGuidePhotoImport from "./IGuidePhotoImport";
 import { PhotoGrid } from "./FotelloPhotos";
 
 const small = "text-sm leading-relaxed text-realtor-muted";
@@ -35,11 +37,13 @@ export default function BookingPhotoTools({
   bookingId,
   fotello,
   fotelloInGallery = 0,
+  iGuideOffer,
   lightroom,
 }: {
   bookingId: string;
   fotello: boolean;
   fotelloInGallery?: number;
+  iGuideOffer?: IGuidePhotoOffer | null;
   lightroom?: ReactNode;
 }) {
   const router = useRouter();
@@ -334,6 +338,14 @@ export default function BookingPhotoTools({
               <ArrowRight size={18} aria-hidden />
             </button>
           </div>
+          {!busy && iGuideOffer && (
+            <IGuidePhotoImport
+              key={iGuideOffer.batch}
+              bookingId={bookingId}
+              offer={iGuideOffer}
+              onAdded={(text) => setNotice({ text })}
+            />
+          )}
           {notice && (
             <div
               role="status"
