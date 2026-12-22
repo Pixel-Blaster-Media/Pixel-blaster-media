@@ -82,7 +82,7 @@ export async function prepareDeliveryEmail(organizationId: string, settings: Org
   const apiKey = (await getCredential("resend", "api_key", "RESEND_API_KEY", organizationId))?.trim();
   if (!apiKey || /\s/.test(apiKey)) return null;
   const from = formatFromAddress(base, settings.fromName);
-  return (args: Pick<SendEmailArgs, "to" | "cc" | "subject" | "html" | "idempotencyKey">) =>
+  return (args: Pick<SendEmailArgs, "to" | "cc" | "subject" | "html" | "text" | "idempotencyKey">) =>
     transmit({ ...args, organizationId }, apiKey, from, settings.replyToEmail ?? undefined);
 }
 

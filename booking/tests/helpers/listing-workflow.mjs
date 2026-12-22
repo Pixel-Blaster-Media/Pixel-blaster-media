@@ -75,6 +75,7 @@ const bundle = await build({
  export * as listing from "./lib/booking/listing-edits";
  export * as proof from "./app/api/listing-proof/[bookingId]/route";
  export {downloadIGuidePhotos} from "./lib/booking/iguide-download";
+ export {downloadReport} from "./lib/booking/iguide-report-download";
  export * as route from "./app/api/bookings/[bookingId]/workspace/route";`,
   },
   platform: "node",

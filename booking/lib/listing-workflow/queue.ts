@@ -7,10 +7,11 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { prepareDeliveryEmail } from "@/lib/email/resend";
 import {
   deliveryReadyEmail,
+  type DeliveryEmailLink,
   resolveIGuideDeliveryCoverUrl,
   resolveIGuideDeliveryMeasurements,
 } from "@/lib/email/templates";
-import type { DeliveryLinkCategory } from "@/lib/booking/delivery-links";
+import { currentReport, reportFiles, reportPath, tourLink, type ReportFile } from "@/lib/booking/iguide-report";
 import { alertStudio, recordActivity, scopeOf } from "./activity";
 import { mailCopies, scheduleTime, validEmail } from "./checklist";
 import { reviewDelivery } from "./review";
@@ -141,21 +142,54 @@ export async function manageDelivery(
 }
 
 type Snapshot = Awaited<ReturnType<typeof reviewDelivery>>;
-export function emailLinks(snapshot: Snapshot, origin: string, portal: string) {
-  const { assets, pixel, iguide } = snapshot;
-  const links: { label: string; url: string; category: DeliveryLinkCategory }[] = [];
+export function emailLinks(snapshot: Snapshot, origin: string, portal: string, documents: ReportFile[] = []) {
+  const { assets, pixel, iguide, b, ready } = snapshot;
+  const links: DeliveryEmailLink[] = [];
+  const report = currentReport(b, ready);
+  const fileLink = (name: string) => origin + reportPath(b, name);
   // Never issue provider photo credentials, hidden galleries, or inferred plans.
   if (pixel?.visible.length)
     for (const file of assets.downloads.filter((d) => d.source === "pixel_release"))
       links.push({ label: file.label, url: origin + file.url, category: "photos" });
   if (iguide.visible.length || snapshot.review.contents.external)
     links.push({ label: "Open photo gallery", url: portal, category: "photos" });
-  for (const t of assets.tours) links.push({ ...t, category: "tour" });
+  if (iguide.visible.length && ready.some(row => row.source === "iguide" && row.type === "photo_gallery")) {
+    links.push(
+      { label: "Full-size photos (ZIP)", url: fileLink("photos-full.zip"), category: "photos" },
+      { label: "MLS-size photos (ZIP)", url: fileLink("photos-mls.zip"), category: "photos" },
+    );
+  }
+  for (const t of assets.tours) {
+    const url = tourLink(t.url, b.iguide_id);
+    if (url) links.push({ ...t, url, category: "tour" });
+  }
   for (const t of assets.videos) links.push({ ...t, category: "video" });
-  for (const t of assets.pdfs)
+  for (const file of documents) {
+    // The offline tour can include the original gallery. Never expose a
+    // second way to download withheld images or superseded originals.
+    if (file.archive === "offline" &&
+        (!iguide.visible.length || assets.edited || iguide.visible.length !== assets.photos.length)) continue;
+    links.push({
+      label: file.label, url: fileLink(file.name), unit: file.unit,
+      category: file.archive ? "tour" : "floor_plans",
+    });
+  }
+  for (const t of assets.pdfs) {
+    if (t.url.startsWith("/api/iguide/download?") || report?.media.pdfs.some(item => item.url === t.url)) continue;
     links.push({ ...t, url: new URL(t.url, origin).href, category: "floor_plans" });
-  if (!assets.pdfs.length && (assets.floors.feet.length || assets.floors.metres.length))
-    links.push({ label: "View floor plans", url: portal, category: "floor_plans" });
+  }
+  if (!links.some(t => t.category === "floor_plans") &&
+      (assets.pdfs.length || assets.floors.feet.length || assets.floors.metres.length))
+    links.push({ label: "View floor plans", url: portal + (portal.includes("?") ? "&" : "?") + "tab=plans", category: "floor_plans" });
+  if (report?.tour) {
+    const alias = report.alias;
+    links.push(
+      { label: "Feature sheet creator", url: "https://manage.youriguide.com/feature_sheet/?g=" + alias, category: "tools" },
+      { label: "Embed the tour", url: "https://manage.youriguide.com/embed/" + alias + "/", category: "tools" },
+      { label: "Create a virtual showing", url: "https://show.youriguide.com/create?url=" +
+        encodeURIComponent("https://youriguide.com/" + alias + "/"), category: "tools" },
+    );
+  }
   if (assets.website)
     links.push({ label: "Listing website", url: origin + assets.website, category: "other" });
   if (links.length && !links.some((link) => link.url === portal))
@@ -182,13 +216,17 @@ function appOrigin() {
   return app.origin;
 }
 async function tourDetails(snapshot: Snapshot) {
-  const tours = snapshot.ready.filter((a) => a.source === "iguide" && a.type === "virtual_tour");
-  if (tours.length !== 1) return { coverUrl: null, measurements: null };
-  const [coverUrl, measurements] = await Promise.all([
-    resolveIGuideDeliveryCoverUrl(tours[0].url, tours[0].thumbnail_url),
-    resolveIGuideDeliveryMeasurements(tours[0].url),
+  const report = currentReport(snapshot.b, snapshot.ready);
+  if (!report) return { coverUrl: null, measurements: null, documents: [] };
+  const { tour } = report;
+  const publicTour = "https://youriguide.com/" + report.alias + "/";
+  const unmodified = !snapshot.assets.edited && snapshot.iguide.visible.length === snapshot.assets.photos.length;
+  const [coverUrl, measurements, documents] = await Promise.all([
+    tour && unmodified ? resolveIGuideDeliveryCoverUrl(publicTour, tour.thumbnail_url) : null,
+    tour ? resolveIGuideDeliveryMeasurements(publicTour) : null,
+    reportFiles(snapshot.b, report, AbortSignal.timeout(4500), unmodified),
   ]);
-  return { coverUrl, measurements };
+  return { coverUrl, measurements, documents };
 }
 function renderDelivery(
   snapshot: Snapshot,
@@ -201,13 +239,15 @@ function renderDelivery(
   const listingUrl = test
     ? origin + "/admin/bookings/" + b.id + "/preview"
     : origin + "/portal/" + b.property_id + "?booking=" + b.id;
-  const links = emailLinks(snapshot, origin, listingUrl);
+  const links = emailLinks(snapshot, origin, listingUrl, details.documents);
   if (!links.length) throw Error("Missing files");
   // Administrative direct ZIPs ordinarily include the studio archive. The test
   // must follow the realtor's saved arrangement, even for a signed-in operator.
   if (test)
     for (const link of links) {
-      if (link.url.startsWith(origin + "/api/photo-finals/" + b.id + "?download=")) {
+      if (review.access !== "download" && link.url.startsWith(origin + "/portal/delivery/")) {
+        link.url = listingUrl;
+      } else if (link.url.startsWith(origin + "/api/photo-finals/" + b.id + "?download=")) {
         link.url = review.access === "download" ? link.url + "&arranged=1" : listingUrl;
       }
     }
@@ -219,7 +259,8 @@ function renderDelivery(
     pending: review.checks.filter((c) => c.canWait).map((c) => c.label),
     update: !!review.previous,
     invoiceUrl: test || snapshot.routes ? null : clientInvoiceLink(invoice, origin, b.id),
-    ...details,
+    coverUrl: details.coverUrl,
+    measurements: details.measurements,
   });
 }
 
@@ -250,6 +291,7 @@ export async function sendDeliveryTest(
     to: identity.email,
     subject: "[TEST] " + template.subject,
     html: template.html,
+    text: template.text,
     idempotencyKey: "listing-" + id + "-" + dedupe,
   });
   return sent.ok && !sent.skipped
@@ -356,6 +398,7 @@ async function dispatch(job: DeliveryJob, invoice: Invoice): Promise<Result> {
       idempotencyKey: "listing-delivery-" + job.id,
       subject: email.subject,
       html: email.html,
+      text: email.text,
     });
     if (sent.skipped) {
       const error = "Email was skipped because delivery is not configured.";

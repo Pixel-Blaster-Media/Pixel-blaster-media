@@ -38,6 +38,7 @@ test("measurements render below media with the documented units and preserve opt
   assert.ok(!html.includes("<Kitchen>"));
   const foyer = html.match(/Foyer<\/th><td[^>]*>([^<]+)/)?.[1];
   assert.equal(foyer, "9′ 9″ × 11′ 1″");
+  assert.ok(html.includes("9.73 ft × 11.08 ft"));
   assert.ok(html.indexOf("Open your media") < html.indexOf("Property details"));
 });
 test("unavailable views never produce measurements or break the base email", () => {

@@ -213,6 +213,10 @@ interface IGuideUrlObject {
 }
 
 export interface IGuideMediaUrls {
+  bpoPdfImperial?: string;
+  bpoPdfMetric?: string;
+  bpoJpgZipImperial?: string;
+  bpoJpgZipMetric?: string;
   galleryFrontImage?: string;
   pdfMetric?: string;
   pdfImperial?: string;
@@ -501,10 +505,11 @@ export async function getReadyEventObject(
 export async function getAssetUrls(
   iguideId: string,
   scope: PortalScope,
+  signal?: AbortSignal,
 ): Promise<PortalResult<IGuideAssetUrlsResponse>> {
   return portalFetch<IGuideAssetUrlsResponse>(
     `/iguides/${encodeURIComponent(iguideId)}/asset-urls`,
-    { redirect: "error" },
+    { redirect: "error", signal },
     scope,
   );
 }

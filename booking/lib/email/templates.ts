@@ -381,14 +381,14 @@ export async function resolveIGuideDeliveryCoverUrl(tourUrl: string, savedCoverU
 }
 
 
-type MeasurementGroup = { label: string; rows: Array<[string, string]> };
-type IGuideDeliveryMeasurements = { buildings: MeasurementGroup[][] };
+type MeasurementGroup = { label: string; rows: Array<[string, string, string?]> };
+type IGuideDeliveryMeasurements = { buildings: MeasurementGroup[][]; standard?: string };
 
 const objectRecord = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : null;
 const measurementLabel = (value: unknown) =>
-  typeof value === "string" ? value.trim().slice(0, 100) : "";
+  typeof value === "string" ? value.trim().replace(/\s+/g, " ").slice(0, 100) : "";
 const finiteMeasurement = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value >= 0;
 const sqFeet = (mm2: number, digits: number) =>
@@ -417,18 +417,35 @@ export function parseIGuideDeliveryMeasurements(payload: unknown): IGuideDeliver
       ["Interior area", building.intAreaAboveGrade],
       ["Exterior area", building.extAreaAboveGrade],
       ["Excluded area", building.excludedAreaAboveGrade],
+      ["Finished area", building.finishedAreaAboveGrade],
     ]);
     if (aboveGrade.length) groups.push({ label: name + " · Above-grade totals", rows: aboveGrade });
-    rowCount += aboveGrade.length;
+    const belowGrade = areaRows([
+      ["Interior area", building.intAreaBelowGrade],
+      ["Exterior area", building.extAreaBelowGrade],
+      ["Excluded area", building.excludedAreaBelowGrade],
+      ["Finished area", building.finishedAreaBelowGrade],
+    ]);
+    if (belowGrade.length) groups.push({ label: name + " · Below-grade totals", rows: belowGrade });
+    const totals = areaRows([
+      ["Interior area", building.intAreaTotal],
+      ["Exterior area", building.extAreaTotal],
+      ["Excluded area", building.excludedAreaTotal],
+      ["Finished area", building.finishedAreaTotal],
+    ]);
+    if (totals.length) groups.push({ label: name + " · All floors", rows: totals });
+    rowCount += aboveGrade.length + belowGrade.length + totals.length;
+    const floorPrefix = buildings.length > 1 || !groups.length ? name + " · " : "";
     for (const rawFloor of building.floors) {
       const floor = objectRecord(rawFloor);
       if (!floor || floor.notComputed === true) continue;
       const floorName = measurementLabel(floor.name) || "Floor";
-      const title = name + " · " + floorName + (floor.isBelowGrade === true ? " (below grade)" : "");
+      const title = floorPrefix + floorName + (floor.isBelowGrade === true ? " (below grade)" : "");
       const areas = areaRows([
         ["Interior area", floor.interiorArea],
         ["Exterior area", floor.exteriorArea],
         ["Excluded area", floor.excludedArea],
+        ["Finished area", floor.finishedArea],
       ]);
       if (finiteMeasurement(floor.wallThickness)) {
         areas.push(["Perimeter wall thickness", `${(floor.wallThickness / 25.4).toFixed(1)} in`]);
@@ -445,7 +462,9 @@ export function parseIGuideDeliveryMeasurements(payload: unknown): IGuideDeliver
             dims.every((value) => finiteMeasurement(value) && value > 0)
             ? dims.map(feetAndInches).join(" × ") : "";
           const value = [dimensions, finiteMeasurement(room?.area) ? sqFeet(room.area, 0) : ""].filter(Boolean).join(" · ");
-          if (label && value) rooms.push([label, value]);
+          const decimal = dimensions && Array.isArray(dims)
+            ? dims.map(mm => (mm / 304.8).toFixed(2) + " ft").join(" × ") : undefined;
+          if (label && value) rooms.push([label, value, decimal]);
         }
       }
       if (rooms.length) groups.push({ label: title + " · Rooms", rows: rooms });
@@ -454,7 +473,8 @@ export function parseIGuideDeliveryMeasurements(payload: unknown): IGuideDeliver
     }
     if (groups.length) output.push(groups);
   }
-  return output.length ? { buildings: output } : null;
+  const standard = measurementLabel(objectRecord(response.summary)?.measurementStandard).toUpperCase();
+  return output.length ? { buildings: output, ...(["RMS", "ANSI"].includes(standard) && { standard }) } : null;
 }
 
 /** Best-effort measurements from the exact, already-linked public view. */
@@ -494,10 +514,17 @@ export async function resolveIGuideDeliveryMeasurements(tourUrl: string): Promis
 function renderIGuideDeliveryMeasurements(measurements: IGuideDeliveryMeasurements | null | undefined): string {
   if (!measurements) return "";
   const groups = measurements.buildings.flat().map(({ label, rows }) =>
-    `<h3 style="margin:15px 0 4px;color:#126e73;font-size:14px;line-height:20px;">${escape(label)}</h3><table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${rows.map(([name, value]) =>
-      `<tr><th scope="row" align="left" style="padding:5px 8px 5px 0;border-bottom:1px solid #e3edeb;color:#152c2d;font-size:13px;">${escape(name)}</th><td align="right" style="padding:5px 0;border-bottom:1px solid #e3edeb;color:#445b5b;font-size:13px;">${escape(value)}</td></tr>`).join("")}</table>`).join("");
-  return `<tr><td style="padding:0 26px 24px;"><h2 style="margin:0;color:#152c2d;font-size:18px;line-height:24px;">Property details</h2><p style="margin:6px 0;color:#526868;font-size:13px;">Measurements supplied by iGUIDE.</p>${groups}<p style="margin:12px 0 0;color:#526868;font-size:12px;line-height:18px;">Room dimensions are the maximum length and width, not a calculation of room area. Some rooms may be excluded from interior floor area. Totals are calculated before rounding. See <a href="https://youriguide.com/measure/" style="color:#126e73;">iGUIDE’s measurement method</a>.</p></td></tr>`;
+    `<h3 style="margin:15px 0 4px;color:#126e73;font-size:14px;line-height:20px;overflow-wrap:anywhere;">${escape(label)}</h3><table width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;overflow-wrap:anywhere;">${rows.map(([name, value, decimal]) =>
+      `<tr><th scope="row" align="left" style="padding:5px 8px 5px 0;border-bottom:1px solid #e3edeb;color:#152c2d;font-size:13px;">${escape(name)}</th><td align="right" style="padding:5px 0;border-bottom:1px solid #e3edeb;color:#445b5b;font-size:13px;">${escape(value)}${decimal ? `<br><span style="font-size:12px;color:#526868;">${escape(decimal)}</span>` : ""}</td></tr>`).join("")}</table>`).join("");
+  return `<tr><td style="padding:0 26px 24px;"><h2 style="margin:0;color:#152c2d;font-size:18px;line-height:24px;">Property details</h2><p style="margin:6px 0;color:#526868;font-size:13px;">Measurements supplied by iGUIDE${measurements.standard ? " · " + escape(measurements.standard) : ""}.</p>${groups}<p style="margin:12px 0 0;color:#526868;font-size:12px;line-height:18px;">Room dimensions are the maximum length and width. iGUIDE reports room area separately. Some rooms may be excluded from interior floor area. Totals are calculated before rounding. See <a href="https://youriguide.com/measure/" style="color:#126e73;">iGUIDE’s measurement method</a>.</p></td></tr>`;
 }
+
+export type DeliveryEmailLink = {
+  label: string;
+  url: string;
+  category?: DeliveryLinkCategory;
+  unit?: "Feet" | "Metres";
+};
 
 export function deliveryReadyEmail({
   contactName,
@@ -513,11 +540,7 @@ export function deliveryReadyEmail({
   contactName: string;
   streetAddress: string;
   portalLink: string;
-  deliverables: Array<{
-    label: string;
-    url: string;
-    category?: DeliveryLinkCategory;
-  }>;
+  deliverables: DeliveryEmailLink[];
   pending?: string[];
   update?: boolean;
   /** Optional verified public iGUIDE cover for this booking. */
@@ -528,6 +551,8 @@ export function deliveryReadyEmail({
 }) {
   const firstName = contactName.split(" ")[0] || contactName;
   const groupedLinks = renderDeliveryLinkGroups(deliverables);
+  const instructions = deliverables.some(link => link.url.includes("/portal/delivery/"))
+    ? "Sign in with your realtor account to download files." : "";
   const title = pending.length || update ? "Listing media update" : "Listing media ready";
   const greeting = pending.length
     ? "here’s what’s ready so far for your listing."
@@ -562,7 +587,8 @@ export function deliveryReadyEmail({
               <a href="${escape(portalLink)}" style="color:#126e73;font-size:14px;text-decoration:underline;">Sign in to view your media →</a>
             </td></tr>` : ""}
             ${groupedLinks ? `<tr><td style="padding:0 26px 20px;">
-              <h2 style="margin:0 0 12px;color:#152c2d;font-size:18px;line-height:24px;">Included media</h2>
+              <h2 style="margin:0 0 10px;color:#152c2d;font-size:18px;line-height:24px;">Included media</h2>
+              ${instructions ? `<p style="margin:0 0 12px;color:#445b5b;font-size:14px;line-height:20px;">${instructions}</p>` : ""}
               ${groupedLinks}
             </td></tr>` : ""}
             ${renderIGuideDeliveryMeasurements(measurements)}
@@ -576,19 +602,47 @@ export function deliveryReadyEmail({
       </table>
     </body></html>
   `;
+  const text = [
+    title + " — " + streetAddress,
+    "Hi " + firstName + ", " + greeting,
+    pending.length ? "Still to come · " + pending.join(" · ") : "",
+    instructions,
+    deliverables.length ? deliverables.map(link =>
+      [link.label, link.unit].filter(Boolean).join(" · ") + "\n" + link.url).join("\n\n") : portalLink,
+    ...(measurements?.buildings.flat().map(group =>
+      group.label + "\n" + group.rows.map(row => row.filter(Boolean).join(" · ")).join("\n")) ?? []),
+    measurements ? "Measurements supplied by iGUIDE" + (measurements.standard ? " · " + measurements.standard : "") +
+      ". Totals are calculated before rounding. See https://youriguide.com/measure/" : "",
+    invoiceUrl ? "View your invoice\n" + invoiceUrl : "",
+    "Need a change or have a question? Just reply to this email.",
+  ].filter(Boolean).join("\n\n");
   return {
     subject: `${pending.length || update ? "Listing media update" : "Your listing media is ready"} — ${streetAddress}`,
     html,
+    text,
   };
 }
 
-function renderDeliveryLinkGroups(
-  deliverables: Array<{
-    label: string;
-    url: string;
-    category?: DeliveryLinkCategory;
-  }>,
-): string {
+function renderPlanLinks(links: DeliveryEmailLink[]) {
+  // Keep the two unit choices together without discarding repeated floor names.
+  const rows: Array<{ title: string; Feet?: string; Metres?: string }> = [];
+  for (const { label, unit, url } of links) {
+    if (!unit) continue;
+    let row = rows.find(r => r.title === label && !r[unit]);
+    if (!row) {
+      row = { title: label };
+      rows.push(row);
+    }
+    row[unit] = url;
+  }
+  if (!rows.length) return "";
+  const unitLink = (row: (typeof rows)[number], unit: "Feet" | "Metres") => row[unit]
+    ? `<a href="${escape(row[unit])}" aria-label="${escape(row.title)} in ${unit.toLowerCase()}" style="display:inline-block;color:#126e73;text-decoration:underline;font-size:14px;line-height:26px;">${unit}</a>` : "";
+  return `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${rows.map(row =>
+    `<tr><th scope="row" align="left" style="padding:7px 8px 7px 0;font-size:14px;line-height:19px;font-weight:400;color:#152c2d;border-top:1px solid #dce8e6;overflow-wrap:anywhere;">${escape(row.title)}</th><td align="right" style="white-space:nowrap;border-top:1px solid #dce8e6;">${unitLink(row, "Feet")}${row.Feet && row.Metres ? "&nbsp;&nbsp;&nbsp;" : ""}${unitLink(row, "Metres")}</td></tr>`).join("")}</table>`;
+}
+
+function renderDeliveryLinkGroups(deliverables: DeliveryEmailLink[]): string {
   const order: DeliveryLinkCategory[] = [
     "photos",
     "tour",
@@ -612,7 +666,8 @@ function renderDeliveryLinkGroups(
         (deliverable) => (deliverable.category ?? "other") === category,
       );
       if (links.length === 0) return "";
-      const items = links
+      const plans = category === "floor_plans" ? renderPlanLinks(links) : "";
+      const items = links.filter(link => !link.unit)
         .map(
           (deliverable) =>
             `<li style="margin:0 0 5px;line-height:21px;"><a href="${escape(deliverable.url)}" style="color:#126e73;font-size:14px;text-decoration:underline;">${escape(
@@ -620,7 +675,7 @@ function renderDeliveryLinkGroups(
             )}</a></li>`,
         )
         .join("");
-      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px;"><tr><td bgcolor="#f4f8f7" style="padding:11px 14px;border:1px solid #e0ebe8;border-radius:8px;"><h3 style="margin:0 0 5px;color:#152c2d;font-size:14px;line-height:20px;">${escape(titles[category])}</h3><ul style="margin:0;padding-left:19px;color:#445b5b;">${items}</ul></td></tr></table>`;
+      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px;"><tr><td bgcolor="#f4f8f7" style="padding:11px 14px;border:1px solid #e0ebe8;border-radius:8px;"><h3 style="margin:0 0 5px;color:#152c2d;font-size:14px;line-height:20px;">${escape(titles[category])}</h3>${plans}${items ? `<ul style="margin:0;padding-left:19px;color:#445b5b;">${items}</ul>` : ""}</td></tr></table>`;
     })
     .join("");
 }
