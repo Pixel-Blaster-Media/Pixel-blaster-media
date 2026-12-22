@@ -1,3 +1,4 @@
+import FloorPlanRenders from "@/components/media/FloorPlanRenders";
 import FotelloEditor from "./FotelloEditor";
 import BookingPhotoTools from "./BookingPhotoTools";
 import IGuidePhotoImport from "./IGuidePhotoImport";
@@ -48,6 +49,7 @@ export default function MediaWorkflow({
   directPhotos = false,
   photoFinalsEnabled = false,
   lightroomEnabled = false,
+  renderPlans = false,
   photoDownloads = false,
   packageType,
   incumbent,
@@ -70,6 +72,7 @@ export default function MediaWorkflow({
   directPhotos?: boolean;
   photoFinalsEnabled?: boolean;
   lightroomEnabled?: boolean;
+  renderPlans?: boolean;
   photoDownloads?: boolean;
   packageType?: string | null;
   incumbent: DeliverySourceCandidate[];
@@ -157,6 +160,7 @@ export default function MediaWorkflow({
           <h2 className="text-lg font-semibold">Floor plans</h2>
           <Links items={pdfs} />
         </div>
+        {renderPlans && !cancelled && <FloorPlanRenders key={bookingId} bookingId={bookingId} />}
         <FloorPlanPreview pdfs={pdfs} />
         {hasFloors ? (
           <PlanGallery floors={floors} />

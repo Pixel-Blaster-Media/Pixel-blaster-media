@@ -125,6 +125,7 @@ function detailHarness({ denied = false, missing = false } = {}) {
     '@/lib/integrations/fotello/access': pure('integrations/fotello/access'),
     '@/lib/booking/listing-edits': { readListingEdits: async () => [], canAddPhotos: () => false },
     '@/lib/media/finals/production-config': pure('media/finals/production-config'),
+    '@/lib/floor-plans/access': { enabled: () => false },
     '@/lib/integrations/lightroom/oauth': { config: () => null, allowed: () => false },
     '@/lib/integrations/provider-enablement': { isPhotoEditingProviderEnabled: async provider => { calls.push(provider); return true; } },
     '@/lib/integrations/autoenhance/workflow': { listBookingAutoenhanceBatches: async () => { calls.push('batches'); return []; } },
