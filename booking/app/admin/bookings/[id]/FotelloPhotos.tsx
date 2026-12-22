@@ -144,7 +144,12 @@ export function PhotoGrid({
   }
   return (
     <>
-      <ol className={grid} aria-label={finished ? "Finished photos" : byFile ? "Original files" : "Photo groups"}>
+      <ol
+        className={finished
+          ? grid + " !max-h-[clamp(10rem,calc(100dvh_-_27rem_-_env(safe-area-inset-bottom)),42rem)]"
+          : grid}
+        aria-label={finished ? "Finished photos" : byFile ? "Original files" : "Photo groups"}
+      >
         {frames.map((frame) => {
           if (!byFile && !frame.cover) return null;
           const { photo, members, selected, group, index, i } = frame;

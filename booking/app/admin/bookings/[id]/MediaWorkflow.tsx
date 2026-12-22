@@ -44,6 +44,7 @@ export default function MediaWorkflow({
   cancelled,
   fotelloEnabled = false,
   directPhotos = false,
+  photoFinalsEnabled = false,
   lightroomEnabled = false,
   photoDownloads = false,
   packageType,
@@ -64,6 +65,7 @@ export default function MediaWorkflow({
   cancelled: boolean;
   fotelloEnabled?: boolean;
   directPhotos?: boolean;
+  photoFinalsEnabled?: boolean;
   lightroomEnabled?: boolean;
   photoDownloads?: boolean;
   packageType?: string | null;
@@ -258,16 +260,6 @@ export default function MediaWorkflow({
           studioPhotos={photoDownloads && !listing.previewOnly ? keyedPhotos(listing.photos) : []} />
       )}
       {fotelloEnabled && !directPhotos && !cancelled && <FotelloEditor key={bookingId} bookingId={bookingId} />}
-      {directPhotos && !cancelled && !waiting && (
-        <div className="flex flex-wrap gap-x-5 text-sm font-semibold underline">
-          <Link prefetch={false} className="inline-flex min-h-11 items-center"
-            href={`/admin/bookings/${bookingId}?tab=tours#iguide`}>
-            {linked ? "Check iGUIDE & sync" : "Set up or link iGUIDE"}
-          </Link>
-          <Link prefetch={false} className="inline-flex min-h-11 items-center"
-            href={`/admin/bookings/${bookingId}?tab=delivery`}>Review delivery</Link>
-        </div>
-      )}
       <Links items={photoLinks} />
       {!cancelled && linked && (previewOnly || (!photos.length && incumbent.length > 0)) ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -291,7 +283,7 @@ export default function MediaWorkflow({
         </p>
       )}
       <ListingGallery operator download={photoDownloads && !previewOnly} feedbackEnabled={!previewOnly} items={photos} bookingId={cancelled || previewOnly ? undefined : bookingId}>
-        <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
+        {photoFinalsEnabled && <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />}
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (
         <details className="border border-realtor-primary/15 bg-white px-4 py-2">

@@ -35,6 +35,13 @@ test("Photos use the real approval flow, with the other media controls in their 
   assert.doesNotMatch(workflow, /type="file"/);
 });
 
+test("the package uploader appears only on shoots where the separate approval system can run", () => {
+  assert.match(page, /photoFinalsEnabled=\{!!property && finalsExecutionAllowed\(process.env, \{\s*organizationId: admin.organizationId, bookingId: booking.id, propertyId: property.id,/);
+  assert.match(workflow, /photoFinalsEnabled && <PhotoFinalsWorkspace/);
+  assert.equal(workflow.match(/<PhotoFinalsWorkspace\b/g)?.length, 1);
+  assert.match(workflow, /directPhotos && !cancelled && \(\s*<BookingPhotoTools/);
+});
+
 test("manual photo links can be assigned to an explicit delivery slot", () => {
   assert.match(actions, /name="delivery_kind"/);
   assert.match(actions, /value="mls"/);

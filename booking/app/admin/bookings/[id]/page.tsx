@@ -1,4 +1,5 @@
 import { canAddPhotos, readListingEdits } from "@/lib/booking/listing-edits";
+import { finalsExecutionAllowed } from "@/lib/media/finals/production-config";
 import { config as lightroomConfig, allowed as canSync } from "@/lib/integrations/lightroom/oauth";
 import { fotelloMode } from "@/lib/integrations/fotello/access";
 import RealtorAccess from "./RealtorAccess";
@@ -474,6 +475,9 @@ export default async function BookingDetailPage({
             order={[...booking.services, ...booking.add_ons]}
             fotelloEnabled={!!fotelloMode(admin.organizationId, booking.status)}
             directPhotos={canAddPhotos(admin, booking.status)}
+            photoFinalsEnabled={!!property && finalsExecutionAllowed(process.env, {
+              organizationId: admin.organizationId, bookingId: booking.id, propertyId: property.id,
+            })}
             lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
             edits={edits}
             listing={listing}

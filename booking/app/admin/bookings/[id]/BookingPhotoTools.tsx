@@ -81,7 +81,15 @@ export default function BookingPhotoTools({
             ? "Get the linked gallery"
             : "Choose finished edits";
   const selected = choices.filter((p) => !skipped.has(p));
-  useFinalsDirty(!!busy || !!choices.length);
+  const hasChoices = choices.length > 0;
+  useFinalsDirty(!!busy || hasChoices);
+  // The expanded panel can be taller than the initial page. Align it once
+  // after loading, without moving someone who has already scrolled past it.
+  const loaded = hasChoices && !reviewing;
+  useEffect(() => {
+    const el = panel.current;
+    if (loaded && el && el.getBoundingClientRect().top >= 0) el.scrollIntoView({ block: "start" });
+  }, [loaded]);
   useEffect(
     () => () => {
       active.current?.abort();
@@ -254,7 +262,7 @@ export default function BookingPhotoTools({
   return (
     <section
       aria-label="Add to listing"
-      className="studio-panel min-w-0 scroll-mt-20 space-y-3 p-4 focus:outline-none sm:p-5"
+      className="studio-panel min-w-0 !scroll-mt-3 space-y-3 p-4 focus:outline-none sm:p-5 md:!scroll-mt-20"
       tabIndex={-1}
       ref={panel}
     >
