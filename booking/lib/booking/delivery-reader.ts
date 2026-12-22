@@ -6,8 +6,23 @@ import type { DeliveryBooking, DeliveryRow } from "./realtor-media";
 export type Viewer = { userId: string; organizationId: string; role: "admin" | "realtor" };
 
 export async function deliveryBooking(viewer: Viewer, bookingId: string) {
-  if (!UUID.test(bookingId)) return null;
+  const read = await deliveryBookingReader(viewer, bookingId);
+  return read();
+}
+
+// A ZIP stream can finish after Next's request cookie scope has ended. Bind
+// the viewer's RLS client now, but issue a fresh booking query on every read.
+export async function deliveryBookingReader(viewer: Viewer, bookingId: string) {
+  if (!UUID.test(bookingId)) return async () => null;
   const db = await getServerSupabase();
+  return () => readBooking(db, viewer, bookingId);
+}
+
+async function readBooking(
+  db: Awaited<ReturnType<typeof getServerSupabase>>,
+  viewer: Viewer,
+  bookingId: string,
+) {
   const { data, error } = await db
     .from("bookings")
     .select(

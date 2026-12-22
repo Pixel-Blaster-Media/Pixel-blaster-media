@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { auditCatalog, checkWizardEdits } from './verify-booking-edits.mjs';
+import { galleryProbe } from './verify-gallery-download.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, createDecipheriv } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -45,11 +46,13 @@ const timeline = [
 let atomicCalls = 0, durableEffects = 0, passwordCalls = 0;
 const unexpected = [], pageErrors = [];
 const json = (response,status,data) => { response.writeHead(status, {'content-type':'application/json'}); response.end(JSON.stringify(data)); };
+const gallery = await galleryProbe({ org, actor, bookingId, propertyId, session, json });
 const transport = http.createServer(async (request,response) => {
   try {
     const url = new URL(request.url,'http://127.0.0.1:54329');
     if(process.env.BOOKING_PROBE_DEBUG==='1')console.log('fixture',request.method,url.pathname);
     const table = url.pathname.split('/').pop();
+    if (gallery.respond(request, response, url)) return;
     if (request.method === 'POST' && url.pathname === '/auth/v1/token') { passwordCalls++; return json(response,200,session); }
     if (request.method === 'GET' && url.pathname === '/auth/v1/user') {
       if (failSessionVerification) {
@@ -202,6 +205,7 @@ try {
   await context.addCookies([{name:'sb-127-auth-token',value:`base64-${b64(session)}`,url:origin,httpOnly:true,secure:true,sameSite:'Lax'}]);
   await context.route('**/*',route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
   const page=await context.newPage();page.setDefaultTimeout(12000);
+  await gallery.check(context, origin);
   page.on('pageerror',error=>pageErrors.push(error.message));
   let submitted;
   page.on('request',request=>{if(request.method()==='POST'&&new URL(request.url()).pathname==='/book/confirm')submitted={url:request.url(),headers:request.headers(),body:request.postDataBuffer()};});

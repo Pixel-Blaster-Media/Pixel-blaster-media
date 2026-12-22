@@ -3,7 +3,7 @@ import sharp from "sharp";
 import { boundedMediaResponse } from "@/lib/integrations/iguide/bounded-media";
 import { galleryFiles, galleryResponse, unavailablePhotos } from "@/lib/media/gallery-download";
 import { transformFinalJpeg } from "@/lib/media/finals/transforms";
-import { deliveryBooking, readDeliveryRows, type Viewer } from "./delivery-reader";
+import { deliveryBookingReader, readDeliveryRows, type Viewer } from "./delivery-reader";
 import { readDownloadLayout, verifyDownload } from "./download-layout";
 import { readListingEdits, readListingJpeg } from "./listing-edits";
 import { listingPhotos } from "./iguide-photo-keys";
@@ -49,7 +49,8 @@ export async function downloadIGuidePhotos(
   requestSignal: AbortSignal,
   legacyZip?: URL,
 ) {
-  const booking = await deliveryBooking(viewer, bookingId);
+  const readBooking = await deliveryBookingReader(viewer, bookingId);
+  const booking = await readBooking();
   if (!booking || booking.realtor_media_access !== "download") return unavailablePhotos();
   const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(250_000)]);
   const load = async () => {
@@ -110,7 +111,7 @@ export async function downloadIGuidePhotos(
     archive: mls ? "iguide-mls.zip" : "iguide-photos.zip",
     async verify() {
       await verifyDownload(booking, "iguide", layout, signal);
-      const current = await deliveryBooking(viewer, bookingId);
+      const current = await readBooking();
       if (
         !current ||
         current.iguide_id !== booking.iguide_id ||

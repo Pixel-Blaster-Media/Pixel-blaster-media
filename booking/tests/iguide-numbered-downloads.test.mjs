@@ -59,7 +59,7 @@ function fixture() {
     "@/lib/media/gallery-download": downloads,
     "@/lib/media/finals/transforms": transforms,
     "./delivery-reader": {
-      deliveryBooking: async () => booking,
+      deliveryBookingReader: async () => async () => ({ ...booking }),
       readDeliveryRows: async () => ({ data: [row] }),
     },
     "./download-layout": { readDownloadLayout: async () => layout, verifyDownload: async () => {} },
@@ -111,6 +111,14 @@ test("iGUIDE uses actual ready images in saved order, even via an old ZIP link, 
   assert.equal((await get({ size: "mls" }, zip)).status, 409);
   assert.equal((await get({ size: "mls", single: ids[2] })).status, 409);
 });
+test("a ZIP cannot finish after the viewer loses download access mid-stream", async () => {
+  const { get, booking } = fixture();
+  const response = await get({ size: "gallery" });
+  assert.equal(response.status, 200);
+  booking.realtor_media_access = "view";
+  await assert.rejects(response.arrayBuffer(), /Listing changed/);
+});
+
 test("iGUIDE proof mode, disabled access, expired galleries and preview-only images cannot substitute the provider ZIP", async () => {
   const { row, booking, calls, get, layout } = fixture();
   booking.realtor_media_access = "view";
