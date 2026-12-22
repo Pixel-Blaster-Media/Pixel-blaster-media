@@ -32,23 +32,34 @@ const js = (
       resolveDir: root,
       contents: [
         'import {createRoot} from "react-dom/client";',
+        'import {useState} from "react";',
         'import Tools from "./app/admin/bookings/[id]/BookingPhotoTools";',
         "function Optional(){ window.lightroomMounted=true; return <b>Optional tools</b> }",
+        "function Fixture(){ const [offer,release]=useState(null); window.release=release;",
+        "return <Tools bookingId={document.body.dataset.id} fotello iGuideOffer={offer} lightroom={<Optional/>}/> }",
         'createRoot(document.getElementById("root")).render(<main className="pixel-app-skin studio-workspace admin-earth realtor-theme realtor-backdrop" data-pixel-default-palette="true">',
-        '<div className="studio-content precision-shoot-workspace"><Tools bookingId={document.body.dataset.id} fotello lightroom={<Optional/>}/></div></main>);',
+        '<div className="studio-content precision-shoot-workspace"><Fixture/></div></main>);',
       ].join("\n"),
     },
     plugins: [
       {
         name: "test-router",
         setup(b) {
-          b.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          b.onResolve({ filter: /^next\/navigation$|^\.\/actions$/ }, () => ({
             path: "navigation",
             namespace: "test",
           }));
           b.onLoad({ filter: /.*/, namespace: "test" }, () => ({
-            contents:
-              "export const useRouter=()=>({refresh(){window.refreshed=(window.refreshed||0)+1}})",
+            contents: `
+              export const useRouter=()=>({refresh(){window.refreshed=(window.refreshed||0)+1}});
+              window.imports=[];
+              export async function importIGuidePhotos(id,batch) {
+                window.imports.push([id,batch]);
+                if(window.imports.length===1)return {ok:false,error:"The gallery changed."};
+                window.release(null);
+                return {ok:true};
+              }
+            `,
           }));
         },
       },
@@ -198,6 +209,8 @@ try {
     try {
       await page.goto(origin);
       await expect(button(/From Fotello/)).toContainText("3 edits ready");
+      const offer = button("Import iGUIDE photos");
+      await expect(offer).toHaveCount(0);
       await fits();
       const previous = (await test.read()).review.fingerprint;
       await click(button(/From Fotello/));
@@ -292,6 +305,26 @@ try {
         await expect(button("Add 2 photos to listing")).toBeEnabled();
         await click(button("Back"));
       }
+      await fits();
+      const batch = randomUUID(), updated = randomUUID();
+      await page.evaluate(batch => window.release({ batch, count: 3 }), batch);
+      await click(offer);
+      await expect(page.getByText(/Matching photos will appear twice/)).toBeVisible();
+      await fits();
+      await click(button("Cancel"));
+      assert.deepEqual(await page.evaluate(() => window.imports), []);
+      await click(offer);
+      await click(button("Add 3 photos"));
+      await expect(page.getByRole("alert")).toContainText("The gallery changed.");
+      await click(button("Refresh gallery"));
+      await expect(offer).toBeVisible();
+      assert.equal(await page.evaluate(() => window.refreshed), 4);
+      await page.evaluate(batch => window.release({ batch, count: 1 }), updated);
+      await click(offer);
+      await click(button("Add 1 photo"));
+      await expect(page.getByText("1 photo from iGUIDE added to the listing.")).toBeVisible();
+      await expect(offer).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(() => window.imports), [[id, batch], [id, updated]]);
       await fits();
       assert.ok(requests.every((op) => ["status", "download"].includes(op)));
       assert.equal(writes.filter((op) => op === "add").length, 2);

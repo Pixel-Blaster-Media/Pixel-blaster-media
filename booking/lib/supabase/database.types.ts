@@ -1501,6 +1501,8 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      iguide_existing_photo_count: {Args:{p_org:string;p_booking:string;p_property:string;p_owner:string}; Returns:number|null};
+      import_iguide_photos: {Args:{p_org:string;p_actor:string;p_booking:string;p_batch:string}; Returns:number};
       release_listing_downloads: {Args:{p_job:string;p_org:string;p_version:number;p_fingerprint:string}; Returns:boolean};
       listing_watch_batch: {Args: Record<never, never>; Returns: {booking_id:string; organization_id:string; admin_id:string}[]};
       booking_email_routes: {

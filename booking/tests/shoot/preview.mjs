@@ -115,6 +115,7 @@ const bundle = await build({
       export const sendDeliveryReadyEmail=(...args)=>send("sendDeliveryReadyEmail",args);
       export const sendTestDeliveryEmail=(...args)=>send("sendTestDeliveryEmail",args);
       export const manageScheduledDelivery=()=>{throw Error("No real scheduler")};
+      export const importIGuidePhotos=()=>{throw Error("No iGUIDE gallery in this fixture")};
     `,
         }));
       },

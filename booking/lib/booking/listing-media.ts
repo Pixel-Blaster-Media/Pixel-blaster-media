@@ -7,6 +7,7 @@ type Booking = { iguide_portal_id: string | null; iguide_id: string | null };
 export type MediaLink = { url: string; label: string };
 export type PlanUnit = "feet" | "metres";
 export type ListingMedia = ReturnType<typeof listingMedia>;
+export type IGuidePhotoOffer = { batch: string; count: number };
 
 function object(value: Json | undefined) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -43,6 +44,37 @@ function add(links: MediaLink[], label: string, url: string | null) {
   if (url && !links.some((item) => item.url === url)) links.push({ label, url });
 }
 
+function galleryUrl(value: unknown, booking: Booking) {
+  const url = trusted(value);
+  if (!url || /\.(zip|pdf|mp4)(\?|$)|\/doc\/floor_/i.test(url)) return null;
+  if (new URL(url).hostname === "youriguide.com" && booking.iguide_id &&
+      parseIGuideAlias(url) !== booking.iguide_id) return null;
+  return url;
+}
+
+// Admin only. Count usable individual images with the same URL and tour
+// checks as the gallery. Never pass a pending provider row to the client.
+export function pendingIGuidePhotos(
+  rows: (ListingRow & { external_id: string | null })[],
+  booking: Booking & { id: string; status: string },
+): IGuidePhotoOffer | null {
+  if (booking.status === "cancelled" || !booking.iguide_id) return null;
+  const row = rows.find(item => item.source === "iguide" && item.type === "photo_gallery"
+    && item.external_id === booking.id + ":iguide-photos" && item.ready_at === null);
+  if (!row) return null;
+  const meta = object(row.metadata);
+  const batch = metadataString(meta, "pbm_photo_batch");
+  if (!batch || meta.manual_entry === true || meta.alias !== booking.iguide_id || (meta.portal_id ?? null) !== booking.iguide_portal_id ||
+      meta.photo_source !== "gallery" || !Array.isArray(meta.image_urls) || !meta.image_urls.length) return null;
+  const photos = new Set<string>();
+  for (const value of meta.image_urls) {
+    const url = galleryUrl(value, booking);
+    if (!url || /\/doc\/(front\.image|embed_preview|floor-page|floorplan)/i.test(url)) return null;
+    photos.add(url);
+  }
+  return photos.size === meta.image_urls.length ? { batch, count: photos.size } : null;
+}
+
 // Each tab reads only the assets that were actually supplied. Delivery's
 // legacy convenience links are not evidence that a file exists.
 export function listingMedia(rows: ListingRow[], booking: Booking) {
@@ -56,6 +88,7 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
   let cover: string | null = null;
   let tourEmbed: string | null = null;
   let received = false;
+  let appendIGuide = false;
   let packageType: string | null = null;
   for (const row of rows) {
     if (!row.ready_at || row.source === "fotello" || !currentListingRow(row, booking)) continue;
@@ -87,13 +120,12 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
       cover = asset(row.thumbnail_url);
     }
     if (row.type === "photo_gallery" && Array.isArray(meta.image_urls)) {
+      if (meta.pbm_photo_batch) appendIGuide = true;
       const gallery = meta.photo_source === "gallery" || meta.source_api === "reso_autofill";
       for (const value of meta.image_urls) {
-        const url = trusted(value);
-        if (!url || /\.(zip|pdf|mp4)(\?|$)|\/doc\/floor_/i.test(url)) continue;
-        const parsed = new URL(url);
-        if (parsed.hostname === "youriguide.com" && !asset(url)) continue;
-        const file = parsed.pathname.split("/").pop() ?? "";
+        const url = galleryUrl(value, booking);
+        if (!url) continue;
+        const file = new URL(url).pathname.split("/").pop() ?? "";
         const preview =
           !gallery && (meta.photo_source === "preview" || /front\.image|embed_preview/i.test(file));
         if (preview) {
@@ -135,6 +167,7 @@ export function listingMedia(rows: ListingRow[], booking: Booking) {
     }
   }
   return {
+    ...(appendIGuide && { appendIGuide: true }),
     photos: pictures.length ? pictures : previews,
     previewOnly: !pictures.length && previews.length > 0,
     cover: cover ?? pictures[0]?.url ?? null,

@@ -26,7 +26,7 @@ export function listingEditPreview(bookingId: string, id: string, version: strin
 
 // This is the shared listing gallery. Keep the original slot for replacements,
 // give copies their own stable slot, and never turn a tour cover into a photo.
-export function listingPhotos(bookingId: string, media: { photos: MediaLink[]; previewOnly: boolean }, edits: ListingEdit[] = []) {
+export function listingPhotos(bookingId: string, media: { photos: MediaLink[]; previewOnly: boolean; appendIGuide?: boolean }, edits: ListingEdit[] = []) {
   const source = keyedPhotos(media.photos);
   const originals = media.previewOnly ? [] : source;
   const ids = new Set(originals.map(p => p.id));
@@ -43,5 +43,9 @@ export function listingPhotos(bookingId: string, media: { photos: MediaLink[]; p
     else photos[index] = item;
   }
   if (photos.length > 1000 && active.length) throw Error("Gallery is full");
+  // An optional import comes after the photographer's existing photos even
+  // before a layout is saved. Replacements stay with their original slots.
+  if (media.appendIGuide && originals.length && photos.length > originals.length)
+    photos.push(...photos.splice(0, originals.length));
   return { photos: active.length ? photos : source, previewOnly: !active.length && media.previewOnly };
 }

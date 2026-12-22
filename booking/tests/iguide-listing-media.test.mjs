@@ -501,6 +501,7 @@ test("a Portal ID alone backfills its published link and refreshes original phot
           photo("c_m"),
           { MediaCategory: "Photo", MediaURL: "https://youriguide.com/wrong/f/other.jpg" },
           { MediaCategory: "Photo", MediaURL: doc + "floor-page_metric_1.jpg" },
+          { MediaCategory: "Photo", MediaURL: doc + "front.image" },
         ],
       },
     ],

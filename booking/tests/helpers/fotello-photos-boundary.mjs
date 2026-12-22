@@ -9,6 +9,7 @@ const hashes = JSON.parse(readFileSync(new URL("./fotello-photos-ui.json", impor
 export const newPhotoTools = [
   "app/admin/bookings/[id]/FotelloPhotos.tsx",
   "app/admin/bookings/[id]/BookingPhotoTools.tsx",
+  "app/admin/bookings/[id]/IGuidePhotoImport.tsx",
 ];
 
 // Check the final shared screen before comparing the earlier QuickBooks UI.
