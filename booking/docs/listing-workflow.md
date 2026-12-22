@@ -21,6 +21,14 @@ Add the finished video in **Videos** on the same booking. The link becomes avail
 
 The usual billing settings apply to the first delivery. If the studio invoices on delivery, sending available media can request the invoice for the whole booking. Updates reuse an existing invoice. If the files change after scheduling, review the new selection before sending.
 
+## What the delivery email includes
+
+For a synced iGUIDE, use **Send test to myself** to check the email. Each available plan has **Feet** and **Metres** links for the units supplied. Look for the measurement report, custom PDF, ZIP of the custom plans and separate floor JPGs. The email also includes supplied room dimensions and area totals, tour links and iGUIDE sharing tools. Room areas come directly from iGUIDE. The app never estimates square footage by multiplying dimensions.
+
+Download links open the selected file after the realtor signs in. Photos follow the gallery’s current order and visibility. Tours can include photo spheres and an offline copy when supplied. Offline copies can contain original photos, so the app withholds them when the gallery is hidden or edited, and checks for a matching published gallery at download time.
+
+If iGUIDE is unavailable, the email can still go out with the synced files. If a release or format arrives later, use **Send update** to share it. Previous messages stay as sent.
+
 ## What the realtor can do
 
 - **Get ready to list** shows the available ZIPs, unbranded tour link, plans and published website. Numbered downloads follow each gallery’s saved order and skip hidden photos. MLS sizing remains provisional. An external ZIP with no individual photographs retains its provider’s filenames.
