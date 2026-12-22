@@ -1,3 +1,4 @@
+import { videoItems } from "./videos";
 import type { ListingEdit } from "./listing-edits";
 import { listingPhotos } from "./iguide-photo-keys";
 import { buildDeliveryLinks, type DeliveryLinkInput } from "./delivery-links";
@@ -32,12 +33,6 @@ export function readyMedia(rows: DeliveryRow[], booking: DeliveryBooking) {
   );
 }
 
-function streaming(item: MediaLink) {
-  return /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|instagram\.com|facebook\.com|tiktok\.com)$/.test(
-    new URL(item.url).hostname,
-  );
-}
-
 export function realtorMedia(
   rows: DeliveryRow[],
   booking: DeliveryBooking,
@@ -50,9 +45,7 @@ export function realtorMedia(
   const download = booking.realtor_media_access === "download" && booking.status !== "cancelled";
   const embed = media.tourEmbed;
   const tours = download ? media.tours : [];
-  const videos = media.videos
-    .filter((v) => download || streaming(v))
-    .map((v) => ({ ...v, streaming: streaming(v) }));
+  const videos = videoItems(ready, booking.id, download);
   const { photos: gallery, previewOnly } = listingPhotos(booking.id, media, edits);
   const photos = gallery.map((photo, index) =>
     download

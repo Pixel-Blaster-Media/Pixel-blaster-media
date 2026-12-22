@@ -61,6 +61,7 @@ test("a linked listing website selects this shoot, ignores replaced tours and ne
   const includes = [
     "booking/delivery-links",
     "booking/media-images",
+    "booking/videos",
     "booking/listing-media",
     "integrations/iguide/parse-id",
     "booking/listing-tenant-boundary",
