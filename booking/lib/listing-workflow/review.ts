@@ -256,18 +256,17 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     videos: assets.videos.length,
     website: !!assets.website,
   };
+  // Count distinct links in the realtor view, excluding separate aerials.
+  const clips = assets.videos.filter((v) =>
+    ready.some((r) => r.type === "video" && (v.url === r.url || v.url === r.url + "/")),
+  );
   const checks = checklist(order, catalog.data ?? [], {
     photos: visible,
     external,
     tours: contents.tours,
     plans: assets.pdfs.length + assets.floors.feet.length + assets.floors.metres.length,
-    videos: new Set(
-      ready
-        .filter(
-          (r) => r.type === "video" && assets.videos.some((v) => v.url === r.url || v.url === r.url + "/"),
-        )
-        .map((r) => r.url),
-    ).size,
+    videos: clips.length,
+    reelOnly: clips.length === 1 && /\breel\b/i.test(clips[0].label),
     aerial: ready.some(
       (r) => r.type === "aerial" && assets.videos.some((v) => v.url === r.url || v.url === r.url + "/"),
     ),
@@ -307,7 +306,8 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       : !b.properties.street_address
         ? "Verify address"
         : null;
-  const canSchedule = !blocker && !checks.some((c) => c.state === "missing");
+  const partial = checks.some((c) => c.canWait);
+  const canSchedule = !blocker && !checks.some((c) => c.state === "missing" && !c.canWait);
   const eligible = canSchedule && b.realtor_media_access === "download";
   const headline = blocker ?? summary(checks, b.realtor_media_access === "download");
   const address = [
@@ -382,6 +382,8 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
       headline,
       eligible,
       canSchedule,
+      partial,
+      invoiceOnSend: settings.invoiceTiming === "on_delivery" && !invoice,
       photoApproval,
       contents,
       access: b.realtor_media_access,

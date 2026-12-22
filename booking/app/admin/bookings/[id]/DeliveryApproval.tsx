@@ -38,6 +38,7 @@ function ReviewGallery({ review: r, url }: { review: Review; url: string }) {
     { tab: "photos", label: "Photos & ZIPs", show: d.photos || d.external },
     { tab: "tours", label: "3D tour", show: d.tours },
     { tab: "plans", label: "Floor plans", show: d.planPdfs || d.floors },
+    { tab: "videos", label: "Videos", show: d.videos },
   ].filter((link) => link.show);
   if (!destinations.length) return null;
   return (
@@ -45,7 +46,11 @@ function ReviewGallery({ review: r, url }: { review: Review; url: string }) {
       {r.galleries.map((group, i) => (
         <div key={group.label}>
           <h3 className="mb-2 font-semibold">{group.label} · {group.items.length} visible</h3>
-          <ol className={expanded ? "grid grid-cols-3 gap-2 sm:grid-cols-5" : "flex gap-2 overflow-x-auto pb-2"}>
+          <ol
+            aria-label={group.label + " photo order"}
+            tabIndex={!expanded && group.items.length > 1 ? 0 : undefined}
+            className={expanded ? "grid grid-cols-3 gap-2 sm:grid-cols-5" : "flex gap-2 overflow-x-auto pb-2"}
+          >
             {group.items.map(({ url: src, edit }, j) => (
               <li key={src} className={expanded ? "min-w-0" : "w-28 shrink-0"}>
                 <img src={src} referrerPolicy="no-referrer" loading="lazy"
@@ -115,7 +120,8 @@ function Contents({ review: r, url }: { review: Review; url: string }) {
     });
   }
   if (d.website) rows.push({ label: "Listing website", tab: "website", info: "Published" });
-  const missing = r.checks.filter((c) => c.state === "missing");
+  const missing = r.checks.filter((c) => c.state === "missing" && !c.canWait);
+  const later = r.checks.filter((c) => c.canWait);
   return (
     <section className="space-y-3" aria-label="Delivery contents">
       {(r.blocker || missing.length > 0) && (
@@ -142,7 +148,7 @@ function Contents({ review: r, url }: { review: Review; url: string }) {
       {rows.length > 0 && (
         <>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">
-            Included in delivery
+            {r.partial ? "Ready now" : "Included in delivery"}
           </h3>
           <ul className="grid gap-2 min-[370px]:grid-cols-2">
             {rows.map((row) => (
@@ -167,6 +173,26 @@ function Contents({ review: r, url }: { review: Review; url: string }) {
             ))}
           </ul>
         </>
+      )}
+      {later.length > 0 && (
+        <div className="rounded-lg bg-realtor-primary/5 px-3 py-2.5">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-realtor-muted">Still to come</h3>
+          <div className="flex flex-wrap gap-x-4">
+            {later.map((c) => (
+              <a
+                key={c.label}
+                href={url + "?tab=" + c.tab}
+                className="inline-flex min-h-11 items-center gap-1 font-semibold hover:underline"
+              >
+                {c.label}
+                <ChevronRight size={16} aria-hidden />
+              </a>
+            ))}
+          </div>
+          <p className="text-sm leading-5 text-realtor-muted">
+            The email shows what’s pending. Send an update when the rest is ready.
+          </p>
+        </div>
       )}
     </section>
   );
@@ -298,7 +324,7 @@ function ReviewPanel({
         <p className="col-span-full text-realtor-muted [overflow-wrap:anywhere] sm:col-span-1">{r.address}</p>
       </div>
       <div className="space-y-2 border-y border-realtor-primary/10 py-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2">
           <dl className="grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] gap-y-1 [overflow-wrap:anywhere]">
             <dt className="font-semibold">To</dt>
             <dd>
@@ -428,6 +454,16 @@ function ReviewPanel({
               ))}
             </div>
           )}
+          {resend && (
+            <p className="text-sm text-realtor-muted">
+              This sends all current links, including the media you sent earlier.
+            </p>
+          )}
+          {r.partial && r.invoiceOnSend && !r.billingPending && (
+            <p className="text-sm text-realtor-muted">
+              This delivery will request an invoice for the full booking.
+            </p>
+          )}
           {r.billingPending && (
             <p className="text-sm text-amber-900">
               Invoice pending. You can still send the media without it.
@@ -462,8 +498,10 @@ function ReviewPanel({
                   ? "Schedule downloads and email"
                   : "Schedule delivery email"
                 : resend
-                  ? "Resend delivery email"
-                  : "Send delivery email"}
+                  ? "Send update"
+                  : r.partial
+                    ? "Send available media"
+                    : "Send delivery email"}
           </button>
         </fieldset>
       )}
@@ -490,6 +528,7 @@ export default function DeliveryApproval(props: Props) {
             previousId: job?.id ?? null,
             when: options.when,
             fingerprint: r.fingerprint,
+            partial: r.partial,
             confirmed: options.confirmed,
             photosConfirmed: r.photoApproval && options.confirmed,
             releaseDownloads: !!options.when && options.hold,

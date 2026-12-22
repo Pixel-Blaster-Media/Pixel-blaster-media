@@ -20,6 +20,7 @@ export type Approval = {
   fingerprint: string;
   previousId: string | null;
   confirmed: boolean;
+  partial?: boolean;
   photosConfirmed?: boolean;
   releaseDownloads?: boolean;
   when: string;
@@ -68,6 +69,9 @@ export async function approveDelivery(
     return { ok: false, error: "Enable View & download before approving delivery." };
   if (
     !r.canSchedule ||
+    // A partial delivery requires the studio's explicit action on the same
+    // review. An older client or assistant cannot silently skip a product.
+    r.partial !== (approval.partial === true) ||
     r.fingerprint !== approval.fingerprint ||
     (job?.id ?? null) !== approval.previousId ||
     (job && !["sent", "paused", "cancelled"].includes(job.state))
@@ -144,11 +148,7 @@ export function emailLinks(snapshot: Snapshot, origin: string, portal: string) {
   if (pixel?.visible.length)
     for (const file of assets.downloads.filter((d) => d.source === "pixel_release"))
       links.push({ label: file.label, url: origin + file.url, category: "photos" });
-  if (
-    iguide.visible.length ||
-    assets.photoLinks.length ||
-    assets.downloads.some((d) => d.source === "iguide" && d.slot)
-  )
+  if (iguide.visible.length || snapshot.review.contents.external)
     links.push({ label: "Open photo gallery", url: portal, category: "photos" });
   for (const t of assets.tours) links.push({ ...t, category: "tour" });
   for (const t of assets.videos) links.push({ ...t, category: "video" });
@@ -216,6 +216,8 @@ function renderDelivery(
     streetAddress: review.address,
     portalLink: listingUrl,
     deliverables: links,
+    pending: review.checks.filter((c) => c.canWait).map((c) => c.label),
+    update: !!review.previous,
     invoiceUrl: test || snapshot.routes ? null : clientInvoiceLink(invoice, origin, b.id),
     ...details,
   });
