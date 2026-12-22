@@ -5,6 +5,7 @@ import { ArrowUpRight, Download, Files, LockKeyhole, MapPin, X, Orbit, Map } fro
 import ListingGallery, { PlanGallery } from "@/app/admin/bookings/[id]/ListingGallery";
 import CopyLinkButton from "@/app/portal/[propertyId]/CopyLinkButton";
 import type { RealtorMedia } from "@/lib/booking/realtor-media";
+import VideoDelivery from "./VideoDelivery";
 import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { MediaLink } from "@/lib/booking/listing-media";
@@ -106,7 +107,7 @@ export default function DeliveryView({
   ].filter((t) => t.show);
   const active = tabs.some((t) => t.id === chosen) ? chosen : tabs[0]?.id;
   const cover = firstUpload || firstIGuide || (!items.length && !photos.length ? media.cover : null);
-  const files = videos.filter((v) => !v.streaming);
+  const files = videos.filter((v) => v.download);
   const canSave =
     download && !!(packages.length || pdfs.length || files.length || photoLinks.length || plans);
   const photoSave = download && !!(packages.length || photoLinks.length);
@@ -328,19 +329,7 @@ export default function DeliveryView({
             <MarketingKit bookingId={bookingId} address={address} location={location} preview={preview} />
           </Suspense>
         ))}
-      {active === "videos" && (
-        <section className="space-y-4">
-          <h2 className="text-xl font-semibold">Videos</h2>
-          <div className="flex flex-wrap gap-3">
-            {links(
-              videos.filter((v) => v.streaming),
-              false,
-              download,
-            )}
-            {download && links(files, true)}
-          </div>
-        </section>
-      )}
+      {active === "videos" && <VideoDelivery items={videos} canCopy={download} />}
       {active === "tours" && (
         <section ref={tourPanel} tabIndex={-1} aria-label="3D tour" className="scroll-mt-24 space-y-4">
           <h2 className="text-lg font-semibold">Interactive 3D tour</h2>

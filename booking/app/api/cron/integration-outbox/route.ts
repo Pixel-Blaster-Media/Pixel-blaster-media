@@ -14,6 +14,16 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 export async function GET(request:Request){
+  if (!finalsCronAuthorized(request, process.env.CRON_SECRET)) return scheduledWork(request);
+  const [main, videos] = await Promise.allSettled([
+    scheduledWorkWithBalances(request),
+    import("@/lib/booking/video-recovery").then(m => m.completeBookingVideos()),
+  ]);
+  if (videos.status === "rejected") console.warn("[videos] Some uploads need another check.");
+  return main.status === "fulfilled" ? main.value : NextResponse.json({ok:false},{status:503});
+}
+
+async function scheduledWorkWithBalances(request: Request) {
   if (!process.env.QUICKBOOKS_CLIENT_ID || !process.env.QUICKBOOKS_CLIENT_SECRET ||
       !finalsCronAuthorized(request,process.env.CRON_SECRET)) return scheduledWork(request);
   const [main, balances] = await Promise.allSettled([

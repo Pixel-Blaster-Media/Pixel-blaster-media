@@ -7,7 +7,7 @@ import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Download, FileText, Video } from "lucide-react";
+import { ArrowUpRight, Download, FileText } from "lucide-react";
 import type { ListingEdit } from "@/lib/booking/listing-edits";
 import {keyedPhotos, listingPhotos} from "@/lib/booking/iguide-photo-keys";
 import PhotoFinalsWorkspace from "@/components/media/PhotoFinalsWorkspace";
@@ -84,7 +84,7 @@ export default function MediaWorkflow({
   manualLinks: ReactNode;
   order?: string[];
 }) {
-  const { photoLinks, floors, pdfs, videos, tours, received } = listing;
+  const { photoLinks, floors, pdfs, tours, received } = listing;
   const { photos, previewOnly } = listingPhotos(bookingId, listing, edits);
   const kind = listing.packageType ?? packageType;
   const waiting = linked && !received && !cancelled;
@@ -99,20 +99,7 @@ export default function MediaWorkflow({
     </Link>
   );
 
-  if (tab === "videos")
-    return (
-      <>
-        {videos.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Video size={21} aria-hidden />
-            <h2 className="font-semibold">Saved videos</h2>
-            <Links items={videos} />
-          </div>
-        )}
-        {video}
-        {manualLinks}
-      </>
-    );
+  if (tab === "videos") return <>{video}</>;
 
   if (tab === "tours")
     return (

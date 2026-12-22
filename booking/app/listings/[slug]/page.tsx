@@ -5,7 +5,6 @@ import type { ReactElement } from "react";
 
 import {
   buildDeliveryLinks,
-  isStreamingVideoUrl,
   metadataString,
   type DeliveryLink,
 } from "@/lib/booking/delivery-links";
@@ -20,6 +19,7 @@ import {
 } from "@/lib/integrations/iguide/parse-id";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { validListingRelations } from "@/lib/booking/listing-tenant-boundary";
+import { publicVideoEmbed, publishedVideos } from "@/lib/booking/videos";
 import { currentListingRow } from "@/lib/booking/listing-media";
 import type {
   DeliverableSource,
@@ -161,7 +161,7 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
       .single<PropertyRow>();
   const bookingResult = website.booking_id ? await service
     .from("bookings")
-    .select("id, organization_id, owner_id, property_id, iguide_id, iguide_portal_id")
+    .select("id, organization_id, owner_id, property_id, iguide_id, iguide_portal_id, status, realtor_media_access")
     .eq("id", website.booking_id)
     .eq("organization_id", website.organization_id)
     .eq("owner_id", website.owner_id)
@@ -211,7 +211,12 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
     })),
     process.env.NEXT_PUBLIC_APP_URL ?? "",
   );
-  const selectedLinks = filterIncludedLinks(deliveryLinks, website.included_sections);
+  // Rebuild the video section from links explicitly permitted on this page.
+  const publicLinks = deliveryLinks.filter(link => link.category !== "video");
+  if (bookingResult.data?.status !== "cancelled") publicLinks.push(...publishedVideos(
+    ready, website.booking_id, bookingResult.data?.realtor_media_access === "download",
+  ));
+  const selectedLinks = filterIncludedLinks(publicLinks, website.included_sections);
   const tourEmbedUrl = findTourEmbedUrl(ready, website.included_sections);
   const heroImage =
     website.hero_image_url ??
@@ -222,7 +227,7 @@ async function loadListing(slug: string): Promise<ListingPageData | null> {
     website,
     property,
     deliverables: ready,
-    deliveryLinks,
+    deliveryLinks: publicLinks,
     selectedLinks,
     tourEmbedUrl,
     heroImage,
@@ -538,11 +543,9 @@ function SelectedMediaSections({
   compact?: boolean;
 }) {
   const grouped = groupLinksBySection(listing.selectedLinks);
-  const publicVideoLinks = grouped.video.filter((link) =>
-    isStreamingVideoUrl(link.url),
-  );
+  const publicVideoLinks = grouped.video;
   const videoEmbeds = publicVideoLinks
-    .map((link) => ({ link, embedUrl: videoEmbedUrl(link.url) }))
+    .map((link) => ({ link, embedUrl: publicVideoEmbed(link.url) }))
     .filter(
       (item): item is { link: DeliveryLink; embedUrl: string } =>
         Boolean(item.embedUrl),
@@ -551,7 +554,7 @@ function SelectedMediaSections({
     Boolean(listing.tourEmbedUrl) ||
     grouped.tour.length > 0 ||
     grouped.floor_plans.length > 0 ||
-    videoEmbeds.length > 0 ||
+    publicVideoLinks.length > 0 ||
     grouped.property_websites.length > 0;
   if (!hasAny) return null;
 
@@ -771,30 +774,6 @@ function findTourEmbedUrl(
   if (!tour) return null;
   const alias = metadataString(tour.metadata, "alias") ?? parseIGuideAlias(tour.url);
   return alias ? iguideEmbedUrl(alias) : null;
-}
-
-function videoEmbedUrl(url: string): string | null {
-  if (!isStreamingVideoUrl(url)) return null;
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^www\./, "").toLowerCase();
-    if (host === "youtu.be") {
-      const id = parsed.pathname.split("/").filter(Boolean)[0];
-      return id ? `https://www.youtube.com/embed/${id}` : null;
-    }
-    if (host.endsWith("youtube.com")) {
-      const id = parsed.searchParams.get("v");
-      if (id) return `https://www.youtube.com/embed/${id}`;
-      if (parsed.pathname.startsWith("/embed/")) return url;
-    }
-    if (host.endsWith("vimeo.com")) {
-      const id = parsed.pathname.split("/").filter(Boolean).find(Boolean);
-      return id ? `https://player.vimeo.com/video/${id}` : null;
-    }
-  } catch {
-    return null;
-  }
-  return null;
 }
 
 function sectionTitle(section: string): string {

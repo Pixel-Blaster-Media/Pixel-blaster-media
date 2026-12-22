@@ -1,3 +1,4 @@
+import { beforeVideos } from "./video-delivery-boundary.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,6 +10,7 @@ export const panelFile = "components/media/FloorPlanRenders.tsx";
 
 // Keep earlier exact UI comparisons intact after this private Plans-tab addition.
 export function beforeFloorPlans(path, source) {
+  source = beforeVideos(path, source);
   if (!Object.hasOwn(hashes, path)) return source;
   assert.equal(createHash("sha256").update(source).digest("hex"), hashes[path], path);
   if (path === panelFile) return "";

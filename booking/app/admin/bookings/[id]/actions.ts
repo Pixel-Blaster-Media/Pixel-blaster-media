@@ -956,6 +956,8 @@ export async function deleteDeliverable(
     .from("deliverables")
     .delete()
     .eq("id", deliverableId)
+    .eq("organization_id", admin.organizationId)
+    .or("external_id.is.null,external_id.not.like.booking-video:*")
     .eq("booking_id", bookingId);
 
   if (error) return { ok: false, error: "Could not complete this action." };

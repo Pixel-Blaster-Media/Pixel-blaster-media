@@ -1368,6 +1368,13 @@ type ListingGalleryItemsTable = CanonicalMediaTable<{
 export interface Database {
   public: {
     Tables: {
+      booking_video_uploads: WorkflowTable<{
+        id: string; organization_id: string; booking_id: string; property_id: string; owner_id: string;
+        actor_id: string; title: string; size_bytes: number; fingerprint: string;
+        state: "reserved" | "uploading" | "ready" | "removing";
+        stream_uid: string | null; upload_url: string | null; share_id: string | null;
+        created_at: string; expires_at: string;
+      }, "created_at" | "stream_uid" | "upload_url" | "share_id" | "state">;
       floor_plan_devices: WorkflowTable<{
         organization_id: string; actor_id: string; revision: string;
         pairing_hash: string | null; pairing_expires_at: string | null;
@@ -1512,6 +1519,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      manage_booking_video: {
+        Args: { p_org: string; p_actor: string; p_booking: string; p_id: string; p_action: string; p_input: Json };
+        Returns: string;
+      };
       iguide_existing_photo_count: {Args:{p_org:string;p_booking:string;p_property:string;p_owner:string}; Returns:number|null};
       import_iguide_photos: {Args:{p_org:string;p_actor:string;p_booking:string;p_batch:string}; Returns:number};
       release_listing_downloads: {Args:{p_job:string;p_org:string;p_version:number;p_fingerprint:string}; Returns:boolean};

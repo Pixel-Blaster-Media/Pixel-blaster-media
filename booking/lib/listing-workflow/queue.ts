@@ -163,7 +163,7 @@ export function emailLinks(snapshot: Snapshot, origin: string, portal: string, d
     const url = tourLink(t.url, b.iguide_id);
     if (url) links.push({ ...t, url, category: "tour" });
   }
-  for (const t of assets.videos) links.push({ ...t, category: "video" });
+  for (const t of assets.videos) links.push({ label: t.label, url: t.share ?? t.url, category: "video" });
   for (const file of documents) {
     // The offline tour can include the original gallery. Never expose a
     // second way to download withheld images or superseded originals.

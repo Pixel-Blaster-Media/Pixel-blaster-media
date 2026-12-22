@@ -260,13 +260,19 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
   const clips = assets.videos.filter((v) =>
     ready.some((r) => r.type === "video" && (v.url === r.url || v.url === r.url + "/")),
   );
+  // A downloadable original beside the player is not proof that the
+  // separately ordered social reel is ready. Keep link-only jobs usable.
+  const playable = clips.filter(v => v.streaming);
+  const filmEvidence = playable.length ? clips.filter(v =>
+    v.streaming || (/\breel\b/i.test(v.label) && !playable.some(other => /\breel\b/i.test(other.label)))
+  ) : clips;
   const checks = checklist(order, catalog.data ?? [], {
     photos: visible,
     external,
     tours: contents.tours,
     plans: assets.pdfs.length + assets.floors.feet.length + assets.floors.metres.length,
-    videos: clips.length,
-    reelOnly: clips.length === 1 && /\breel\b/i.test(clips[0].label),
+    videos: filmEvidence.length,
+    reelOnly: filmEvidence.length === 1 && /\breel\b/i.test(filmEvidence[0].label),
     aerial: ready.some(
       (r) => r.type === "aerial" && assets.videos.some((v) => v.url === r.url || v.url === r.url + "/"),
     ),

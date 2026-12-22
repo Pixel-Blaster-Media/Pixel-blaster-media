@@ -58,6 +58,8 @@ const nextConfig = {
         "/api/integrations/quickbooks/callback",
         "/api/admin/quickbooks/invoice/:bookingId",
         "/auth/quickbooks-disconnected.html",
+        "/portal/videos/:bookingId/:id",
+        "/listings/video/:key",
       ].map((source) => ({
         source,
         headers: [{ key: "Referrer-Policy", value: "no-referrer" }],

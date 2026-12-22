@@ -68,6 +68,8 @@ import EditBookingForm, {
 import IGuideSection from "./IGuideSection";
 import InvoiceSection from "./InvoiceSection";
 import ListingWebsiteSection from "./ListingWebsiteSection";
+import { videoItems } from "@/lib/booking/videos";
+import { hostingAvailable } from "@/lib/booking/video-stream";
 import MediaWorkflow from "./MediaWorkflow";
 import RescheduleBookingForm from "./RescheduleBookingForm";
 import VideoLinksSection from "./VideoLinksSection";
@@ -559,9 +561,15 @@ export default async function BookingDetailPage({
                 initialBatches={autoenhanceBatches}
               />
             }
-            video={<VideoLinksSection bookingId={booking.id} />}
+            video={<VideoLinksSection
+              bookingId={booking.id}
+              items={videoItems(readyDeliverables, booking.id, true)}
+              hosting={hostingAvailable(admin.organizationId)}
+              download={booking.realtor_media_access === "download"}
+              cancelled={booking.status === "cancelled"}
+            />}
             manualLinks={
-              <ManualLinksPanel bookingId={booking.id} deliverables={visibleDeliverables} />
+              <ManualLinksPanel bookingId={booking.id} deliverables={visibleDeliverables.filter(d => !d.ready_at || (d.type !== "video" && d.type !== "aerial"))} />
             }
           />
         }
