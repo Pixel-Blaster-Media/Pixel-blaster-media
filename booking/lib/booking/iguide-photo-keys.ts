@@ -37,7 +37,8 @@ export function listingPhotos(bookingId: string, media: { photos: MediaLink[]; p
     const index = originals.findIndex(p => p.id === edit.id);
     if (seen.has(edit.id) || (index >= 0 && edit.id !== edit.original)) throw Error("Ambiguous gallery photo");
     seen.add(edit.id);
-    const item = { id: edit.id, label: "Lightroom edit", url: listingEditPreview(bookingId, edit.id, edit.version) };
+    const label = edit.source === "fotello" ? "Fotello edit" : edit.source === "device" ? "Studio photo" : "Lightroom edit";
+    const item = { id: edit.id, label, url: listingEditPreview(bookingId, edit.id, edit.version) };
     if (index === -1) photos.push(item);
     else photos[index] = item;
   }

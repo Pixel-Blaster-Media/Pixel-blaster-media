@@ -1,4 +1,5 @@
 import FotelloEditor from "./FotelloEditor";
+import BookingPhotoTools from "./BookingPhotoTools";
 import BookingLightroom from "@/components/media/BookingLightroom";
 import TourPreview from "@/components/media/TourPreview";
 import FloorPlanPreview from "@/components/media/FloorPlanPreview";
@@ -42,6 +43,8 @@ export default function MediaWorkflow({
   linked,
   cancelled,
   fotelloEnabled = false,
+  directPhotos = false,
+  photoFinalsEnabled = false,
   lightroomEnabled = false,
   photoDownloads = false,
   packageType,
@@ -61,6 +64,8 @@ export default function MediaWorkflow({
   linked: boolean;
   cancelled: boolean;
   fotelloEnabled?: boolean;
+  directPhotos?: boolean;
+  photoFinalsEnabled?: boolean;
   lightroomEnabled?: boolean;
   photoDownloads?: boolean;
   packageType?: string | null;
@@ -181,7 +186,13 @@ export default function MediaWorkflow({
   return (
     <>
       <ReleaseWatch waiting={waiting} />
-      {!cancelled && (linked || order.some((slug) => ["blue_print","ultimate","social_media_plus","social_media_special","iguide_tour","iguide_measurements"].includes(slug))) && (
+      {directPhotos && !cancelled && (
+        <BookingPhotoTools key={bookingId} bookingId={bookingId} fotello={fotelloEnabled}
+          fotelloInGallery={edits.filter(edit => edit.source === "fotello").length}
+          lightroom={lightroomEnabled && <BookingLightroom bookingId={bookingId}
+            studioPhotos={photoDownloads && !listing.previewOnly ? keyedPhotos(listing.photos) : []} />} />
+      )}
+      {!cancelled && (!directPhotos || waiting) && (linked || order.some((slug) => ["blue_print","ultimate","social_media_plus","social_media_special","iguide_tour","iguide_measurements"].includes(slug))) && (
         <section className="studio-panel space-y-1 px-4 py-3 text-sm" aria-label="Shoot progress">
           <h2 className="font-semibold">
             {!linked ? "Connect this shoot to iGUIDE" : waiting ? "Waiting for iGUIDE" :
@@ -209,7 +220,7 @@ export default function MediaWorkflow({
               ? "iGUIDE cover only"
               : photos.length
                 ? photos.length + (photos.length === 1 ? " photo" : " photos")
-                : "Photos"}
+                : directPhotos ? "Listing gallery" : "Photos"}
           </h2>
           <p className="mt-1 text-sm text-realtor-muted">
             {photos.length || incumbent.length
@@ -218,6 +229,8 @@ export default function MediaWorkflow({
                   ? "The individual photos haven’t synced. You can still try the gallery ZIP."
                   : "iGUIDE hasn’t supplied individual photos yet."
                 : edits.length ? "Shared listing photos" : "From iGUIDE"
+              : directPhotos
+                ? "Photos you add will appear here for sorting and review."
               : waiting
                 ? "iGUIDE photos will appear here if included at release."
                 : received
@@ -239,14 +252,14 @@ export default function MediaWorkflow({
             download
           />
         ) : (
-          setup
+          !directPhotos && setup
         )}
       </div>
-      {lightroomEnabled && !cancelled && (
+      {lightroomEnabled && !directPhotos && !cancelled && (
         <BookingLightroom key={"lr-" + bookingId} bookingId={bookingId}
           studioPhotos={photoDownloads && !listing.previewOnly ? keyedPhotos(listing.photos) : []} />
       )}
-      {fotelloEnabled && !cancelled && <FotelloEditor key={bookingId} bookingId={bookingId} />}
+      {fotelloEnabled && !directPhotos && !cancelled && <FotelloEditor key={bookingId} bookingId={bookingId} />}
       <Links items={photoLinks} />
       {!cancelled && linked && (previewOnly || (!photos.length && incumbent.length > 0)) ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
@@ -264,13 +277,13 @@ export default function MediaWorkflow({
             </Link>
           </div>
         </div>
-      ) : !cancelled && !photos.length && (
+      ) : !directPhotos && !cancelled && !photos.length && (
         <p className="text-sm text-realtor-muted">
           Virtual staging and decluttering need individual photos. Connect an iGUIDE gallery to prepare a room or open an approved photo if your studio has AI editing enabled.
         </p>
       )}
       <ListingGallery operator download={photoDownloads && !previewOnly} feedbackEnabled={!previewOnly} items={photos} bookingId={cancelled || previewOnly ? undefined : bookingId}>
-        <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />
+        {photoFinalsEnabled && <PhotoFinalsWorkspace bookingId={bookingId} operator incumbent={incumbent} />}
       </ListingGallery>
       {autoHDREnabled || autoenhanceEnabled ? (
         <details className="border border-realtor-primary/15 bg-white px-4 py-2">

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import {
   Aperture,
   ArrowUpRight,
@@ -10,26 +10,47 @@ import {
   Upload,
 } from "lucide-react";
 import { useFinalsDirty } from "@/components/media/FinalsNavigationOwner";
-import { action, inspectFiles, putFile } from "@/lib/integrations/fotello/browser";
+import {
+  action,
+  inspectFiles,
+  prepareUpload,
+  putFile,
+  reviewFiles,
+} from "@/lib/integrations/fotello/browser";
+import type { LocalPhoto } from "@/lib/integrations/fotello/preview";
 import { describeGroups } from "@/lib/integrations/fotello/brackets";
 import {
   canSend,
   EditorError,
   FORMATS,
+  MAX_FILES,
   isProcessing,
   type Counts,
   type Snapshot,
   type Settings,
 } from "@/lib/integrations/fotello/editor";
 import { EditSetup } from "./FotelloSetup";
+import { UploadPhotos } from "./FotelloPhotos";
 
-type Selection = Awaited<ReturnType<typeof inspectFiles>>;
+type Review = Awaited<ReturnType<typeof reviewFiles>>;
+type Selection = Map<string, LocalPhoto>;
 const secondary = "studio-secondary gap-2 disabled:opacity-50";
 const text = "text-sm leading-relaxed text-realtor-muted";
 
-export default function FotelloEditor({ bookingId }: { bookingId: string }) {
+export default function FotelloEditor({
+  bookingId, onSession, onReceive, refreshRef,
+}: {
+  bookingId: string;
+  onSession?: (session: Snapshot) => void;
+  onReceive?: () => void;
+  refreshRef?: Ref<() => Promise<void>>;
+}) {
   const endpoint = "/api/admin/fotello/" + bookingId;
   const [session, setSession] = useState<Snapshot>();
+  useEffect(() => {
+    if (session) onSession?.(session);
+  }, [session, onSession]);
+  const [picks, setPicks] = useState<Review[]>([]);
   const [selection, setSelection] = useState<Selection>();
   const [link, setLink] = useState("");
   const [linking, setLinking] = useState(false);
@@ -53,7 +74,11 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
   const waiting = shots.filter((s) => s.status === "waiting").length;
   const uploaded = batch?.files.filter((f) => f.ready).length ?? 0;
   const processing = shots.some(isProcessing) && !session?.claim;
-  const dirty = !!selection || (!!busy && busy !== "Checking Fotello…");
+  const needed = batch?.files.filter((f) => !f.ready && !selection?.has(f.hash)).length ?? 0;
+  const dirty =
+    (!batch && !!picks.length) ||
+    (!!selection?.size && !!batch && uploaded < batch.files.length) ||
+    (!!busy && busy !== "Checking Fotello…");
   useFinalsDirty(dirty);
   const run = useCallback(
     async (message: string, fn: (signal: AbortSignal) => Promise<void>) => {
@@ -103,6 +128,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       }),
     [endpoint, run],
   );
+  useImperativeHandle(refreshRef, () => () => refresh(true), [refresh]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -148,6 +174,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
         setArchive(res.url);
         setLink("");
         setLinking(false);
+        setPicks([]);
         setSelection(undefined);
         setPreview(undefined);
         setConfirmed(false);
@@ -159,7 +186,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
     let s = start;
     const files = s.batch!.files;
     const missing = files.filter((f) => !f.ready);
-    if (missing.some((f) => !picked.byHash.has(f.hash)))
+    if (missing.some((f) => !picked.has(f.hash)))
       throw new EditorError(
         "Select the same originals for this shoot. Some remaining files didn’t match.",
       );
@@ -172,7 +199,7 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       const uploadId = ticket.session.batch?.files.find((f) => f.hash === file.hash)?.uploadId;
       if (!ticket.url || !uploadId)
         throw new EditorError("Couldn’t verify the upload destination.");
-      await putFile(ticket.url, picked.byHash.get(file.hash)!, signal);
+      await putFile(ticket.url, picked.get(file.hash)!.file, signal);
       const res = await action(endpoint, signal, "uploaded", ticket.session.revision, {
         hash: file.hash,
         uploadId,
@@ -181,32 +208,53 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
       setSession(s);
       done++;
     }
-    if (done === files.length) setSelection(undefined);
   }
   function pick(files: File[]) {
-    if (!session || !files.length) return;
+    if (!session?.canEdit || !files.length) return;
     void run("Checking files…", async (signal) => {
+      if (!batch) {
+        if (picks.reduce((n, pick) => n + pick.photos.length, files.length) > MAX_FILES)
+          throw new EditorError(
+            "Choose up to " + MAX_FILES + " files in total. Your earlier choices are still here.",
+          );
+        const local = await reviewFiles(files, signal, setBusy);
+        setPicks((old) => [...old, local]);
+        return;
+      }
       const chosen = await inspectFiles(files, signal, setBusy);
       signal.throwIfAborted();
-      setSelection(chosen);
-      if (batch) await upload(signal, session, chosen);
+      // A shoot can span more than one card or folder. Keep only matches for
+      // the current draft and wait for every missing original before resuming.
+      const matches: Selection = new Map();
+      for (const { hash } of batch.files) {
+        const photo = chosen.previews.get(hash) ?? selection?.get(hash);
+        if (photo) matches.set(hash, photo);
+      }
+      setSelection(matches);
+      if (batch.files.every((f) => f.ready || matches.has(f.hash)))
+        await upload(signal, session, matches);
     });
   }
-  function start(groups: number[], settings: Settings) {
-    if (!session || !selection) return;
-    void run("Saving groups…", async (signal) => {
+  function start(photos: LocalPhoto[], groups: number[], settings: Settings) {
+    if (!session?.canEdit || batch || !picks.length || !photos.length) return;
+    void run("Checking files…", async (signal) => {
+      const picked = await prepareUpload(photos, signal, setBusy);
+      setBusy("Saving groups…");
       const result = await action(endpoint, signal, "draft", session.revision, {
-        files: selection.items,
+        files: picked.items,
         groups,
         settings,
       });
+      setSelection(picked.previews);
+      setPicks([]);
       setSession(result.session);
-      await upload(signal, result.session, selection);
+      await upload(signal, result.session, picked.previews);
     });
   }
   function send() {
     if (!confirmed || !session) return;
     setConfirmed(false);
+    setSelection(undefined);
     void run("Sending edits…", async (signal) => {
       let s = session;
       while (canSend(s) && !paused.current) {
@@ -287,14 +335,14 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
           pick(files);
         }}
       />
-      {empty && !selection && (
+      {empty && (!picks.length || !session.canEdit) && (
         <div className="space-y-3">
           {!showLink ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <h4 className="font-semibold">Edit this shoot</h4>
                 <p className={text}>
-                  Choose RAW, JPEG or TIFF files together. Review single photos and HDR sets before sending.
+                  Choose RAW, JPEG or TIFF files. Preview and check the photos you want before uploading.
                 </p>
               </div>
               <div className="flex w-full flex-wrap gap-2 sm:w-auto">
@@ -361,16 +409,15 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
           )}
         </div>
       )}
-      {empty && selection && (
+      {empty && session.canEdit && picks.length > 0 && (
         <fieldset disabled={!!busy} className="min-w-0">
           <EditSetup
-            files={selection.items}
-            suggested={selection.suggested}
+            picks={picks}
             onStart={start}
-            onReset={() => {
-              setSelection(undefined);
+            onAdd={() => input.current?.click()}
+            onCancel={() => {
+              setPicks([]);
               setError("");
-              input.current?.click();
             }}
           />
         </fieldset>
@@ -396,6 +443,13 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
               {processing && " · Checking progress automatically"}
             </p>
           </div>
+          {!listing && selection && session?.canEdit && (
+            <UploadPhotos
+              files={batch.files}
+              previews={selection}
+              uploading={busy.startsWith("Uploading")}
+            />
+          )}
           {session?.claim && (
             <p role="alert" className="text-sm text-amber-900">
               Waiting for a receipt from Fotello. Refresh to check. If this persists, check your
@@ -417,20 +471,23 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
               {uploaded < batch.files.length && (
                 <div className="space-y-2">
                   <p className={text}>
-                    Resume with the same original files. Completed uploads are skipped.
+                    {selection && needed
+                      ? "Choose " + needed + (needed === 1 ? " more original" : " more originals") +
+                        " to resume. You can select one folder at a time."
+                      : "Resume with the same original files. Completed uploads are skipped."}
                   </p>
                   <button
                     type="button"
                     className="studio-primary"
                     onClick={() =>
-                      selection
+                      selection && !needed
                         ? void run("Resuming…", (signal) => upload(signal, session, selection))
                         : input.current?.click()
                     }
                   >
-                    Resume upload
+                    {selection && needed ? "Choose missing files" : "Resume upload"}
                   </button>
-                  {selection && (
+                  {selection && !needed && (
                     <button
                       type="button"
                       className="ml-3 min-h-11 text-sm font-semibold underline"
@@ -524,8 +581,9 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
             {processing && !busy && !session?.claim && !canSend(session)
               ? "Fotello is processing. You can close this tab and check back later. "
               : ""}
-            Private edits only. Check the count, download originals, then finish locally.
-            Upload only your final JPEGs to the listing.
+            {onReceive
+              ? "Use From Fotello to choose finished photos for the listing."
+              : "Private edits only. Check the count, download originals, then finish locally. Upload only your final JPEGs to the listing."}
           </p>
           {counts && (
             <p className="text-sm font-semibold">
@@ -536,10 +594,15 @@ export default function FotelloEditor({ bookingId }: { bookingId: string }) {
             </p>
           )}
           <div className="flex flex-wrap items-center gap-2">
+            {onReceive && (!batch || !!ready) && (
+              <button type="button" className="studio-primary" disabled={!!busy} onClick={onReceive}>
+                Bring in finished photos
+              </button>
+            )}
             {!!ready && !preview && (
               <button
                 type="button"
-                className="studio-primary"
+                className={onReceive ? secondary : "studio-primary"}
                 disabled={!!busy}
                 onClick={() => manage("photo", finished[0])}
               >

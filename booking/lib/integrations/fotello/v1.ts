@@ -121,11 +121,11 @@ export function fotelloV1(token: string) {
         return unexpected();
       return { status: status as Shot["status"], variantId: id(data.variant_id) };
     },
-    async download(listing: string, variant?: string) {
+    async download(listing: string, variant?: string, size: "original" | "mls" = "original") {
       const { data } = await request("prepare-download", {
         listing_id: id(listing),
         sections: ["photos"],
-        photo_formats: ["original"],
+        photo_formats: [size],
         ...(variant ? { filters: { variant_ids: [id(variant)] } } : {}),
       });
       const { processed_items: processed, total_items: total } = data;

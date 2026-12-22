@@ -1,0 +1,8 @@
+{
+  "app/admin/bookings/[id]/FotelloEditor.tsx": "c67ad8fae0040d6798794f0d67e12278a947a2fe93884c99fa5c114cc32c5868",
+  "app/admin/bookings/[id]/FotelloPhotos.tsx": "f47f6d253c7c67c29edd6e2c7c61500172d4c5f392fd59eb407096aa53e12c12",
+  "app/admin/bookings/[id]/FotelloSetup.tsx": "77caa9c047a4bbf3c80a4cb79d3a85c994e3718235ab43156ae5ce8c1dc0be03",
+  "app/admin/bookings/[id]/BookingPhotoTools.tsx": "91a092061322b00e4bbe6afd1c4ff9d7b9ca58d83b1bf29a596aac99b3cb6784",
+  "app/admin/bookings/[id]/MediaWorkflow.tsx": "8ed188ef0ed5f1bd5041b68144575b984709fe0d960fc117c77069e25d6a42e1",
+  "app/admin/bookings/[id]/page.tsx": "8c14a88ec4a3dad652ef923de0fa29b34e7a374b1246079e1aab001f84c989c2"
+}

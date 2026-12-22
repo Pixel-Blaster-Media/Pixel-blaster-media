@@ -1,34 +1,33 @@
 import { EditorError, MAX_FILES, validateFile, type Reply, type Source } from "./editor.ts";
 import { suggestBrackets, type Capture } from "./brackets.ts";
+import { previewSource, type LocalPhoto } from "./preview.ts";
 
-export async function inspectFiles(
-  chosen: File[],
-  signal: AbortSignal,
-  progress: (message: string) => void,
-) {
+type Progress = (message: string) => void;
+export async function reviewFiles(chosen: File[], signal: AbortSignal, progress: Progress) {
   if (!chosen.length || chosen.length > MAX_FILES)
     throw new EditorError("Choose up to " + MAX_FILES + " originals at once.");
   chosen.forEach((file) => validateFile(file.name, file.size));
   // The default API is shared by the browser ESM and Node CommonJS builds.
   const { parse } = (await import("exifr")).default;
-  const items: Source[] = [];
+  const photos: LocalPhoto[] = [];
   const tags: (Capture | null)[] = [];
-  const byHash = new Map<string, File>();
-  for (const file of chosen.sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }))) {
+  const order = new Intl.Collator("en", { numeric: true });
+  for (const file of [...chosen].sort((a, b) => order.compare(a.name, b.name))) {
     signal.throwIfAborted();
-    progress("Checking file " + (items.length + 1) + " of " + chosen.length + "…");
-    const buffer = await file.arrayBuffer();
-    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", buffer)), (x) =>
-      x.toString(16).padStart(2, "0"),
-    ).join("");
-    if (byHash.has(hash))
-      throw new EditorError(file.name + " duplicates another file. Choose it only once.");
-    byHash.set(hash, file);
-    items.push({ name: file.name, bytes: file.size, hash });
-    const meta = await parse(buffer.slice(0, 1024 * 1024), {
-      pick: ["Model", "DateTimeOriginal", "ExposureCompensation"],
+    progress("Reading photo " + (photos.length + 1) + " of " + chosen.length + "…");
+    const head = await file
+      .slice(0, /\.jpe?g$/i.test(file.name) ? 256 * 1024 : 2 * 1024 * 1024)
+      .arrayBuffer();
+    const meta = await parse(head, {
+      pick: ["Model", "DateTimeOriginal", "ExposureCompensation", "Orientation"],
+      translateValues: false,
       gps: false,
     }).catch(() => null);
+    photos.push({
+      file,
+      ...previewSource(file, head, meta?.Orientation ?? 1),
+      ev: Number.isFinite(meta?.ExposureCompensation) ? meta.ExposureCompensation : undefined,
+    });
     tags.push(
       meta?.DateTimeOriginal instanceof Date &&
         typeof meta.Model === "string" &&
@@ -41,7 +40,38 @@ export async function inspectFiles(
         : null,
     );
   }
-  return { items, byHash, suggested: suggestBrackets(tags) };
+  signal.throwIfAborted();
+  return { photos, suggested: suggestBrackets(tags) };
+}
+
+// Keep the checked originals in their reviewed order. No full RAW reads for
+// skipped exposures, and no preview bytes in the serializable source list.
+export async function prepareUpload(photos: LocalPhoto[], signal: AbortSignal, progress: Progress) {
+  const items: Source[] = [];
+  const byHash = new Map<string, File>();
+  const previews = new Map<string, LocalPhoto>();
+  for (const photo of photos) {
+    signal.throwIfAborted();
+    progress("Checking file " + (items.length + 1) + " of " + photos.length + "…");
+    const file = photo.file;
+    const hash = Array.from(
+      new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
+      (x) => x.toString(16).padStart(2, "0"),
+    ).join("");
+    signal.throwIfAborted();
+    if (byHash.has(hash))
+      throw new EditorError(file.name + " duplicates another file. Choose it only once.");
+    byHash.set(hash, file);
+    previews.set(hash, photo);
+    items.push({ name: file.name, bytes: file.size, hash });
+  }
+  return { items, byHash, previews };
+}
+
+// A saved draft has fixed groups. Resume matches by content, never by filename.
+export async function inspectFiles(chosen: File[], signal: AbortSignal, progress: Progress) {
+  const { photos, suggested } = await reviewFiles(chosen, signal, progress);
+  return { ...(await prepareUpload(photos, signal, progress)), suggested };
 }
 
 export async function action(

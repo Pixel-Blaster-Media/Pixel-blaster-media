@@ -33,11 +33,11 @@ const mocks = {
   "@/lib/email/resend":
     'import {prepareDeliveryEmail as prepare} from "./lib/email/resend.ts"; export const sendEmail=async m=>fixture.send(m); export async function prepareDeliveryEmail(org,settings){return await prepare(org,settings)?sendEmail:null;}',
   "@/lib/integrations/credentials":
-    "export const getCredential=async(provider,key,env,org)=>org===fixture.admin.organizationId?fixture.mailKey:null;",
+    "export const getCredential=async(provider,key,env,org)=>org===fixture.admin.organizationId?fixture.mailKey:null; export const getCredentialStrict=(...args)=>fixture.credential(...args);",
   "@/lib/email/settings":
     "export const getOrganizationEmailSettings=async()=>({invoiceTiming:fixture.timing,fromName:'Test studio'}),formatFromAddress=v=>v;",
   "@/lib/notifications/push": "export const sendPushToProfile=async(o,p,m)=>fixture.alerts.push({o,p,m});",
-  "@/lib/auth/require-admin": "export const requireAdmin=async()=>fixture.admin;",
+  "@/lib/auth/require-admin": "export class AdminAccessError extends Error {} export const requireAdmin=async()=>fixture.admin;",
   "@/lib/booking/availability":
     "export const BUSINESS_TZ='America/Toronto',businessDateTimeLocalToUtc=()=>{};",
   "next/cache": "export function revalidatePath(){}",
@@ -71,6 +71,10 @@ const bundle = await build({
  export {createDeliveryInvoice,sendDeliveryReadyEmail,manageScheduledDelivery,sendTestDeliveryEmail} from "./${actions}";
  export * from "./lib/listing-workflow/review";
  export * from "./lib/listing-workflow/queue";
+ export * as additions from "./app/api/admin/listing-photos/[bookingId]/route";
+ export * as listing from "./lib/booking/listing-edits";
+ export * as proof from "./app/api/listing-proof/[bookingId]/route";
+ export {downloadIGuidePhotos} from "./lib/booking/iguide-download";
  export * as route from "./app/api/bookings/[bookingId]/workspace/route";`,
   },
   platform: "node",
@@ -93,6 +97,7 @@ const bundle = await build({
               "@/lib/email/settings",
               "@/lib/notifications/push",
               "@/lib/auth/current-user",
+              "@/lib/auth/require-admin",
               "@/lib/media/finals/production",
               "@/lib/media/photo-studio/gallery-r2",
               "@/lib/booking/availability",
@@ -175,6 +180,10 @@ export function workflowFixture(
   };
   const tables = {
     bookings: [booking],
+    booking_listing_photos: [],
+    booking_lightroom_jobs: [],
+    booking_fotello_sessions: [],
+    properties: [{ ...booking.properties, archived_at: null }],
     profiles: [ownerProfile, { id: actorId, organization_id: org, archived_at: null, email: admin.email }],
     organization_members: [{ profile_id: actorId, organization_id: org, role: "owner" }],
     catalog_items: [],
@@ -316,6 +325,7 @@ export function workflowFixture(
           if (adding) {
             if (
               (t === "listing_delivery_jobs" && rows.length) ||
+              (t === "booking_listing_photos" && rows.some(r => r.organization_id === adding.organization_id && r.booking_id === adding.booking_id)) ||
               (t === "listing_activity" && adding.dedupe && rows.some((r) => r.dedupe === adding.dedupe))
             )
               return resolve({ data: null, error: { code: "23505" } });
@@ -375,7 +385,8 @@ export function workflowFixture(
     mod,
     createRequire(import.meta.url),
     { env },
-    () => {
+    (...args) => {
+      if (fixture.fetch) return fixture.fetch(...args);
       throw Error("No network");
     },
     fixture,

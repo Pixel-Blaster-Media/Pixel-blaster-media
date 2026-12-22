@@ -1377,6 +1377,10 @@ export interface Database {
         booking_id: string; property_id: string; owner_id: string; state: Json; revision: string; paused: boolean;
         issue: string | null; attempts: number; next_at: string; lease_until: string; checked_at: string | null;
       }, "paused" | "issue" | "attempts" | "next_at" | "lease_until" | "checked_at">;
+      booking_listing_photos: WorkflowTable<{
+        organization_id: string; actor_id: string; booking_id: string; property_id: string; owner_id: string;
+        revision: string; gallery_revision: string | null; pending: Json; published: Json; last_count: number;
+      }, "pending" | "published" | "gallery_revision" | "last_count">;
       booking_fotello_sessions: WorkflowTable<{
         organization_id: string;
         booking_id: string;

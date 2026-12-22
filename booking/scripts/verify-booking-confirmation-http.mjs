@@ -76,13 +76,14 @@ const transport = http.createServer(async (request,response) => {
         archived_at:archived ? timestamp : null,bookings:timeline,
       }]);
     }
-    if (request.method === 'GET' && table === 'booking_lightroom_jobs') {
+    if (request.method === 'GET' && ['booking_lightroom_jobs','booking_listing_photos'].includes(table)) {
+      const direct = table === 'booking_listing_photos';
       assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
       assert.equal(url.searchParams.get('property_id'),`eq.${propertyId}`);
       assert.equal(url.searchParams.get('booking_id'),`eq.${bookingId}`);
       assert.equal(url.searchParams.get('owner_id'),`eq.${actor}`);
-      assert.equal(url.searchParams.get('select'),'actor_id,state');
-      if (portalState === 'edits-unavailable') return json(response,503,{message:'Synthetic approval read error'});
+      assert.equal(url.searchParams.get('select'),direct ? 'actor_id,published' : 'actor_id,state');
+      if (portalState === (direct ? 'library-unavailable' : 'edits-unavailable')) return json(response,503,{message:'Synthetic approval read error'});
       return json(response,200,[]);
     }
     if (request.method === 'GET' && table === 'deliverables') {
@@ -94,7 +95,7 @@ const transport = http.createServer(async (request,response) => {
         assert.equal(url.searchParams.get('ready_at'),'not.is.null');
         assert.equal(url.searchParams.get('source'),'neq.fotello');
       }
-      if (portalState === 'edits-unavailable' && isDetail) return json(response,200,[{
+      if (['edits-unavailable','library-unavailable'].includes(portalState) && isDetail) return json(response,200,[{
         id:itemId, booking_id:bookingId, ready_at:timestamp, type:'photo_gallery', source:'iguide',
         metadata:{portal_id:'test_portal',photo_source:'gallery',image_urls:['https://youriguide.com/example/unverified-source.jpg']},
       }]);
@@ -130,7 +131,7 @@ const transport = http.createServer(async (request,response) => {
         assert.equal(url.searchParams.get('organization_id'),`eq.${org}`);
         return json(response,200,{
           ...timeline[1],owner_id:actor,organization_id:org,property_id:propertyId,allow_staging_requests:false,
-          ...(portalState==='edits-unavailable' ? {iguide_id:'example',iguide_portal_id:'test_portal'} : {}),
+          ...(['edits-unavailable','library-unavailable'].includes(portalState) ? {iguide_id:'example',iguide_portal_id:'test_portal'} : {}),
           realtor_media_access:portalState==='proof'?'view':'download',
           properties:{id:propertyId,owner_id:actor,street_address:'456 Private Rebook Street',city:'Hamilton',postal_code:'L8P 4S8'},
         });
@@ -246,12 +247,14 @@ try {
   await retryDetail.click();
   await page.getByText(/Some files couldn’t be loaded/).waitFor();
   await openWebsite.waitFor();
-  portalState = 'edits-unavailable';
-  await page.reload();
-  await page.getByText(/Some files couldn’t be loaded/).waitFor();
-  await openWebsite.waitFor();
-  assert.equal(await page.locator('a[href*="iguide-photos"]').count(),0);
-  assert.ok(!(await page.content()).includes('unverified-source.jpg'));
+  for (const unavailableSource of ['edits-unavailable','library-unavailable']) {
+    portalState = unavailableSource;
+    await page.reload();
+    await page.getByText(/Some files couldn’t be loaded/).waitFor();
+    await openWebsite.waitFor();
+    assert.equal(await page.locator('a[href*="iguide-photos"]').count(),0);
+    assert.ok(!(await page.content()).includes('unverified-source.jpg'));
+  }
   portalState = 'ready';
   await page.reload();
   await openWebsite.waitFor();
