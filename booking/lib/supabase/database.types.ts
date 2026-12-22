@@ -1368,6 +1368,17 @@ type ListingGalleryItemsTable = CanonicalMediaTable<{
 export interface Database {
   public: {
     Tables: {
+      floor_plan_devices: WorkflowTable<{
+        organization_id: string; actor_id: string; revision: string;
+        pairing_hash: string | null; pairing_expires_at: string | null;
+        device_hash: string | null; last_seen_at: string | null;
+      }, "revision" | "pairing_hash" | "pairing_expires_at" | "device_hash" | "last_seen_at">;
+      floor_plan_renders: WorkflowTable<{
+        organization_id: string; booking_id: string; actor_id: string; source_key: string; revision: string;
+        state: "queued" | "rendering" | "ready" | "failed" | "cancelled";
+        queued_at: string; lease_until: string | null; attempts: number; levels: string[];
+        completed: number; issue: "source" | "unsupported" | "render" | "storage" | "timeout" | "changed" | null;
+      }, "revision" | "queued_at" | "lease_until" | "attempts" | "completed" | "issue" | "levels">;
       lightroom_accounts: WorkflowTable<{
         organization_id: string; actor_id: string; account_id: string; catalog_id: string;
         sealed: string; revision: string; refresh_until: string; auto_fotello: boolean; sample: Json | null;

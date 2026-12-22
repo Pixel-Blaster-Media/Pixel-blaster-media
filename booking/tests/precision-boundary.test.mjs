@@ -1,3 +1,4 @@
+import { floorPlanFiles, panelFile, beforeFloorPlans } from "./helpers/floor-plan-boundary.mjs";
 import { beforeQuickBooks, quickBooksPaths } from "./helpers/quickbooks-boundary.mjs";
 import { beforeBetaOnboarding, betaOnboardingPaths } from "./helpers/beta-onboarding-boundary.mjs";
 import { beforeShootReview, shootReviewPaths } from "./helpers/shoot-review-boundary.mjs";
@@ -20,6 +21,14 @@ import {beforeCustomerBookingNoticeUi,customerBookingNoticeUiPaths} from './help
 import {beforeWebsiteGalleryUi,websiteGalleryUiPaths} from './helpers/website-gallery-ui-boundary.mjs';
 import { accessChanges, beforeAccessUi, beforeDecemberBookingUi, themeChanges, beforeThemeUi } from './helpers/booking-december-ui-boundary.mjs';
 const base = '3039dbc357f78b3c9a97d5dbe1d5c0c54785f85f';
+test("private 3D plans change only the booking screen, its media panel and the new controls", () => {
+  const cwd = new URL("..", import.meta.url);
+  assert.deepEqual([...floorPlanFiles].sort(), ["app/admin/bookings/[id]/MediaWorkflow.tsx", "app/admin/bookings/[id]/page.tsx", panelFile]);
+  for (const path of floorPlanFiles) {
+    const source = readFileSync(new URL(path, cwd), "utf8");
+    assert.notEqual(beforeFloorPlans(path, source), source);
+  }
+});
 test("QuickBooks changes are pinned against the pre-integration release", () => {
   const cwd = new URL("..", import.meta.url);
   for (const path of quickBooksPaths) {
@@ -137,6 +146,7 @@ test('historical skin changes remain exact after bounded finals UI and OTP lifec
   // Finals UI and ConfirmForm's separately tested OTP lifecycle fix are not
   // part of the earlier presentation-only release.
   const presentationFiles = files.map(f => f.replace(/^booking\//, ''))
+    .filter(f => f !== panelFile)
     // Only the three billing-only screens pinned above have no older UI guard.
     .filter(f => !["app/admin/bookings/[id]/InvoiceSection.tsx", "app/admin/settings/integrations/ItemPicker.tsx",
       "app/portal/invoices/[bookingId]/page.tsx"].includes(f) || !quickBooksPaths.includes(f))

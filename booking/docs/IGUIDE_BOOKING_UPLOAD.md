@@ -23,7 +23,7 @@ The booking opens on **Photos**. Its header shows the shoot status separately fr
 | Photos | Individual gallery images when available. A single cover is labelled as a preview. MLS and high-resolution ZIP buttons appear for supplied packages. Open **Your uploads & approvals** for private JPEGs. |
 | Videos | Add video file or viewing links. Videos stay separate from the iGUIDE tour. |
 | Virtual tours | Review the branded and unbranded tours. Use **Manage iGUIDE & sync again** for an existing release. |
-| Floor plans | Available feet and metres PDFs, plus named floor images when supplied. Change units to see the other set. |
+| Floor plans | Available feet and metres PDFs, plus named floor images when supplied. Change units to see the other set. One authorized operator can also request [private 3D drafts](FLOOR_PLAN_3D.md) manually. |
 | Website | Review gallery options and publish the property site separately. |
 | Delivery | Review the links and recipients before sending. |
 

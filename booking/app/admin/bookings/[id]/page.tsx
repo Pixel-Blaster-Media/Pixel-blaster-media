@@ -1,3 +1,4 @@
+import { enabled as floorPlansEnabled } from "@/lib/floor-plans/access";
 import { canAddPhotos, readListingEdits } from "@/lib/booking/listing-edits";
 import { finalsExecutionAllowed } from "@/lib/media/finals/production-config";
 import { config as lightroomConfig, allowed as canSync } from "@/lib/integrations/lightroom/oauth";
@@ -496,6 +497,8 @@ export default async function BookingDetailPage({
               organizationId: admin.organizationId, bookingId: booking.id, propertyId: property.id,
             })}
             lightroomEnabled={!!lr?.studio && canSync(lr, admin) && ["confirmed", "shot", "editing"].includes(booking.status)}
+            renderPlans={activeTabId === "plans" && floorPlansEnabled(admin.organizationId, admin.userId) &&
+              readyDeliverables.some(d => d.type === "floor_plan" && d.source === "iguide")}
             edits={edits}
             photoOffer={photoOffer}
             listing={listing}
