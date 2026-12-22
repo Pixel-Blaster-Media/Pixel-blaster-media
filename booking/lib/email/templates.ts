@@ -504,6 +504,8 @@ export function deliveryReadyEmail({
   streetAddress,
   portalLink,
   deliverables,
+  pending = [],
+  update = false,
   invoiceUrl,
   coverUrl,
   measurements,
@@ -516,6 +518,8 @@ export function deliveryReadyEmail({
     url: string;
     category?: DeliveryLinkCategory;
   }>;
+  pending?: string[];
+  update?: boolean;
   /** Optional verified public iGUIDE cover for this booking. */
   coverUrl?: string | null;
   measurements?: IGuideDeliveryMeasurements | null;
@@ -524,6 +528,12 @@ export function deliveryReadyEmail({
 }) {
   const firstName = contactName.split(" ")[0] || contactName;
   const groupedLinks = renderDeliveryLinkGroups(deliverables);
+  const title = pending.length || update ? "Listing media update" : "Listing media ready";
+  const greeting = pending.length
+    ? "here’s what’s ready so far for your listing."
+    : update
+      ? "here are the latest links for your listing."
+      : "your listing media is ready to view and download.";
 
   const html = `
     <!doctype html>
@@ -533,16 +543,17 @@ export function deliveryReadyEmail({
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <meta name="color-scheme" content="light">
       <meta name="supported-color-schemes" content="light">
-      <title>Listing media ready</title>
+      <title>${title}</title>
     </head>
     <body style="margin:0;padding:0;background-color:#f3f6f5;color:#152c2d;font-family:Arial,Helvetica,sans-serif;">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#f3f6f5">
         <tr><td align="center" style="padding:28px 12px;">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" bgcolor="#ffffff" style="max-width:600px;background-color:#ffffff;border:1px solid #dce8e6;border-radius:16px;">
             <tr><td style="padding:28px 26px 20px;border-top:4px solid #126e73;border-radius:16px 16px 0 0;">
-              <p style="margin:0 0 12px;color:#126e73;font-size:11px;font-weight:bold;letter-spacing:2px;line-height:16px;">LISTING MEDIA READY</p>
+              <p style="margin:0 0 12px;color:#126e73;font-size:11px;font-weight:bold;letter-spacing:2px;line-height:16px;">${title.toUpperCase()}</p>
               <h1 style="margin:0 0 12px;color:#152c2d;font-size:30px;line-height:36px;letter-spacing:-.4px;">${escape(streetAddress)}</h1>
-              <p style="margin:0;color:#445b5b;font-size:15px;line-height:23px;">Hi ${escape(firstName)}, your listing media is ready to view and download.</p>
+              <p style="margin:0;color:#445b5b;font-size:15px;line-height:23px;">Hi ${escape(firstName)}, ${greeting}</p>
+              ${pending.length ? `<p style="margin:8px 0 0;color:#445b5b;font-size:14px;line-height:21px;"><strong>Still to come</strong> · ${escape(pending.join(" · "))}</p>` : ""}
             </td></tr>
             ${coverUrl
               ? `<tr><td style="padding:0 26px 18px;"><img src="${escape(coverUrl)}" alt="Cover photo for ${escape(streetAddress)}" width="546" style="display:block;width:100%;max-width:546px;height:auto;border:0;border-radius:10px;" /></td></tr>`
@@ -566,7 +577,7 @@ export function deliveryReadyEmail({
     </body></html>
   `;
   return {
-    subject: `Your listing media is ready — ${streetAddress}`,
+    subject: `${pending.length || update ? "Listing media update" : "Your listing media is ready"} — ${streetAddress}`,
     html,
   };
 }
