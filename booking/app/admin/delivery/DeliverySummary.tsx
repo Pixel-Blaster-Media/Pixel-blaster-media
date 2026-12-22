@@ -62,12 +62,14 @@ export default async function DeliverySummary({
                 "rounded-full border px-2.5 py-1 text-xs " +
                 (ready
                   ? "border-teal-200 bg-teal-50 text-teal-800"
-                  : "border-amber-200 bg-amber-50 text-amber-900")
+                  : c.canWait
+                    ? "border-realtor-primary/15 bg-realtor-primary/5"
+                    : "border-amber-200 bg-amber-50 text-amber-900")
               }
             >
               {ready ? "✓ " : ""}
               {c.label}
-              {c.state === "confirm" ? " · Review" : c.state === "missing" ? " · " + c.hint : ""}
+              {c.canWait ? " · Later" : c.state === "confirm" ? " · Review" : !ready ? " · " + c.hint : ""}
             </Link>
           );
         })}

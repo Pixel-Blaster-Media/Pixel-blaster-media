@@ -12,13 +12,20 @@ export type Evidence = {
   tours: number;
   plans: number;
   videos: number;
+  reelOnly?: boolean;
   aerial: boolean;
   staged: boolean;
   linked: boolean;
   packageType?: string | null;
   requests: number;
 };
-export type Check = { label: string; state: "ready" | "missing" | "confirm"; tab: string; hint: string };
+export type Check = {
+  label: string;
+  state: "ready" | "missing" | "confirm";
+  tab: string;
+  hint: string;
+  canWait?: true;
+};
 
 const defaults: Record<string, string[]> = {
   photos: ["photos"],
@@ -94,9 +101,16 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
   if (required.has("plans"))
     add("Floor plans", "plans", !!e.plans, e.linked ? "Waiting for floor plans" : "Add floor plans");
   const both = required.has("video") && required.has("reel");
-  if (required.has("video")) add("Video tour", "videos", e.videos >= 1, "Add video");
+  // When the reel was delivered first, the tour is still outstanding.
+  const reelFirst = both && e.videos === 1 && e.reelOnly;
+  if (required.has("video")) add("Video tour", "videos", e.videos >= 1 && !reelFirst, "Add video");
   if (required.has("reel"))
-    add("Social reel", "videos", e.videos >= (both ? 2 : 1), both ? "Add a separate reel" : "Add the reel");
+    add(
+      "Social reel",
+      "videos",
+      reelFirst || e.videos >= (both ? 2 : 1),
+      both ? "Add a separate reel" : "Add the reel",
+    );
   if (required.has("aerial"))
     add(
       "Drone add-on",
@@ -118,6 +132,11 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
   if (!checks.length && !manual.size) manual.add("Order contents");
   for (const label of manual)
     add(label, "details", false, any ? "Confirm this item was fulfilled" : "Add the ordered media", any);
+  // Only missing products can wait, and only when the realtor would receive
+  // real media. Keep them missing for order tracking and readiness alerts.
+  if (any) {
+    for (const check of checks) if (check.state === "missing") check.canWait = true;
+  }
   if (e.requests)
     add(
       "Photo requests",
@@ -128,14 +147,11 @@ export function checklist(order: string[], catalog: CatalogCoverage[], e: Eviden
   return checks;
 }
 export function summary(checks: Check[], download: boolean) {
-  return (
-    checks.find((c) => c.state === "missing")?.hint ??
-    (!download
-      ? "Enable downloads"
-      : checks.some((c) => c.state === "confirm")
-        ? "Review before sending"
-        : "Ready to send")
-  );
+  const required = checks.find((c) => c.state === "missing" && !c.canWait);
+  if (required) return required.hint;
+  if (!download) return "Enable downloads";
+  if (checks.some((c) => c.canWait)) return "Ready for partial delivery";
+  return checks.some((c) => c.state === "confirm") ? "Review before sending" : "Ready to send";
 }
 
 export function mailCopies(text: string) {

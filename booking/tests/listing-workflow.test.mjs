@@ -159,6 +159,204 @@ test("Toronto scheduling rejects invalid, expired, duplicate and missing local t
   assert.deepEqual(mailCopies("A@sample.ca; a@sample.ca"), ["a@sample.ca"]);
   assert.throws(() => mailCopies("valid@sample.ca;invalid"));
 });
+function partialShoot() {
+  const f = bundledShoot();
+  f.booking.services = ["social_media_plus"];
+  f.tables.catalog_items[0].slug = "social_media_plus";
+  const video = f.tables.deliverables.find((row) => row.type === "video");
+  video.ready_at = null;
+  video.url = "https://example.invalid/video-tour";
+  video.metadata.delivery_label = "Video tour";
+  const photos = f.tables.deliverables.find((row) => row.type === "photo_gallery").metadata.image_urls;
+  for (let i = 75; i < 79; i++) photos.push("https://youriguide.com/sample_road/photo" + i + ".jpg");
+  return { f, video };
+}
+
+test("send 79 photos and iGUIDE today, then send a reviewed update with the finished video", async () => {
+  const { f, video } = partialShoot();
+  const { review: first } = await f.read();
+  assert.equal(first.eligible, true);
+  assert.equal(first.partial, true);
+  assert.equal(first.contents.photos, 79);
+  assert.equal(first.contents.tours, 1);
+  assert.equal(first.contents.planPdfs, 2);
+  assert.equal(first.contents.floors, 3);
+  assert.deepEqual(first.checks.filter((c) => c.canWait).map((c) => c.label), ["Video tour"]);
+  assert.equal(first.headline, "Ready for partial delivery");
+  await f.tick();
+  assert.equal(f.alerts.length, 0, "the order is still incomplete");
+  for (const flags of [
+    {},
+    { partial: "yes" },
+    { partial: true, confirmed: false },
+    { partial: true, photosConfirmed: false },
+  ]) {
+    assert.equal((await f.approve("", "", flags)).ok, false);
+  }
+  assert.equal(f.job(), undefined);
+  assert.equal(f.sent.length + f.billingCalls.length, 0);
+  const sent = await f.approve("", "", { partial: true });
+  assert.ok(sent.ok, sent.error);
+  assert.equal(f.booking.status, "editing");
+  assert.equal(f.sent.length, 1);
+  assert.match(f.sent[0].html, /Open photo gallery/);
+  assert.match(f.sent[0].html, /Virtual tour/);
+  assert.match(f.sent[0].html, /floor_imperial/);
+  assert.match(f.sent[0].html, /Still to come.*Video tour/);
+  assert.doesNotMatch(f.sent[0].html, /video-tour|>Video<|your listing media is ready/i);
+  const { review: previous, job } = await f.read();
+  assert.equal(previous.previous, sent.sentAt);
+  video.ready_at = "2026-12-22";
+  await f.tick();
+  assert.equal(f.sent.length, 1, "adding the video does not notify the realtor");
+  const stale = await f.api.sendDeliveryReadyEmail(f.booking.id, "", {
+    when: "",
+    fingerprint: previous.fingerprint,
+    previousId: job.id,
+    partial: true,
+    confirmed: true,
+    photosConfirmed: true,
+  });
+  assert.equal(stale.ok, false);
+  const { review: completed } = await f.read();
+  assert.equal(completed.partial, false);
+  assert.equal(completed.contents.videos, 1);
+  const update = await f.approve();
+  assert.ok(update.ok, update.error);
+  assert.ok(update.resent);
+  assert.equal(f.sent.length, 2);
+  assert.notEqual(f.sent[0].idempotencyKey, f.sent[1].idempotencyKey);
+  assert.match(f.sent[1].subject, /update/i);
+  assert.match(f.sent[1].html, /Open photo gallery/);
+  assert.ok(f.sent[1].html.includes(video.url));
+  assert.doesNotMatch(f.sent[1].html, /Still to come/);
+});
+
+test("a ready reel can go first without telling the realtor that the same reel is pending", async () => {
+  const f = bundledShoot();
+  f.booking.services = ["ultimate"];
+  const { review } = await f.read();
+  assert.deepEqual(review.checks.filter((c) => c.canWait).map((c) => c.label), ["Video tour"]);
+  assert.ok((await f.approve("", "", { partial: true })).ok);
+  assert.match(f.sent[0].html, /Still to come.*Video tour/);
+  assert.match(f.sent[0].html, /href="https:\/\/example\.invalid\/reel"[^>]*>Social reel/);
+});
+
+test("only an intentional partial delivery can leave an ordered item for later", async () => {
+  for (const [order, later] of [
+    [["photos", "walkthrough_video"], ["Video tour"]],
+    [["photos", "social_media_reel"], ["Social reel"]],
+    [["photos", "on_camera"], ["Video tour", "On camera"]],
+    [["photos", "custom_film"], ["Video tour"]],
+    [["blue_print"], ["Virtual tour", "Floor plans"]],
+  ]) {
+    const f = workflowFixture();
+    f.booking.services = order;
+    f.tables.catalog_items.push({
+      organization_id: f.booking.organization_id,
+      slug: "custom_film",
+      is_video: true,
+    });
+    const { review } = await f.read();
+    assert.equal(review.eligible, true);
+    assert.deepEqual(review.checks.filter((c) => c.canWait).map((c) => c.label), later);
+    assert.equal((await f.approve()).ok, false);
+    assert.ok((await f.approve("", "", { partial: true })).ok);
+    assert.equal(f.sent.length, 1);
+    assert.match(f.sent[0].html, /photo-finals/);
+    assert.doesNotMatch(f.sent[0].html, />Video<|>Virtual tour<|>Floor plans and PDFs</);
+    assert.equal(f.billingCalls.length, 0);
+  }
+});
+
+test("a tour can go first without offering a hidden gallery or a preview as a photo download", async () => {
+  for (const preview of [true, false]) {
+    const { f } = partialShoot();
+    const row = f.tables.deliverables.find((d) => d.type === "photo_gallery");
+    if (preview) {
+      row.metadata.photo_source = "preview";
+      row.metadata.image_urls = [row.url + "doc/front.image"];
+    } else {
+      const ids = (await f.read()).assets.photos.map((p) => p.id);
+      f.tables.listing_gallery_layouts.push({
+        ...f.scopeKeys, gallery: "iguide", photo_order: ids, hidden: ids, revision: uid(),
+      });
+    }
+    const { review } = await f.read();
+    assert.equal(review.photoApproval, false);
+    assert.ok((await f.approve("", "", { partial: true, photosConfirmed: false })).ok);
+    assert.match(f.sent[0].html, /Still to come.*Listing photos.*Video tour/);
+    assert.match(f.sent[0].html, /Branded tour/);
+    assert.doesNotMatch(f.sent[0].html, /Open photo gallery|>Photos<|iguide-photos/);
+  }
+});
+
+test("empty, hidden or unapproved photos, open requests and invalid access still stop delivery", async () => {
+  for (const change of [
+    (f) => { f.runtime = () => null; },
+    (f) => { f.state.complete = false; },
+    (f) => {
+      const ids = f.state.items.map((p) => p.id);
+      f.tables.listing_gallery_layouts.push({
+        ...f.scopeKeys, gallery: f.release, photo_order: ids, hidden: ids, revision: uid(),
+      });
+    },
+    (f) => f.tables.listing_staging_requests.push({
+      ...f.scopeKeys, status: "pending", release_id: f.release,
+    }),
+    (f) => f.tables.listing_photo_feedback.push({
+      ...f.scopeKeys, status: "open", gallery: f.release, photo_id: f.state.items[0].id,
+    }),
+    (f) => { f.booking.suppress_realtor_notifications = true; },
+    (f) => { f.booking.profiles.email = "bad"; },
+    (f) => { f.booking.properties.street_address = ""; },
+    (f) => { f.booking.realtor_media_access = "view"; },
+  ]) {
+    const f = workflowFixture();
+    f.booking.quickbooks_invoice_url = null;
+    f.booking.add_ons = ["video_tour"];
+    change(f);
+    assert.equal((await f.read()).review.eligible, false);
+    assert.equal((await f.approve("", "", { partial: true })).ok, false);
+    assert.equal(f.sent.length + f.billingCalls.length, 0);
+    assert.equal(f.job(), undefined);
+  }
+});
+
+test("a scheduled partial release checks the exact set again and reuses its invoice for the update", async () => {
+  for (const change of [true, false]) {
+    const { f, video } = partialShoot();
+    assert.ok((await f.approve(future, "", { partial: true, releaseDownloads: true })).ok);
+    f.job().due_at = "2020";
+    if (change) video.ready_at = "2026-12-22";
+    let invoices = 0;
+    const invoice = async () => {
+      invoices++;
+      f.booking.lifecycle_version += 3;
+      f.booking.quickbooks_invoice_status = "open";
+      f.booking.quickbooks_invoice_id = "42";
+      f.booking.quickbooks_invoice_url = "https://app.qbo.intuit.com/app/invoice?txnId=42&realmId=12";
+      return { ok: true, invoiceUrl: f.booking.quickbooks_invoice_url };
+    };
+    await f.tick(invoice);
+    if (change) {
+      assert.equal(f.job().state, "paused");
+      assert.equal(f.booking.realtor_media_access, "view");
+      assert.equal(f.sent.length + invoices, 0);
+      continue;
+    }
+    assert.equal(f.job().state, "sent", f.job().detail);
+    assert.equal(f.booking.realtor_media_access, "download");
+    assert.equal(f.sent.length, 1);
+    video.ready_at = "2026-12-22";
+    assert.ok((await f.approve()).ok);
+    assert.equal(f.sent.length, 2);
+    assert.equal(invoices, 1);
+    assert.equal(f.billingCalls.length, 0);
+    for (const message of f.sent) assert.ok(message.html.includes("/portal/invoices/" + f.booking.id));
+  }
+});
+
 test("verified order, current gallery, download access and identical approval required before email", async () => {
   const f = workflowFixture();
   assert.equal((await f.read()).review.eligible, true);
@@ -349,10 +547,9 @@ test("saving a billing request with no QuickBooks connection does not block the 
     assert.doesNotMatch(f.sent[0].html, /billing_pending|QuickBooks|billing needs/i);
   }
 });
-test("one studio sign-off covers the visible photos and unit, resets on changes, and preserves the email outcome", async () => {
+async function withDeliveryPanel(f, run) {
   const React = await import("react");
   const { create, act } = await import("react-test-renderer");
-  const f = bundledShoot();
   const Approval = loadSource("app/admin/bookings/[id]/DeliveryApproval.tsx", {
     react: React,
     "react/jsx-runtime": await import("react/jsx-runtime"),
@@ -375,6 +572,16 @@ test("one studio sign-off covers the visible photos and unit, resets on changes,
     const primary = () =>
       view.root.findAllByType("button").find((b) => b.props.className.includes("studio-primary"));
     const inspect = () => JSON.stringify(view.toJSON());
+    await run({ act, view, panel, checkbox, primary, inspect });
+  } finally {
+    await act(async () => view?.unmount());
+    globalThis.IS_REACT_ACT_ENVIRONMENT = active;
+  }
+}
+
+test("one studio sign-off covers the visible photos and unit, resets on changes, and preserves the email outcome", async () => {
+  const f = bundledShoot();
+  await withDeliveryPanel(f, async ({ act, view, panel, checkbox, primary, inspect }) => {
     assert.match(inspect(), /75 visible/);
     assert.match(inspect(), /iGUIDE address and unit/);
     assert.doesNotMatch(inspect(), /Aerial coverage|lucide-clock|Waiting for iGUIDE/);
@@ -398,10 +605,34 @@ test("one studio sign-off covers the visible photos and unit, resets on changes,
     await act(async () => view.update(await panel()));
     assert.equal(primary(), undefined);
     assert.match(inspect(), /Verified unsent/);
-  } finally {
-    await act(async () => view?.unmount());
-    globalThis.IS_REACT_ACT_ENVIRONMENT = active;
-  }
+  });
+});
+
+test("the studio can send available media, then review and send an update from the same screen", async () => {
+  const { f, video } = partialShoot();
+  await withDeliveryPanel(f, async ({ act, view, panel, checkbox, primary, inspect }) => {
+    const send = async (label) => {
+      assert.ok(primary().children.includes(label));
+      assert.equal(checkbox().props.checked, false);
+      assert.equal(primary().props.disabled, true);
+      await act(async () => checkbox().props.onChange({ target: { checked: true } }));
+      assert.equal(primary().props.disabled, false);
+      await act(async () => primary().props.onClick());
+    };
+    assert.match(inspect(), /Ready now/);
+    assert.match(inspect(), /Still to come/);
+    assert.doesNotMatch(inspect(), /Before you can send|preview\?tab=videos/);
+    assert.ok(view.root.findByProps({ href: "/admin/bookings/" + f.booking.id + "?tab=videos" }));
+    await send("Send available media");
+    assert.equal(f.sent.length, 1);
+    video.ready_at = "2026-12-22";
+    await act(async () => view.update(await panel()));
+    assert.match(inspect(), /preview\?tab=videos/);
+    assert.doesNotMatch(inspect(), /Still to come/);
+    await send("Send update");
+    assert.equal(f.sent.length, 2);
+    assert.ok(f.sent[1].html.includes(video.url));
+  });
 });
 test("a pending invoice never excuses another booking write, changed media, access or recipients", async () => {
   for (const change of [
