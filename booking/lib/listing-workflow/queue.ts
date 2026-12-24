@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { AdminContext } from "@/lib/auth/require-admin";
 import type { DeliveryJob } from "@/lib/supabase/database.types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { videoDownloadLink } from "@/lib/booking/dropbox-download";
 import { prepareDeliveryEmail } from "@/lib/email/resend";
 import {
   deliveryReadyEmail,
@@ -166,7 +167,7 @@ export function emailLinks(snapshot: Snapshot, origin: string, portal: string, d
   for (const video of assets.videos)
     links.push({
       label: video.label,
-      url: video.downloadUrl ?? video.share ?? video.url,
+      url: videoDownloadLink(video, origin) ?? video.share ?? video.url,
       category: "video",
       download: video.download,
     });

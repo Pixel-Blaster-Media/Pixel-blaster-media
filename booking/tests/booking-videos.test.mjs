@@ -240,6 +240,103 @@ test("one delivery email has two clickable Dropbox titles and matching plain-tex
   assert.doesNotMatch(html + text, /raw=1|dl=0|https:\/\/(?:www\.)?dropbox\.com\//);
 });
 
+function downloadRoute(env, fetch) {
+  const links = loadSource(
+    "lib/booking/dropbox-download.ts",
+    { "node:crypto": require("node:crypto"), "./videos": models },
+    { process: { env }, fetch, AbortSignal },
+  );
+  const route = loadSource(
+    "app/api/video-download/[token]/route.ts",
+    { "@/lib/booking/dropbox-download": links },
+    { Response },
+  );
+  return {
+    link: links.videoDownloadLink,
+    open: (url) => route.GET(new Request(url), {
+      params: Promise.resolve({ token: new URL(url).pathname.split("/").at(-1) }),
+    }),
+  };
+}
+
+test("each emailed iPhone video link resolves a fresh binary attachment without proxying the file", async () => {
+  const f = bundledShoot();
+  f.env.BOOKING_MANAGE_SECRET = randomUUID();
+  f.booking.services = ["ultimate"];
+  const video = f.tables.deliverables.find((row) => row.type === "video");
+  f.tables.deliverables.splice(f.tables.deliverables.indexOf(video), 1);
+  const titles = ["Carousel", "Walkthrough"];
+  for (const title of titles) {
+    f.tables.deliverables.push({
+      ...video,
+      ...clip(`https://www.dropbox.com/scl/fi/${title}/clip.m4v?rlkey=${title}&dl=0`, {
+        delivery_label: title, video_source: "dropbox", delivery_kind: "download", video_download: true,
+      }),
+    });
+  }
+  assert.ok((await f.approve()).ok);
+  const { html, text } = f.sent[0];
+  const links = [...html.matchAll(/href="(https:\/\/example\.invalid\/api\/video-download\/[\w-]+)"[^>]*>([^<]+)/g)];
+  assert.deepEqual(links.map(m => m[2]), titles);
+  assert.doesNotMatch(html + text, /dropbox\.com|dropboxusercontent\.com|rlkey=/);
+  const calls = [];
+  const { open } = downloadRoute(f.env, async (url, options) => {
+    calls.push({ url: url.href, options });
+    return Response.redirect("https://files.dl.dropboxusercontent.com/cd/" + calls.length);
+  });
+  for (const [, url, title] of links) {
+    assert.ok(text.includes(title + "\n" + url));
+    for (let i = 0; i < 2; i++) {
+      const response = await open(url);
+      assert.equal(response.status, 302);
+      assert.equal(response.body, null);
+      assert.equal(response.headers.get("location"), "https://files.dl.dropboxusercontent.com/cd/" + calls.length);
+      assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      const call = calls.at(-1);
+      assert.equal(call.url, `https://www.dropbox.com/scl/fi/${title}/clip.m4v?rlkey=${title}&dl=1`);
+      assert.equal(call.options.method, "HEAD");
+      assert.equal(call.options.redirect, "manual");
+      assert.equal(call.options.cache, "no-store");
+    }
+  }
+  assert.equal(calls.length, 4);
+});
+
+test("Dropbox handoff rejects altered links and never follows an untrusted redirect", async () => {
+  const env = { SUPABASE_SERVICE_ROLE_KEY: randomUUID() };
+  const calls = [];
+  let location;
+  const { link, open } = downloadRoute(env, async (url) => {
+    calls.push(url);
+    if (!location) throw Error("timeout");
+    return Response.redirect(location);
+  });
+  const [item, zip] = videoItems([clip(drop), clip(folder)], booking, true);
+  assert.equal(link({ ...item, download: false }), undefined);
+  assert.equal(link(zip), folder + "&dl=1");
+  const path = link(item);
+  assert.match(path, /^\/api\/video-download\/[\w-]+$/);
+  const url = "https://example.invalid" + path;
+  for (const bad of [url + "a", url.slice(0, -9), "https://example.invalid/api/video-download/missing"]) {
+    assert.equal((await open(bad)).status, 404);
+  }
+  assert.equal(calls.length, 0);
+  for (location of [
+    undefined,
+    "https://files.dl.dropboxusercontent.com.invalid/file",
+    "http://files.dl.dropboxusercontent.com/file",
+    "https://files.dl.dropboxusercontent.com:444/file",
+    "https://user@files.dl.dropboxusercontent.com/file",
+  ]) {
+    assert.equal((await open(url)).headers.get("location"), directDrop);
+  }
+  assert.equal(calls.length, 5);
+  env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+  assert.equal((await open(url)).status, 404);
+  assert.equal(calls.length, 5);
+});
+
 test("a Dropbox player only has a direct email link when download was selected", async () => {
   for (const download of [false, true]) {
     const f = bundledShoot();

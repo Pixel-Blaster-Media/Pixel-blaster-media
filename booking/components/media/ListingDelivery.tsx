@@ -4,6 +4,7 @@ import { fetchIGuideRESO } from "@/lib/integrations/iguide/client";
 import { notFound } from "next/navigation";
 import { deliveryBooking, readDeliveryRows, type Viewer } from "@/lib/booking/delivery-reader";
 import { realtorMedia } from "@/lib/booking/realtor-media";
+import { videoDownloadLink } from "@/lib/booking/dropbox-download";
 import { getServerSupabase } from "@/lib/supabase/server";
 import { currentFinals, currentFinalsDto } from "@/lib/media/finals/application";
 import { createProductionFinalsRuntime } from "@/lib/media/finals/production";
@@ -97,6 +98,9 @@ export default async function ListingDelivery({
   // Never fall back to an unedited provider gallery on an approval lookup
   // failure. Independent website and delivered package links stay available.
   const assets = realtorMedia(edits ? media.data ?? [] : [], booking, gallery?.downloads ?? [], slug, edits ?? []);
+  for (const video of assets.videos) {
+    if (video.downloadUrl) video.downloadUrl = videoDownloadLink(video);
+  }
   const items = (gallery?.items ?? []).map((item) =>
     operator && !download ? { ...item, url: item.url + "&preview=1" } : item,
   );
