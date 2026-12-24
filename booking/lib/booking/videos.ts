@@ -97,21 +97,29 @@ export function videoProvider(value: string) {
   }
 }
 
+const DROPBOX_FILE_HOST = "dl.dropboxusercontent.com";
+
 export function dropboxLink(value: string) {
   const u = httpsVideoLink(value);
   if (
     !u ||
-    !["www.dropbox.com", "dropbox.com"].includes(u.hostname) ||
+    !["www.dropbox.com", "dropbox.com", DROPBOX_FILE_HOST].includes(u.hostname) ||
     !/^\/(?:scl\/(?:fi|fo)|s|sh)\/[\w-]+\/.+/i.test(u.pathname)
   )
     return;
   const file = u.pathname.match(/^\/(?:scl\/fi|s)\/[\w-]+\/([^/]+)$/i)?.[1];
-  // Keep the saved share link for opening Dropbox and matching the reviewed
-  // row. Only a download action should force a file (or a folder ZIP).
+  if (u.hostname === DROPBOX_FILE_HOST) {
+    if (!file) return;
+    u.hostname = "www.dropbox.com";
+  }
+  // iPhone browsers can get Dropbox's preview page even with dl=1. Use the
+  // file host only for downloads, leaving playback and folder ZIPs separate.
   u.hash = "";
   u.searchParams.delete("raw");
-  u.searchParams.set("dl", "1");
-  const downloadUrl = u.href;
+  const download = new URL(u);
+  if (file) download.hostname = DROPBOX_FILE_HOST;
+  download.searchParams.set("dl", "1");
+  const downloadUrl = download.href;
   if (!file || !/\.mp4$/i.test(file))
     return { file, downloadUrl, preview: undefined };
   u.searchParams.delete("dl");

@@ -378,7 +378,7 @@ try {
       page.getByRole("link", { name: /Full-resolution video/ }),
     ).toHaveAttribute(
       "href",
-      "https://www.dropbox.com/scl/fi/demo/demo.mp4?rlkey=example&dl=1",
+      "https://dl.dropboxusercontent.com/scl/fi/demo/demo.mp4?rlkey=example&dl=1",
     );
     await page.evaluate(() => window.scrollTo(0, 0));
     await fits();

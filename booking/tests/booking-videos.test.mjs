@@ -48,13 +48,16 @@ const hosted = {
   id: movie,
 };
 const drop = "https://www.dropbox.com/scl/fi/abc/house.MP4?rlkey=abc&dl=0";
+const directDrop =
+  "https://dl.dropboxusercontent.com/scl/fi/abc/house.MP4?rlkey=abc&dl=1";
 const yt = "https://youtu.be/AbCd-12345_?si=42";
 const folder = "https://www.dropbox.com/scl/fo/abc/def?rlkey=123";
 
 test("Dropbox downloads preserve sharing keys and use one download flag, separate from playback", () => {
   const file = "https://dropbox.com/scl/fi/a/Walkthrough_v2%20HD.mov";
   const url = file + "?rlkey=abc%2Bdef&st=xyz&raw=1&dl=0&dl=1#preview";
-  const direct = file + "?rlkey=abc%2Bdef&st=xyz&dl=1";
+  const direct =
+    "https://dl.dropboxusercontent.com/scl/fi/a/Walkthrough_v2%20HD.mov?rlkey=abc%2Bdef&st=xyz&dl=1";
   assert.equal(dropboxLink(url).downloadUrl, direct);
   assert.equal(dropboxLink(direct).downloadUrl, direct);
   assert.equal(dropboxLink(direct).preview, undefined);
@@ -62,13 +65,18 @@ test("Dropbox downloads preserve sharing keys and use one download flag, separat
   assert.equal(dropboxFileTitle(folder), "");
   assert.equal(dropboxFileTitle("https://dropbox.com/s/id/%bad.mp4"), "");
   assert.equal(dropboxLink(folder).downloadUrl, folder + "&dl=1");
-  for (const path of ["s/abc/film.mp4", "sh/abc/def"]) {
-    const legacy = "https://www.dropbox.com/" + path;
-    assert.equal(dropboxLink(legacy).downloadUrl, legacy + "?dl=1");
-  }
+  assert.equal(
+    dropboxLink("https://www.dropbox.com/s/abc/film.mp4").downloadUrl,
+    "https://dl.dropboxusercontent.com/s/abc/film.mp4?dl=1",
+  );
+  const legacyFolder = "https://www.dropbox.com/sh/abc/def";
+  assert.equal(dropboxLink(legacyFolder).downloadUrl, legacyFolder + "?dl=1");
   for (const bad of [
     "https://www.dropbox.com/home/Videos",
     "https://www.dropbox.com.invalid/scl/fi/a/film.mp4",
+    "https://dl.dropboxusercontent.com.invalid/scl/fi/a/film.mp4",
+    "https://dl.dropboxusercontent.com/scl/fo/a/folder",
+    "https://dl.dropboxusercontent.com/private/file.mp4",
     "https://user@dropbox.com/s/abc/film.mp4",
     "http://dropbox.com/s/abc/film.mp4",
   ]) {
@@ -135,6 +143,7 @@ test("one film can have an in-page Dropbox preview and a download, never a view-
     "https://www.dropbox.com/scl/fi/abc/house.MP4?rlkey=abc&raw=1",
   );
   assert.equal(dropboxLink(folder).preview, undefined);
+  assert.equal(dropboxLink(directDrop).preview, dropboxLink(drop).preview);
   assert.equal(
     dropboxLink("https://dropbox.com.example.org/scl/fi/id/film.mp4"),
     undefined,
@@ -156,7 +165,7 @@ test("one film can have an in-page Dropbox preview and a download, never a view-
   assert.equal(items.length, 3);
   assert.ok(items[0].streaming && items[0].download && items[0].preview);
   assert.equal(items[0].url, drop);
-  assert.equal(items[0].downloadUrl, drop.replace("dl=0", "dl=1"));
+  assert.equal(items[0].downloadUrl, directDrop);
   assert.equal(videoEmbedCode(items[0]), "");
   assert.ok(items[1].download && !items[1].streaming);
   assert.equal(items[1].downloadUrl, folder + "&dl=1");
@@ -169,8 +178,12 @@ test("one film can have an in-page Dropbox preview and a download, never a view-
 test("one delivery email has two clickable Dropbox titles and matching plain-text downloads", async () => {
   const f = bundledShoot();
   f.booking.services = ["ultimate"];
-  const carousel = "https://www.dropbox.com/scl/fi/c/clip.mov?rlkey=car&st=abc";
-  const walkthrough = "https://dropbox.com/s/w/film.mp4?raw=1&dl=0";
+  const carousel = "https://www.dropbox.com/scl/fi/c/Carousel.m4v?rlkey=car&st=abc";
+  const walkthrough = "https://dropbox.com/scl/fi/w/Walkthrough.m4v?rlkey=walk&raw=1&dl=0";
+  const carouselDownload =
+    "https://dl.dropboxusercontent.com/scl/fi/c/Carousel.m4v?rlkey=car&st=abc&dl=1";
+  const walkthroughDownload =
+    "https://dl.dropboxusercontent.com/scl/fi/w/Walkthrough.m4v?rlkey=walk&dl=1";
   const video = f.tables.deliverables.find((row) => row.type === "video");
   video.url = carousel;
   video.metadata = {
@@ -214,19 +227,17 @@ test("one delivery email has two clickable Dropbox titles and matching plain-tex
   assert.deepEqual(
     [
       ...html.matchAll(
-        /<a href="(https:\/\/(?:www\.)?dropbox\.com\/[^"]+)"[^>]*>([^<]+)<\/a>/g,
+        /<a href="(https:\/\/dl\.dropboxusercontent\.com\/[^"]+)"[^>]*>([^<]+)<\/a>/g,
       ),
     ].map(([, url, title]) => [url.replaceAll("&amp;", "&"), title]),
     [
-      [carousel + "&dl=1", "Carousel"],
-      ["https://dropbox.com/s/w/film.mp4?dl=1", "Walkthrough &amp; tour"],
+      [carouselDownload, "Carousel"],
+      [walkthroughDownload, "Walkthrough &amp; tour"],
     ],
   );
-  assert.ok(text.includes("Carousel\n" + carousel + "&dl=1"));
-  assert.ok(
-    text.includes("Walkthrough & tour\nhttps://dropbox.com/s/w/film.mp4?dl=1"),
-  );
-  assert.doesNotMatch(html + text, /raw=1|dl=0/);
+  assert.ok(text.includes("Carousel\n" + carouselDownload));
+  assert.ok(text.includes("Walkthrough & tour\n" + walkthroughDownload));
+  assert.doesNotMatch(html + text, /raw=1|dl=0|https:\/\/(?:www\.)?dropbox\.com\//);
 });
 
 test("a Dropbox player only has a direct email link when download was selected", async () => {
@@ -248,13 +259,13 @@ test("a Dropbox player only has a direct email link when download was selected",
     assert.match(player.preview, /raw=1$/);
     assert.equal(
       player.downloadUrl,
-      download ? drop.replace("dl=0", "dl=1") : undefined,
+      download ? directDrop : undefined,
     );
     const result = await f.approve();
     assert.ok(result.ok, result.error);
     assert.ok(
       f.sent[0].text.includes(
-        "Watch\n" + (download ? drop.replace("dl=0", "dl=1") : drop),
+        "Watch\n" + (download ? directDrop : drop),
       ),
     );
     assert.ok(f.sent[0].text.includes("https://example.invalid/reel"));
