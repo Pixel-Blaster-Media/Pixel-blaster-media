@@ -107,7 +107,9 @@ export default function DeliveryView({
   ].filter((t) => t.show);
   const active = tabs.some((t) => t.id === chosen) ? chosen : tabs[0]?.id;
   const cover = firstUpload || firstIGuide || (!items.length && !photos.length ? media.cover : null);
-  const files = videos.filter((v) => v.download);
+  const files = videos
+    .filter((v) => v.download)
+    .map((v) => ({ label: v.label, url: v.downloadUrl ?? v.url }));
   const canSave =
     download && !!(packages.length || pdfs.length || files.length || photoLinks.length || plans);
   const photoSave = download && !!(packages.length || photoLinks.length);
@@ -422,7 +424,7 @@ export default function DeliveryView({
           {photoLinks.length > 0 && <div className="grid gap-2">{links(photoLinks)}</div>}
           {files.length > 0 && (
             <div className="grid gap-2">
-              <h3 className="font-semibold">Video</h3>
+              <h3 className="font-semibold">{files.length === 1 ? "Video" : "Videos"}</h3>
               {links(files, true)}
             </div>
           )}

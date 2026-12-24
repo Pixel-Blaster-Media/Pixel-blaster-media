@@ -524,6 +524,7 @@ export type DeliveryEmailLink = {
   url: string;
   category?: DeliveryLinkCategory;
   unit?: "Feet" | "Metres";
+  download?: boolean;
 };
 
 export function deliveryReadyEmail({
@@ -667,15 +668,21 @@ function renderDeliveryLinkGroups(deliverables: DeliveryEmailLink[]): string {
       );
       if (links.length === 0) return "";
       const plans = category === "floor_plans" ? renderPlanLinks(links) : "";
+      const videos = category === "video";
+      const videoDownloads = videos && links.every(link => link.download);
+      let heading = titles[category];
+      if (videoDownloads) heading = links.length === 1 ? "Video download" : "Video downloads";
+      else if (videos && links.length > 1) heading = "Videos";
+      const itemStyle = videos ? "line-height:29px;overflow-wrap:anywhere;" : "line-height:21px;";
       const items = links.filter(link => !link.unit)
         .map(
           (deliverable) =>
-            `<li style="margin:0 0 5px;line-height:21px;"><a href="${escape(deliverable.url)}" style="color:#126e73;font-size:14px;text-decoration:underline;">${escape(
+            `<li style="margin:0 0 5px;${itemStyle}"><a href="${escape(deliverable.url)}" style="color:#126e73;font-size:14px;text-decoration:underline;">${escape(
               deliverable.label,
-            )}</a></li>`,
+            )}</a>${deliverable.download && !videoDownloads ? " · Download" : ""}</li>`,
         )
         .join("");
-      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px;"><tr><td bgcolor="#f4f8f7" style="padding:11px 14px;border:1px solid #e0ebe8;border-radius:8px;"><h3 style="margin:0 0 5px;color:#152c2d;font-size:14px;line-height:20px;">${escape(titles[category])}</h3>${plans}${items ? `<ul style="margin:0;padding-left:19px;color:#445b5b;">${items}</ul>` : ""}</td></tr></table>`;
+      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px;"><tr><td bgcolor="#f4f8f7" style="padding:11px 14px;border:1px solid #e0ebe8;border-radius:8px;"><h3 style="margin:0 0 5px;color:#152c2d;font-size:14px;line-height:20px;">${escape(heading)}</h3>${plans}${items ? `<ul style="margin:0;padding-left:19px;color:#445b5b;">${items}</ul>` : ""}</td></tr></table>`;
     })
     .join("");
 }

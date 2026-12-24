@@ -383,6 +383,7 @@ export async function reviewDelivery(org: string, id: string, actorId: string) {
     job: current,
     review: {
       galleries,
+      videoTitles: assets.videos.map(video => video.label),
       checks,
       blocker,
       headline,

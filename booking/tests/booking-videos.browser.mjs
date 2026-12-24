@@ -308,19 +308,46 @@ try {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Dropbox" }).click();
     await expect(dialog.getByLabel("Download link")).toBeChecked();
+    const dropboxUrl = dialog.getByLabel("Dropbox file or folder");
+    const displayName = dialog.getByLabel("Display name");
+    const first = "https://www.dropbox.com/scl/fi/a/file.mp4?rlkey=abc&dl=0";
+    const second = "https://www.dropbox.com/scl/fi/b/Walkthrough.mp4?rlkey=def";
+    await dropboxUrl.fill(first);
+    await displayName.fill("Carousel");
     await fits();
     await shot("dropbox");
-    await dialog
-      .getByLabel("Dropbox file or folder")
-      .fill("https://www.dropbox.com/scl/fi/a/file.mp4?rlkey=abc");
+    await dialog.getByRole("button", { name: "Save and add another" }).click();
+    await expect(dialog.getByRole("status")).toContainText("Carousel");
+    await expect(dropboxUrl).toHaveValue("");
+    await expect(displayName).toHaveValue("");
+    await expect(dropboxUrl).toBeFocused();
+    await expect(dialog.getByLabel("Download link")).toBeChecked();
+    await dropboxUrl.fill(second);
+    await expect(displayName).toHaveAttribute("placeholder", "Walkthrough");
     await dialog.getByLabel("Play in page").check();
+    await fits();
     await dialog.getByRole("button", { name: "Add to delivery" }).click();
     await expect(dialog).not.toBeVisible();
-    assert.ok(
-      calls.some(
-        (c) =>
-          c.action === "add" && c.source === "dropbox" && c.play && c.download,
-      ),
+    assert.deepEqual(
+      calls.filter((c) => c.action === "add"),
+      [
+        {
+          action: "add",
+          source: "dropbox",
+          title: "Carousel",
+          url: first,
+          play: false,
+          download: true,
+        },
+        {
+          action: "add",
+          source: "dropbox",
+          title: "Walkthrough",
+          url: second,
+          play: true,
+          download: true,
+        },
+      ],
     );
     await button("Revoke public link").click();
     await dialog.getByRole("button", { name: "Close" }).click();
@@ -347,6 +374,12 @@ try {
     await expect(
       page.getByRole("heading", { name: /Downloads/ }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /Full-resolution video/ }),
+    ).toHaveAttribute(
+      "href",
+      "https://www.dropbox.com/scl/fi/demo/demo.mp4?rlkey=example&dl=1",
+    );
     await page.evaluate(() => window.scrollTo(0, 0));
     await fits();
     await shot("realtor");
@@ -444,6 +477,8 @@ try {
         assert.equal(sessions.size, 3);
       }
     }
+    // Wait for any interrupted upload handler before closing its page.
+    await page.unrouteAll({ behavior: "wait" });
     assert.deepEqual(errors, []);
     console.log((safari ? "WebKit" : "Chromium") + " " + width + " passed");
     await page.close();

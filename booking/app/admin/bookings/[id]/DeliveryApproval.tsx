@@ -116,7 +116,7 @@ function Contents({ review: r, url }: { review: Review; url: string }) {
     rows.push({
       label: titles.length ? titles.join(" & ") : "Videos",
       tab: "videos",
-      info: amount(d.videos, "video"),
+      info: join(amount(d.videos, "video"), ...r.videoTitles),
     });
   }
   if (d.website) rows.push({ label: "Listing website", tab: "website", info: "Published" });
@@ -158,7 +158,7 @@ function Contents({ review: r, url }: { review: Review; url: string }) {
                   className="flex h-full items-center gap-2 rounded-lg border border-realtor-primary/15 px-2.5 py-2 text-[13px] sm:gap-3 sm:px-3 sm:py-2.5 sm:text-sm hover:border-realtor-primary/40 hover:bg-realtor-primary/5"
                 >
                   <CheckCircle2 className="shrink-0 text-teal-700" size={19} aria-hidden />
-                  <span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
                     <span className="sr-only">Included · </span>
                     <strong className="block font-semibold">{row.label}</strong>
                     <span className="block text-xs leading-5 text-realtor-muted">{row.info}</span>

@@ -450,6 +450,7 @@
 }
 .notice {
   color: var(--video-ink);
+  overflow-wrap: anywhere;
   background: var(--video-soft);
   padding: 10px 14px;
   border-radius: 9px;

@@ -12,6 +12,7 @@ const {
   videoItems,
   videoProvider,
   videoEmbedCode,
+  dropboxFileTitle,
   dropboxLink,
   publicVideoEmbed,
   publishedVideos,
@@ -49,6 +50,32 @@ const hosted = {
 const drop = "https://www.dropbox.com/scl/fi/abc/house.MP4?rlkey=abc&dl=0";
 const yt = "https://youtu.be/AbCd-12345_?si=42";
 const folder = "https://www.dropbox.com/scl/fo/abc/def?rlkey=123";
+
+test("Dropbox downloads preserve sharing keys and use one download flag, separate from playback", () => {
+  const file = "https://dropbox.com/scl/fi/a/Walkthrough_v2%20HD.mov";
+  const url = file + "?rlkey=abc%2Bdef&st=xyz&raw=1&dl=0&dl=1#preview";
+  const direct = file + "?rlkey=abc%2Bdef&st=xyz&dl=1";
+  assert.equal(dropboxLink(url).downloadUrl, direct);
+  assert.equal(dropboxLink(direct).downloadUrl, direct);
+  assert.equal(dropboxLink(direct).preview, undefined);
+  assert.equal(dropboxFileTitle(url), "Walkthrough v2 HD");
+  assert.equal(dropboxFileTitle(folder), "");
+  assert.equal(dropboxFileTitle("https://dropbox.com/s/id/%bad.mp4"), "");
+  assert.equal(dropboxLink(folder).downloadUrl, folder + "&dl=1");
+  for (const path of ["s/abc/film.mp4", "sh/abc/def"]) {
+    const legacy = "https://www.dropbox.com/" + path;
+    assert.equal(dropboxLink(legacy).downloadUrl, legacy + "?dl=1");
+  }
+  for (const bad of [
+    "https://www.dropbox.com/home/Videos",
+    "https://www.dropbox.com.invalid/scl/fi/a/film.mp4",
+    "https://user@dropbox.com/s/abc/film.mp4",
+    "http://dropbox.com/s/abc/film.mp4",
+  ]) {
+    assert.equal(dropboxLink(bad), undefined);
+    assert.equal(dropboxFileTitle(bad), "");
+  }
+});
 
 test("derive player URLs only from exact providers, keep unlisted Vimeo privacy codes and escape the embed title", () => {
   for (const url of [
@@ -128,11 +155,95 @@ test("one film can have an in-page Dropbox preview and a download, never a view-
   const items = videoItems(records, booking, true);
   assert.equal(items.length, 3);
   assert.ok(items[0].streaming && items[0].download && items[0].preview);
+  assert.equal(items[0].url, drop);
+  assert.equal(items[0].downloadUrl, drop.replace("dl=0", "dl=1"));
   assert.equal(videoEmbedCode(items[0]), "");
   assert.ok(items[1].download && !items[1].streaming);
+  assert.equal(items[1].downloadUrl, folder + "&dl=1");
+  assert.equal(items[2].downloadUrl, undefined);
   assert.ok(items[2].streaming && !items[2].embed);
   assert.deepEqual(videoItems(records, booking, false), []);
   assert.deepEqual(publishedVideos(records, booking, true), []);
+});
+
+test("one delivery email has two clickable Dropbox titles and matching plain-text downloads", async () => {
+  const f = bundledShoot();
+  f.booking.services = ["ultimate"];
+  const carousel = "https://www.dropbox.com/scl/fi/c/clip.mov?rlkey=car&st=abc";
+  const walkthrough = "https://dropbox.com/s/w/film.mp4?raw=1&dl=0";
+  const video = f.tables.deliverables.find((row) => row.type === "video");
+  video.url = carousel;
+  video.metadata = {
+    delivery_label: "Carousel",
+    video_source: "dropbox",
+    delivery_kind: "download",
+    video_download: true,
+  };
+  f.tables.deliverables.push({
+    ...video,
+    ...clip(walkthrough, {
+      ...video.metadata,
+      delivery_label: "Walkthrough & tour",
+    }),
+  });
+  const { review } = await f.read();
+  assert.deepEqual(review.videoTitles, ["Carousel", "Walkthrough & tour"]);
+  assert.equal(review.partial, false);
+  assert.equal(f.sent.length, 0);
+  const result = await f.approve();
+  assert.ok(result.ok, result.error);
+  assert.equal(f.sent.length, 1);
+  const { html, text } = f.sent[0];
+  assert.match(html, />Video downloads<\/h3>/);
+  assert.deepEqual(
+    [
+      ...html.matchAll(
+        /<a href="(https:\/\/(?:www\.)?dropbox\.com\/[^"]+)"[^>]*>([^<]+)<\/a>/g,
+      ),
+    ].map(([, url, title]) => [url.replaceAll("&amp;", "&"), title]),
+    [
+      [carousel + "&dl=1", "Carousel"],
+      ["https://dropbox.com/s/w/film.mp4?dl=1", "Walkthrough &amp; tour"],
+    ],
+  );
+  assert.ok(text.includes("Carousel\n" + carousel + "&dl=1"));
+  assert.ok(
+    text.includes("Walkthrough & tour\nhttps://dropbox.com/s/w/film.mp4?dl=1"),
+  );
+  assert.doesNotMatch(html + text, /raw=1|dl=0/);
+});
+
+test("a Dropbox player only has a direct email link when download was selected", async () => {
+  for (const download of [false, true]) {
+    const f = bundledShoot();
+    f.tables.deliverables.push({
+      ...f.scopeKeys,
+      ...clip(drop, {
+        video_source: "dropbox",
+        delivery_kind: "streaming",
+        delivery_label: "Watch",
+        video_download: download,
+      }),
+      ready_at: "2026",
+    });
+    const { assets } = await f.read();
+    const player = assets.videos.find((video) => video.url === drop);
+    assert.equal(player.download, download);
+    assert.match(player.preview, /raw=1$/);
+    assert.equal(
+      player.downloadUrl,
+      download ? drop.replace("dl=0", "dl=1") : undefined,
+    );
+    const result = await f.approve();
+    assert.ok(result.ok, result.error);
+    assert.ok(
+      f.sent[0].text.includes(
+        "Watch\n" + (download ? drop.replace("dl=0", "dl=1") : drop),
+      ),
+    );
+    assert.ok(f.sent[0].text.includes("https://example.invalid/reel"));
+    assert.doesNotMatch(f.sent[0].html, /raw=1/);
+  }
 });
 
 test("published listings only include explicitly released hosted video from the same booking, preserving legacy links", () => {

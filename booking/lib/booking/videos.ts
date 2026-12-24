@@ -17,6 +17,7 @@ export interface VideoItem {
   url: string;
   streaming: boolean;
   download: boolean;
+  downloadUrl?: string;
   provider: "Pixel Blaster" | "YouTube" | "Vimeo" | "Dropbox" | "Link";
   main: boolean;
   website: boolean;
@@ -104,12 +105,32 @@ export function dropboxLink(value: string) {
     !/^\/(?:scl\/(?:fi|fo)|s|sh)\/[\w-]+\/.+/i.test(u.pathname)
   )
     return;
-  const file = /^\/(?:scl\/fi|s)\/[\w-]+\/[^/]+\.mp4$/i.test(u.pathname);
-  if (!file) return { preview: undefined };
+  const file = u.pathname.match(/^\/(?:scl\/fi|s)\/[\w-]+\/([^/]+)$/i)?.[1];
+  // Keep the saved share link for opening Dropbox and matching the reviewed
+  // row. Only a download action should force a file (or a folder ZIP).
   u.hash = "";
+  u.searchParams.delete("raw");
+  u.searchParams.set("dl", "1");
+  const downloadUrl = u.href;
+  if (!file || !/\.mp4$/i.test(file))
+    return { file, downloadUrl, preview: undefined };
   u.searchParams.delete("dl");
   u.searchParams.set("raw", "1");
-  return { preview: u.href };
+  return { file, downloadUrl, preview: u.href };
+}
+
+export function dropboxFileTitle(value: string) {
+  const file = dropboxLink(value.trim())?.file;
+  if (!file) return "";
+  try {
+    return decodeURIComponent(file)
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/[_\s\p{Cc}]+/gu, " ")
+      .trim()
+      .slice(0, 100);
+  } catch {
+    return "";
+  }
 }
 
 export function videoItems(
@@ -173,6 +194,7 @@ export function videoItems(
           preview: db.preview,
           streaming: true,
           download: m.video_download === true,
+          ...(m.video_download === true && { downloadUrl: db.downloadUrl }),
           website: false,
         });
       continue;
@@ -192,6 +214,7 @@ export function videoItems(
       ...external,
       streaming,
       download: !streaming,
+      ...(db && !streaming && { downloadUrl: db.downloadUrl }),
       website: (!!external || known) && m.video_website !== false,
       ...((external || known) && download ? { share: url } : {}),
     });

@@ -579,6 +579,24 @@ async function withDeliveryPanel(f, run) {
   }
 }
 
+test("delivery review shows each video title without exposing Dropbox links", async () => {
+  const f = bundledShoot();
+  const first = f.tables.deliverables.find(row => row.type === "video");
+  first.url = "https://www.dropbox.com/scl/fi/a/first.mp4?rlkey=one";
+  first.metadata = { video_source: "dropbox", delivery_kind: "download", delivery_label: "Carousel" };
+  f.tables.deliverables.push({
+    ...first,
+    id: uid(),
+    url: "https://www.dropbox.com/scl/fi/b/second.mp4?rlkey=two",
+    metadata: { ...first.metadata, delivery_label: "Walkthrough" },
+  });
+  await withDeliveryPanel(f, async ({ inspect }) => {
+    assert.match(inspect(), /2 videos · Carousel · Walkthrough/);
+    assert.doesNotMatch(inspect(), /dropbox\.com|rlkey/);
+    assert.equal(f.sent.length, 0);
+  });
+});
+
 test("one studio sign-off covers the visible photos and unit, resets on changes, and preserves the email outcome", async () => {
   const f = bundledShoot();
   await withDeliveryPanel(f, async ({ act, view, panel, checkbox, primary, inspect }) => {

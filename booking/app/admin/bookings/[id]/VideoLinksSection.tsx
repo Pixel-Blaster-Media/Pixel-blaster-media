@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import VideoDelivery from "@/components/media/VideoDelivery";
 import s from "@/components/media/Videos.module.css";
-import type { VideoItem } from "@/lib/booking/videos";
+import { dropboxFileTitle, type VideoItem } from "@/lib/booking/videos";
 import {
   movieName,
   requestVideo,
@@ -48,7 +48,7 @@ const sources = {
     name: "Dropbox",
     icon: Download,
     url: "https://www.dropbox.com/scl/fi/…",
-    hint: "In-page playback needs an unrestricted MP4 file. Anyone who can play it can access the original. Folders are download only.",
+    hint: "Downloads start directly from Dropbox. Folders download as a ZIP. Playback needs a shared MP4 and gives viewers access to the original.",
   },
   youtube: {
     name: "YouTube",
@@ -226,6 +226,7 @@ export default function VideoLinksSection({
     percent: number;
   } | null>(null);
   const [files, setFiles] = useState<File[]>([]);
+  const [fileTitle, setFileTitle] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
@@ -273,6 +274,7 @@ export default function VideoLinksSection({
     setSource(next);
     setEdit(change);
     setFiles([]);
+    setFileTitle("");
     setFormVersion((n) => n + 1);
     setFormError("");
     setError("");
@@ -287,7 +289,7 @@ export default function VideoLinksSection({
       hosted: item.provider === "Pixel Blaster",
     });
   }
-  async function change(body: object, success: string) {
+  async function change(body: object, success: string, addAnother = false) {
     if (busy) return;
     setBusy(true);
     setNotice("");
@@ -295,7 +297,8 @@ export default function VideoLinksSection({
     setFormError("");
     try {
       await requestVideo(bookingId, body);
-      modal.current?.close();
+      if (addAnother) open("dropbox");
+      else modal.current?.close();
       setNotice(success);
     } catch (err) {
       if (modal.current?.open) setFormError(videoError(err));
@@ -354,7 +357,10 @@ export default function VideoLinksSection({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const form = new FormData(event.currentTarget);
+    const form = new FormData(
+      event.currentTarget,
+      (event.nativeEvent as SubmitEvent).submitter,
+    );
     const title = String(form.get("title") ?? "").trim();
     if (edit) {
       void change(
@@ -371,22 +377,27 @@ export default function VideoLinksSection({
     }
     if (!source) return;
     const play = form.get("play") === "on";
+    const addAnother = source === "dropbox" && form.has("another");
     const fallback =
       source === "dropbox" || source === "link"
         ? play
           ? "Property film"
           : "Video download"
         : sources[source].name + " video";
+    const label = title || fileTitle || fallback;
     void change(
       {
         action: "add",
         source,
-        title: title || fallback,
+        title: label,
         url: form.get("url"),
         play,
         download: form.get("download") === "on",
       },
-      "Added to the booking. No email was sent.",
+      addAnother
+        ? `Added “${label}”. No email was sent.`
+        : "Added to the booking. No email was sent.",
+      addAnother,
     );
   }
   function manage(item: VideoItem, isMain: boolean) {
@@ -586,8 +597,8 @@ export default function VideoLinksSection({
           <div className={s.empty}>
             <h2>Add your first video</h2>
             <p className={s.hint}>
-              Put the property film, social cuts and original downloads
-              together. Pick which video plays first.
+              Send several videos in one email. Each title links to its own
+              video or download.
             </p>
           </div>
         )
@@ -658,6 +669,19 @@ export default function VideoLinksSection({
             ) : (
               source && (
                 <>
+                  {source === "dropbox" && (
+                    <>
+                      {notice && (
+                        <p role="status" className={s.notice}>
+                          {notice}
+                        </p>
+                      )}
+                      <p className={s.hint}>
+                        Paste one file link per video. The display name is the
+                        title clients click in the email.
+                      </p>
+                    </>
+                  )}
                   {source === "mp4" ? (
                     <label>
                       Choose MP4 files
@@ -681,6 +705,11 @@ export default function VideoLinksSection({
                         type="url"
                         name="url"
                         autoComplete="off"
+                        autoFocus={source === "dropbox"}
+                        onChange={(e) => {
+                          if (source === "dropbox")
+                            setFileTitle(dropboxFileTitle(e.target.value));
+                        }}
                         maxLength={2048}
                         placeholder={sources[source].url}
                       />
@@ -693,7 +722,11 @@ export default function VideoLinksSection({
                         name="title"
                         maxLength={100}
                         placeholder={
-                          files[0] ? movieName(files[0]) : "Property film"
+                          files[0]
+                            ? movieName(files[0])
+                            : source === "dropbox"
+                              ? fileTitle || "Carousel or Walkthrough"
+                              : "Property film"
                         }
                       />
                     </label>
@@ -740,6 +773,17 @@ export default function VideoLinksSection({
                     ? "Upload privately"
                     : "Add to delivery"}
             </button>
+            {!edit && source === "dropbox" && (
+              <button
+                type="submit"
+                name="another"
+                disabled={busy}
+                className={s.secondary}
+              >
+                <Plus size={16} />
+                Save and add another
+              </button>
+            )}
             {!edit && (
               <button
                 type="button"
