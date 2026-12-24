@@ -194,7 +194,23 @@ test("one delivery email has two clickable Dropbox titles and matching plain-tex
   assert.ok(result.ok, result.error);
   assert.equal(f.sent.length, 1);
   const { html, text } = f.sent[0];
-  assert.match(html, />Video downloads<\/h3>/);
+  const headings = [...html.matchAll(/<h3[^>]*>([^<]+)<\/h3>/g)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual(headings.slice(0, 4), [
+    "Photos",
+    "Video downloads",
+    "Virtual tour",
+    "Floor plans and PDFs",
+  ]);
+  const labels = text.split("\n\n").map((block) => block.split("\n")[0]);
+  const lastPhoto = labels.indexOf("MLS-size photos (ZIP)");
+  assert.deepEqual(labels.slice(lastPhoto, lastPhoto + 4), [
+    "MLS-size photos (ZIP)",
+    "Carousel",
+    "Walkthrough & tour",
+    "Branded tour",
+  ]);
   assert.deepEqual(
     [
       ...html.matchAll(
