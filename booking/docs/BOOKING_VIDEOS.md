@@ -1,6 +1,17 @@
 # Deliver videos from a booking
 
-Open **Bookings → the shoot → Videos**. Use **Add video** as often as you need. For a typical shoot, upload the property film and vertical cut, then add the Dropbox folder as **Full-resolution originals**.
+Open **Bookings → the shoot → Videos**. Use **Add video** as often as you need.
+
+## Send separate Dropbox downloads in one email
+
+1. Copy the Dropbox share link for each individual file. A folder gives the client one ZIP link.
+2. Choose **Dropbox**, paste the first link and enter **Carousel** as the **Display name**. If you leave it blank, Booking uses the filename when available.
+3. Leave **Download link** checked and select **Save and add another**. Paste the second link, name it **Walkthrough** and select **Add to delivery**.
+4. Check both titles under **Delivery**. With **View & download** enabled, use **Send test to myself** to check the links before sending the client email.
+
+Clients click **Carousel** or **Walkthrough** to download that file. Booking applies [Dropbox’s direct download setting](https://help.dropbox.com/share/force-download) to download links in the email and portal, including previously saved links. Dropbox permissions, passwords and browser download prompts still apply. If you also check **Play in page**, clients can watch the MP4 in the portal.
+
+## Choose a video source
 
 | Choice | What the realtor gets |
 | --- | --- |

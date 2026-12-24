@@ -306,7 +306,7 @@ export default function VideoDelivery({
                 <div key={item.id}>
                   <a
                     className={styles.row}
-                    href={item.url}
+                    href={item.downloadUrl ?? item.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     download
@@ -317,9 +317,9 @@ export default function VideoDelivery({
                     <span className={styles.caption}>
                       <b>{item.label}</b>
                       <small>
-                        {item.provider === "Link"
-                          ? "Download file"
-                          : item.provider}
+                        {item.downloadUrl
+                          ? "Download from Dropbox"
+                          : "Download file"}
                       </small>
                     </span>
                     <ArrowUpRight size={17} />
@@ -329,7 +329,7 @@ export default function VideoDelivery({
               ))}
             </div>
           )}
-          {!current && (
+          {!current && files.some((item) => !item.downloadUrl) && (
             <p className={styles.note}>
               <Film size={16} />
               These files open with the original provider.
