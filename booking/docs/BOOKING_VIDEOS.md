@@ -9,7 +9,9 @@ Open **Bookings → the shoot → Videos**. Use **Add video** as often as you ne
 3. Leave **Download link** checked and select **Save and add another**. Paste the second link, name it **Walkthrough** and select **Add to delivery**.
 4. Check both titles under **Delivery**. With **View & download** enabled, use **Send test to myself** to check the links before sending the client email.
 
-Clients click **Carousel** or **Walkthrough** to download that file. Booking applies [Dropbox’s direct download setting](https://help.dropbox.com/share/force-download) to download links in the email and portal, including previously saved links. Dropbox permissions, passwords and browser download prompts still apply. If you also check **Play in page**, clients can watch the MP4 in the portal.
+In new delivery emails, videos appear immediately below photos, or first when there are no photos. Clients click **Carousel** or **Walkthrough** to download that file. For individual files, Booking asks Dropbox for a fresh download address when the client clicks a link in the email or portal. Safari may still ask to confirm the download. Dropbox permissions and passwords still apply. If you also check **Play in page**, clients can watch the MP4 in the portal.
+
+File links in sent messages keep the same sharing permissions as the original Dropbox link. To withdraw access to an already emailed file, revoke its link in Dropbox. Booking uses the existing booking signing secret to protect the original link. Rotating that secret invalidates these email links. If Dropbox does not return a temporary download address, Booking opens the file directly, which some browsers may play.
 
 ## Choose a video source
 

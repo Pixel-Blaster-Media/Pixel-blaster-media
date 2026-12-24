@@ -551,7 +551,7 @@ export function deliveryReadyEmail({
   invoiceUrl?: string | null;
 }) {
   const firstName = contactName.split(" ")[0] || contactName;
-  const groupedLinks = renderDeliveryLinkGroups(deliverables);
+  const { html: groupedLinks, text: textLinks } = renderDeliveryLinkGroups(deliverables);
   const instructions = deliverables.some(link => link.url.includes("/portal/delivery/"))
     ? "Sign in with your realtor account to download files." : "";
   const title = pending.length || update ? "Listing media update" : "Listing media ready";
@@ -608,8 +608,7 @@ export function deliveryReadyEmail({
     "Hi " + firstName + ", " + greeting,
     pending.length ? "Still to come · " + pending.join(" · ") : "",
     instructions,
-    deliverables.length ? deliverables.map(link =>
-      [link.label, link.unit].filter(Boolean).join(" · ") + "\n" + link.url).join("\n\n") : portalLink,
+    textLinks || portalLink,
     ...(measurements?.buildings.flat().map(group =>
       group.label + "\n" + group.rows.map(row => row.filter(Boolean).join(" · ")).join("\n")) ?? []),
     measurements ? "Measurements supplied by iGUIDE" + (measurements.standard ? " · " + measurements.standard : "") +
@@ -643,30 +642,36 @@ function renderPlanLinks(links: DeliveryEmailLink[]) {
     `<tr><th scope="row" align="left" style="padding:7px 8px 7px 0;font-size:14px;line-height:19px;font-weight:400;color:#152c2d;border-top:1px solid #dce8e6;overflow-wrap:anywhere;">${escape(row.title)}</th><td align="right" style="white-space:nowrap;border-top:1px solid #dce8e6;">${unitLink(row, "Feet")}${row.Feet && row.Metres ? "&nbsp;&nbsp;&nbsp;" : ""}${unitLink(row, "Metres")}</td></tr>`).join("")}</table>`;
 }
 
-function renderDeliveryLinkGroups(deliverables: DeliveryEmailLink[]): string {
+function renderDeliveryLinkGroups(deliverables: DeliveryEmailLink[]) {
   const order: DeliveryLinkCategory[] = [
     "photos",
+    "video",
     "tour",
     "floor_plans",
-    "video",
     "tools",
     "other",
   ];
   const titles: Record<DeliveryLinkCategory, string> = {
     photos: "Photos",
+    video: "Video",
     tour: "Virtual tour",
     floor_plans: "Floor plans and PDFs",
-    video: "Video",
     tools: "iGUIDE tools",
     other: "Other links",
   };
 
-  return order
-    .map((category) => {
-      const links = deliverables.filter(
-        (deliverable) => (deliverable.category ?? "other") === category,
-      );
-      if (links.length === 0) return "";
+  const groups = order
+    .map(category => ({
+      category,
+      links: deliverables.filter(link => (link.category ?? "other") === category),
+    }))
+    .filter(group => group.links.length > 0);
+  const text = groups
+    .flatMap(group => group.links)
+    .map(link => [link.label, link.unit].filter(Boolean).join(" · ") + "\n" + link.url)
+    .join("\n\n");
+  const html = groups
+    .map(({ category, links }) => {
       const plans = category === "floor_plans" ? renderPlanLinks(links) : "";
       const videos = category === "video";
       const videoDownloads = videos && links.every(link => link.download);
@@ -685,6 +690,7 @@ function renderDeliveryLinkGroups(deliverables: DeliveryEmailLink[]): string {
       return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 8px;"><tr><td bgcolor="#f4f8f7" style="padding:11px 14px;border:1px solid #e0ebe8;border-radius:8px;"><h3 style="margin:0 0 5px;color:#152c2d;font-size:14px;line-height:20px;">${escape(heading)}</h3>${plans}${items ? `<ul style="margin:0;padding-left:19px;color:#445b5b;">${items}</ul>` : ""}</td></tr></table>`;
     })
     .join("");
+  return { html, text };
 }
 
 function occupancyLabel(value: string): string {
